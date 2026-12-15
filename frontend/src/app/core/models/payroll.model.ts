@@ -6,10 +6,16 @@ export interface PayrollPeriodItem {
   startDate: string;
   endDate: string;
   standardWorkDays: number;
-  status: 'Open' | 'Processing' | 'Closed' | 'Paid' | string;
+  status: 'Draft' | 'Calculated' | 'PendingApproval' | 'Approved' | 'Locked' | 'Paid' | string;
+  submittedBy?: number;
+  submittedAt?: string;
+  approvedBy?: number;
+  approvedAt?: string;
+  approvalComment?: string;
   closedAt?: string;
   payslipCount: number;
   totalNetSalary: number;
+  periodType?: 'Monthly' | 'Bonus' | string;
 }
 
 export interface PayslipItem {
@@ -45,7 +51,22 @@ export interface PayslipItem {
   piT_Tax: number;
   otherDeductions: number;
   netSalary: number;
+  employmentTypeSnapshot?: string;
+  salaryTypeSnapshot?: string;
+  insuranceSalaryBase?: number;
+  taxCalculationMethod?: string;
+  calculationBreakdownJson?: string;
   status: 'Draft' | 'Confirmed' | 'Paid' | string;
   notes?: string;
+  feedbackJson?: string;
+  hasOpenFeedback?: boolean;
+}
+
+export interface PayslipFeedbackMessage {
+  userId: number;
+  senderName: string;
+  senderRole: string;
+  message: string;
+  createdAt: string;
 }
 

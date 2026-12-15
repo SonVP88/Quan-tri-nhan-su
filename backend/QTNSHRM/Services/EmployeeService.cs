@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using QTNSHRM.Common;
 using QTNSHRM.Context;
@@ -21,17 +22,34 @@ public interface IEmployeeService
     Task<Employee360Dto> CreateAsync(CreateEmployeeRequest request, CancellationToken cancellationToken = default);
     Task<Employee360Dto> UpdateAsync(int id, UpdateEmployeeRequest request, CancellationToken cancellationToken = default);
     Task DeleteAsync(int id, CancellationToken cancellationToken = default);
+    Task<Employee360Dto> RegisterFaceAsync(int id, RegisterFaceRequest request, CancellationToken cancellationToken = default);
+    Task<Employee360Dto> UpdateChecklistAsync(int id, UpdateChecklistRequest request, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<EmployeeAssetDto>> GetAssetsAsync(int employeeId, CancellationToken cancellationToken = default);
+    Task<EmployeeAssetDto> CreateAssetAsync(int employeeId, UpsertEmployeeAssetRequest request, CancellationToken cancellationToken = default);
+    Task<EmployeeAssetDto> UpdateAssetAsync(int employeeId, int assetId, UpsertEmployeeAssetRequest request, CancellationToken cancellationToken = default);
+    Task DeleteAssetAsync(int employeeId, int assetId, CancellationToken cancellationToken = default);
 }
 
 public class EmployeeService : IEmployeeService
 {
     private readonly QTNSHRMDbContext _dbContext;
     private readonly ICurrentUserProvider _currentUser;
+    private readonly IWebHostEnvironment? _env;
+    private readonly IEmailService? _emailService;
+    private readonly ISystemSettingService? _settingService;
 
-    public EmployeeService(QTNSHRMDbContext dbContext, ICurrentUserProvider currentUser)
+    public EmployeeService(
+        QTNSHRMDbContext dbContext,
+        ICurrentUserProvider currentUser,
+        IWebHostEnvironment? env = null,
+        IEmailService? emailService = null,
+        ISystemSettingService? settingService = null)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
+        _env = env;
+        _emailService = emailService;
+        _settingService = settingService;
     }
 
     public async Task<PagedResult<EmployeeListDto>> GetPagedAsync(
@@ -46,6 +64,8 @@ public class EmployeeService : IEmployeeService
         pageSize = Math.Clamp(pageSize, 1, 100);
 
         var isManagerOnly = string.Equals(_currentUser.Role, "Manager", StringComparison.OrdinalIgnoreCase);
+        var isEmployeeOnly = string.Equals(_currentUser.Role, "Employee", StringComparison.OrdinalIgnoreCase);
+        var currentEmpId = _currentUser.EmployeeId;
 
         var query = _dbContext.Employees
             .AsNoTracking()
@@ -54,13 +74,18 @@ public class EmployeeService : IEmployeeService
             .Include(e => e.Manager)
             .AsQueryable();
 
-        if (isManagerOnly)
+        if (isEmployeeOnly)
+        {
+            query = currentEmpId.HasValue
+                ? query.Where(e => e.Id == currentEmpId.Value)
+                : query.Where(e => false);
+        }
+        else if (isManagerOnly)
         {
             var managedDeptIds = await GetManagedDepartmentIdsAsync(cancellationToken);
-            var empId = _currentUser.EmployeeId;
             query = query.Where(e =>
                 managedDeptIds.Contains(e.DepartmentId) ||
-                (empId.HasValue && (e.ManagerId == empId.Value || e.Id == empId.Value)));
+                (currentEmpId.HasValue && (e.ManagerId == currentEmpId.Value || e.Id == currentEmpId.Value)));
         }
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -103,7 +128,7 @@ public class EmployeeService : IEmployeeService
                 e.Manager != null ? e.Manager.FullName : null,
                 e.HireDate,
                 e.Status,
-                isManagerOnly ? null : e.BaseSalary
+                (isManagerOnly && (!currentEmpId.HasValue || e.Id != currentEmpId.Value)) ? null : e.BaseSalary
             ))
             .ToListAsync(cancellationToken);
 
@@ -127,12 +152,18 @@ public class EmployeeService : IEmployeeService
             .Include(e => e.DirectReports)
                 .ThenInclude(r => r.Position)
             .Include(e => e.Contracts)
+            .Include(e => e.User)
+            .Include(e => e.Histories)
             .Include(e => e.LeaveBalances)
                 .ThenInclude(lb => lb.LeaveType)
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
             ?? throw new NotFoundException($"Không tìm thấy nhân viên với Id = {id}.");
 
         var isManagerOnly = string.Equals(_currentUser.Role, "Manager", StringComparison.OrdinalIgnoreCase);
+        var isEmployeeOnly = string.Equals(_currentUser.Role, "Employee", StringComparison.OrdinalIgnoreCase);
+        if (isEmployeeOnly && employee.Id != _currentUser.EmployeeId)
+            throw new ForbiddenException("Bạn chỉ có quyền xem hồ sơ của chính mình.");
+
         if (isManagerOnly)
         {
             var managedDeptIds = await GetManagedDepartmentIdsAsync(cancellationToken);
@@ -145,7 +176,16 @@ public class EmployeeService : IEmployeeService
         }
 
         var currentYear = DateTime.UtcNow.Year;
-        var hideSalary = isManagerOnly;
+        var hideSensitive = isManagerOnly && employee.Id != _currentUser.EmployeeId;
+
+        var assets = await _dbContext.EmployeeAssets
+            .AsNoTracking()
+            .Where(a => a.EmployeeId == employee.Id)
+            .OrderByDescending(a => a.AssignedDate)
+            .Select(a => new EmployeeAssetDto(
+                a.Id, a.EmployeeId, a.AssetCode, a.AssetName, a.Category,
+                a.SerialNumber, a.AssignedDate, a.ReturnedDate, a.Status, a.Note))
+            .ToListAsync(cancellationToken);
 
         return new Employee360Dto(
             employee.Id,
@@ -156,7 +196,15 @@ public class EmployeeService : IEmployeeService
             employee.DateOfBirth,
             employee.Gender,
             employee.IdentityCardNumber,
-            employee.TaxCode,
+            employee.IdentityNumber ?? employee.IdentityCardNumber,
+            employee.IdentityIssueDate,
+            employee.IdentityIssuePlace,
+            employee.EmergencyContactJson,
+            employee.DependentsJson,
+            employee.OnboardingChecklistJson,
+            employee.FacePhotoUrl,
+            !string.IsNullOrWhiteSpace(employee.FaceDescriptorJson),
+            hideSensitive ? null : employee.TaxCode,
             employee.SocialInsuranceNo,
             employee.DependentCount,
             employee.Address,
@@ -173,9 +221,17 @@ public class EmployeeService : IEmployeeService
             employee.OfficialDate,
             employee.TerminationDate,
             employee.Status,
-            hideSalary ? null : employee.BaseSalary,
-            hideSalary ? null : employee.BankAccountNo,
-            hideSalary ? null : employee.BankName,
+            hideSensitive ? null : employee.BaseSalary,
+            employee.EmploymentType,
+            employee.SalaryType,
+            hideSensitive ? null : employee.InsuranceSalary,
+            employee.ProbationRate,
+            hideSensitive ? null : employee.HourlyRate,
+            employee.HasTaxCommitment08,
+            hideSensitive ? null : employee.BankAccountNo,
+            hideSensitive ? null : employee.BankName,
+            employee.User?.Id,
+            employee.User?.IsActive,
             employee.DirectReports
                 .Where(r => r.Status != "Resigned")
                 .Select(r => new EmployeeDirectReportDto(r.Id, r.EmployeeCode, r.FullName, r.Position.PositionName, r.Status))
@@ -184,8 +240,8 @@ public class EmployeeService : IEmployeeService
                 .OrderByDescending(c => c.StartDate)
                 .Select(c => new EmployeeContractSummaryDto(
                     c.Id, c.ContractNumber, c.ContractType, c.StartDate, c.EndDate,
-                    hideSalary ? null : c.BaseSalary,
-                    hideSalary ? null : c.AllowanceAmount,
+                    hideSensitive ? null : c.BaseSalary,
+                    hideSensitive ? null : c.AllowanceAmount,
                     c.Status, c.FileUrl))
                 .ToList(),
             employee.LeaveBalances
@@ -193,7 +249,15 @@ public class EmployeeService : IEmployeeService
                 .Select(lb => new EmployeeLeaveBalanceDto(
                     lb.Id, lb.LeaveType.LeaveTypeCode, lb.LeaveType.LeaveTypeName,
                     lb.Year, lb.TotalDays, lb.UsedDays, lb.PendingDays, lb.RemainingDays))
-                .ToList()
+                .ToList(),
+            employee.Histories
+                .OrderByDescending(h => h.EffectiveDate)
+                .ThenByDescending(h => h.Id)
+                .Select(h => new EmployeeHistoryDto(
+                    h.Id, h.EmployeeId, h.EventType, h.EffectiveDate, h.OldValueJson, h.NewValueJson, h.Note, h.CreatedAt))
+                .ToList(),
+            null,
+            assets
         );
     }
 
@@ -214,6 +278,12 @@ public class EmployeeService : IEmployeeService
             DateOfBirth = request.DateOfBirth,
             Gender = request.Gender,
             IdentityCardNumber = request.IdentityCardNumber?.Trim(),
+            IdentityNumber = request.IdentityNumber?.Trim() ?? request.IdentityCardNumber?.Trim(),
+            IdentityIssueDate = request.IdentityIssueDate,
+            IdentityIssuePlace = request.IdentityIssuePlace?.Trim(),
+            EmergencyContactJson = request.EmergencyContactJson,
+            DependentsJson = request.DependentsJson,
+            OnboardingChecklistJson = request.OnboardingChecklistJson ?? DefaultOnboardingChecklistJson(),
             TaxCode = request.TaxCode?.Trim(),
             SocialInsuranceNo = request.SocialInsuranceNo?.Trim(),
             DependentCount = request.DependentCount,
@@ -226,6 +296,12 @@ public class EmployeeService : IEmployeeService
             OfficialDate = request.OfficialDate,
             Status = request.Status,
             BaseSalary = request.BaseSalary,
+            EmploymentType = string.IsNullOrWhiteSpace(request.EmploymentType) ? (request.Status == "Probation" ? "Probation" : "Official") : request.EmploymentType,
+            SalaryType = string.IsNullOrWhiteSpace(request.SalaryType) ? "Gross" : request.SalaryType,
+            InsuranceSalary = request.InsuranceSalary,
+            ProbationRate = request.ProbationRate > 0 ? request.ProbationRate : 85.00m,
+            HourlyRate = request.HourlyRate,
+            HasTaxCommitment08 = request.HasTaxCommitment08,
             BankAccountNo = request.BankAccountNo?.Trim(),
             BankName = request.BankName?.Trim(),
             CreatedAt = DateTime.UtcNow
@@ -250,22 +326,154 @@ public class EmployeeService : IEmployeeService
         }
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        return await GetByIdAsync(employee.Id, cancellationToken);
+        _dbContext.EmployeeHistories.Add(new EmployeeHistory
+        {
+            EmployeeId = employee.Id,
+            EventType = "Hired",
+            EffectiveDate = employee.HireDate,
+            NewValueJson = JsonSerializer.Serialize(new { employee.DepartmentId, employee.PositionId, employee.Status, employee.BaseSalary }),
+            Note = "Tiếp nhận nhân sự mới",
+            CreatedBy = _currentUser.UserId,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        ProvisionedAccountDto? provisioned = null;
+        if (request.AutoCreateAccount)
+        {
+            var existingUser = await _dbContext.Users.AnyAsync(u => u.Email == employee.Email, cancellationToken);
+            if (!existingUser)
+            {
+                var roleId = request.RoleId ?? await _dbContext.Roles
+                    .Where(r => r.RoleCode == "Employee")
+                    .Select(r => r.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (roleId == 0) roleId = 5;
+
+                var autoRules = _settingService is not null
+                    ? await _settingService.GetAsync<AutomationRulesSettings>(SettingKeys.AutomationRules, cancellationToken)
+                    : new AutomationRulesSettings();
+
+                var tempPassword = $"Qtns@{Guid.NewGuid().ToString("N")[..6]}";
+                var newUser = new User
+                {
+                    EmployeeId = employee.Id,
+                    RoleId = roleId,
+                    Email = employee.Email,
+                    PasswordHash = BCrypt.Net.BCrypt.HashPassword(tempPassword, workFactor: 11),
+                    IsActive = true,
+                    MustChangePassword = autoRules.ForceChangePasswordFirstLogin,
+                    CreatedAt = DateTime.UtcNow
+                };
+                _dbContext.Users.Add(newUser);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+
+                if (_emailService is not null)
+                {
+                    await _emailService.SendEmailAsync(
+                        employee.Email,
+                        "[QTNSHRM] Thông tin tài khoản đăng nhập hệ thống",
+                        $"<p>Xin chào <b>{employee.FullName}</b>,</p><p>Tài khoản của bạn đã được tạo:</p><p>Email: <b>{employee.Email}</b><br/>Mật khẩu tạm thời: <b>{tempPassword}</b></p><p>Vui lòng đổi mật khẩu ngay sau lần đăng nhập đầu tiên.</p>",
+                        cancellationToken);
+                }
+
+                provisioned = new ProvisionedAccountDto(newUser.Id, newUser.Email, tempPassword, true);
+            }
+        }
+        else
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        var dto = await GetByIdAsync(employee.Id, cancellationToken);
+        return dto with { ProvisionedAccount = provisioned };
     }
 
     public async Task<Employee360Dto> UpdateAsync(int id, UpdateEmployeeRequest request, CancellationToken cancellationToken = default)
     {
-        var employee = await _dbContext.Employees.FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
+        var employee = await _dbContext.Employees
+            .Include(e => e.User)
+            .FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
             ?? throw new NotFoundException($"Không tìm thấy nhân viên với Id = {id}.");
 
         if (request.ManagerId == id)
             throw new AppException("Nhân viên không thể là quản lý trực tiếp của chính mình.");
+
+        var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
+        var nowUtc = DateTime.UtcNow;
+
+        if (employee.DepartmentId != request.DepartmentId)
+        {
+            _dbContext.EmployeeHistories.Add(new EmployeeHistory
+            {
+                EmployeeId = id,
+                EventType = "Transferred",
+                EffectiveDate = today,
+                OldValueJson = JsonSerializer.Serialize(new { employee.DepartmentId }),
+                NewValueJson = JsonSerializer.Serialize(new { request.DepartmentId }),
+                Note = "Điều chuyển phòng ban",
+                CreatedBy = _currentUser.UserId,
+                CreatedAt = nowUtc
+            });
+        }
+
+        if (employee.PositionId != request.PositionId)
+        {
+            _dbContext.EmployeeHistories.Add(new EmployeeHistory
+            {
+                EmployeeId = id,
+                EventType = "Promoted",
+                EffectiveDate = today,
+                OldValueJson = JsonSerializer.Serialize(new { employee.PositionId }),
+                NewValueJson = JsonSerializer.Serialize(new { request.PositionId }),
+                Note = "Thay đổi chức danh / Bổ nhiệm",
+                CreatedBy = _currentUser.UserId,
+                CreatedAt = nowUtc
+            });
+        }
+
+        if (employee.BaseSalary != request.BaseSalary)
+        {
+            _dbContext.EmployeeHistories.Add(new EmployeeHistory
+            {
+                EmployeeId = id,
+                EventType = "SalaryChanged",
+                EffectiveDate = today,
+                OldValueJson = JsonSerializer.Serialize(new { employee.BaseSalary }),
+                NewValueJson = JsonSerializer.Serialize(new { request.BaseSalary }),
+                Note = "Điều chỉnh lương cơ bản",
+                CreatedBy = _currentUser.UserId,
+                CreatedAt = nowUtc
+            });
+        }
+
+        if (!string.Equals(employee.Status, request.Status, StringComparison.OrdinalIgnoreCase))
+        {
+            var eventType = request.Status == "Official" ? "ProbationPassed"
+                : request.Status == "Resigned" ? "Resigned" : "StatusChanged";
+            _dbContext.EmployeeHistories.Add(new EmployeeHistory
+            {
+                EmployeeId = id,
+                EventType = eventType,
+                EffectiveDate = today,
+                OldValueJson = JsonSerializer.Serialize(new { employee.Status }),
+                NewValueJson = JsonSerializer.Serialize(new { request.Status }),
+                Note = $"Cập nhật trạng thái: {employee.Status} → {request.Status}",
+                CreatedBy = _currentUser.UserId,
+                CreatedAt = nowUtc
+            });
+        }
 
         employee.FullName = request.FullName.Trim();
         employee.PhoneNumber = request.PhoneNumber?.Trim();
         employee.DateOfBirth = request.DateOfBirth;
         employee.Gender = request.Gender;
         employee.IdentityCardNumber = request.IdentityCardNumber?.Trim();
+        employee.IdentityNumber = request.IdentityNumber?.Trim() ?? request.IdentityCardNumber?.Trim() ?? employee.IdentityNumber;
+        employee.IdentityIssueDate = request.IdentityIssueDate ?? employee.IdentityIssueDate;
+        employee.IdentityIssuePlace = request.IdentityIssuePlace?.Trim() ?? employee.IdentityIssuePlace;
+        employee.EmergencyContactJson = request.EmergencyContactJson ?? employee.EmergencyContactJson;
+        employee.DependentsJson = request.DependentsJson ?? employee.DependentsJson;
+        employee.OnboardingChecklistJson = request.OnboardingChecklistJson ?? employee.OnboardingChecklistJson;
         employee.TaxCode = request.TaxCode?.Trim();
         employee.SocialInsuranceNo = request.SocialInsuranceNo?.Trim();
         employee.DependentCount = request.DependentCount;
@@ -278,25 +486,137 @@ public class EmployeeService : IEmployeeService
         employee.TerminationDate = request.TerminationDate;
         employee.Status = request.Status;
         employee.BaseSalary = request.BaseSalary;
+        if (!string.IsNullOrWhiteSpace(request.EmploymentType))
+            employee.EmploymentType = request.EmploymentType;
+        if (!string.IsNullOrWhiteSpace(request.SalaryType))
+            employee.SalaryType = request.SalaryType;
+        employee.InsuranceSalary = request.InsuranceSalary;
+        if (request.ProbationRate > 0)
+            employee.ProbationRate = request.ProbationRate;
+        employee.HourlyRate = request.HourlyRate;
+        employee.HasTaxCommitment08 = request.HasTaxCommitment08;
         employee.BankAccountNo = request.BankAccountNo?.Trim();
         employee.BankName = request.BankName?.Trim();
-        employee.UpdatedAt = DateTime.UtcNow;
+        employee.UpdatedAt = nowUtc;
+
+        var autoRules = _settingService is not null
+            ? await _settingService.GetAsync<AutomationRulesSettings>(SettingKeys.AutomationRules, cancellationToken)
+            : new AutomationRulesSettings();
+
+        if (autoRules.AutoDisableAccountOnResign &&
+            string.Equals(employee.Status, "Resigned", StringComparison.OrdinalIgnoreCase) &&
+            employee.User is not null)
+        {
+            employee.User.IsActive = false;
+            employee.User.RefreshToken = null;
+            employee.User.RefreshTokenExpiry = null;
+            employee.User.UpdatedAt = nowUtc;
+        }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        return await GetByIdAsync(employee.Id, cancellationToken);
+        var dto = await GetByIdAsync(employee.Id, cancellationToken);
+
+        if (string.Equals(employee.Status, "Resigned", StringComparison.OrdinalIgnoreCase))
+        {
+            var unreturned = (dto.Assets ?? Array.Empty<EmployeeAssetDto>())
+                .Where(a => string.Equals(a.Status, "Assigned", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (unreturned.Count > 0)
+            {
+                return dto with { UnreturnedAssetWarnings = unreturned };
+            }
+        }
+
+        return dto;
     }
 
     public async Task DeleteAsync(int id, CancellationToken cancellationToken = default)
     {
-        var employee = await _dbContext.Employees.FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
+        var employee = await _dbContext.Employees
+            .Include(e => e.User)
+            .FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
             ?? throw new NotFoundException($"Không tìm thấy nhân viên với Id = {id}.");
 
+        var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
         employee.Status = "Resigned";
-        employee.TerminationDate ??= DateOnly.FromDateTime(DateTime.UtcNow);
+        employee.TerminationDate ??= today;
         employee.UpdatedAt = DateTime.UtcNow;
+
+        if (employee.User is not null)
+        {
+            employee.User.IsActive = false;
+            employee.User.RefreshToken = null;
+            employee.User.RefreshTokenExpiry = null;
+            employee.User.UpdatedAt = DateTime.UtcNow;
+        }
+
+        _dbContext.EmployeeHistories.Add(new EmployeeHistory
+        {
+            EmployeeId = id,
+            EventType = "Resigned",
+            EffectiveDate = today,
+            NewValueJson = JsonSerializer.Serialize(new { Status = "Resigned" }),
+            Note = "Nghỉ việc / Vô hiệu hóa tài khoản",
+            CreatedBy = _currentUser.UserId,
+            CreatedAt = DateTime.UtcNow
+        });
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
+
+    public async Task<Employee360Dto> RegisterFaceAsync(int id, RegisterFaceRequest request, CancellationToken cancellationToken = default)
+    {
+        var isPrivileged = _currentUser.Role is "SuperAdmin" or "HR";
+        if (!isPrivileged && _currentUser.EmployeeId != id)
+            throw new ForbiddenException("Bạn chỉ có thể đăng ký khuôn mặt cho chính mình.");
+
+        if (request.FaceDescriptor is null || request.FaceDescriptor.Length != 128)
+            throw new AppException("Dữ liệu đặc trưng khuôn mặt không hợp lệ (cần đúng vector 128 chiều).");
+
+        var employee = await _dbContext.Employees.FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy nhân viên với Id = {id}.");
+
+        if (!string.IsNullOrWhiteSpace(request.PhotoBase64) && _env is not null)
+        {
+            var raw = request.PhotoBase64.Contains(',') ? request.PhotoBase64.Split(',')[1] : request.PhotoBase64;
+            var bytes = Convert.FromBase64String(raw);
+            var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
+            var dir = Path.Combine(webRoot, "uploads", "faces");
+            Directory.CreateDirectory(dir);
+            var fileName = $"face_{id}_{DateTime.UtcNow:yyyyMMddHHmmss}.jpg";
+            await File.WriteAllBytesAsync(Path.Combine(dir, fileName), bytes, cancellationToken);
+            employee.FacePhotoUrl = $"/uploads/faces/{fileName}";
+        }
+
+        employee.FaceDescriptorJson = JsonSerializer.Serialize(request.FaceDescriptor);
+        employee.UpdatedAt = DateTime.UtcNow;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return await GetByIdAsync(id, cancellationToken);
+    }
+
+    public async Task<Employee360Dto> UpdateChecklistAsync(int id, UpdateChecklistRequest request, CancellationToken cancellationToken = default)
+    {
+        var employee = await _dbContext.Employees.FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy nhân viên với Id = {id}.");
+
+        employee.OnboardingChecklistJson = request.OnboardingChecklistJson;
+        employee.UpdatedAt = DateTime.UtcNow;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return await GetByIdAsync(id, cancellationToken);
+    }
+
+    private static string DefaultOnboardingChecklistJson() => JsonSerializer.Serialize(new[]
+    {
+        new { id = "doc_id", group = "Onboarding", title = "Thu hồ sơ cá nhân & CCCD", completed = false },
+        new { id = "contract", group = "Onboarding", title = "Ký hợp đồng thử việc / chính thức", completed = false },
+        new { id = "account", group = "Onboarding", title = "Cấp email & tài khoản nội bộ", completed = false },
+        new { id = "device", group = "Onboarding", title = "Bàn giao laptop & thiết bị làm việc", completed = false },
+        new { id = "face", group = "Onboarding", title = "Đăng ký khuôn mặt chấm công", completed = false },
+        new { id = "handover", group = "Offboarding", title = "Bàn giao công việc & tài liệu", completed = false },
+        new { id = "revoke", group = "Offboarding", title = "Thu hồi thiết bị & khóa tài khoản", completed = false }
+    });
 
     private async Task<HashSet<int>> GetManagedDepartmentIdsAsync(CancellationToken cancellationToken)
     {
@@ -323,6 +643,78 @@ public class EmployeeService : IEmployeeService
         }
 
         return result;
+    }
+
+    public async Task<IReadOnlyList<EmployeeAssetDto>> GetAssetsAsync(int employeeId, CancellationToken cancellationToken = default)
+    {
+        return await _dbContext.EmployeeAssets
+            .AsNoTracking()
+            .Where(a => a.EmployeeId == employeeId)
+            .OrderByDescending(a => a.AssignedDate)
+            .Select(a => new EmployeeAssetDto(
+                a.Id, a.EmployeeId, a.AssetCode, a.AssetName, a.Category,
+                a.SerialNumber, a.AssignedDate, a.ReturnedDate, a.Status, a.Note))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<EmployeeAssetDto> CreateAssetAsync(int employeeId, UpsertEmployeeAssetRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!await _dbContext.Employees.AnyAsync(e => e.Id == employeeId, cancellationToken))
+            throw new NotFoundException($"Không tìm thấy nhân viên Id = {employeeId}.");
+
+        var entity = new EmployeeAsset
+        {
+            EmployeeId = employeeId,
+            AssetCode = request.AssetCode.Trim(),
+            AssetName = request.AssetName.Trim(),
+            Category = string.IsNullOrWhiteSpace(request.Category) ? "Laptop" : request.Category.Trim(),
+            SerialNumber = request.SerialNumber?.Trim(),
+            AssignedDate = request.AssignedDate,
+            ReturnedDate = request.ReturnedDate,
+            Status = string.IsNullOrWhiteSpace(request.Status) ? "Assigned" : request.Status.Trim(),
+            Note = request.Note?.Trim(),
+            CreatedAt = DateTime.UtcNow
+        };
+        _dbContext.EmployeeAssets.Add(entity);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return new EmployeeAssetDto(
+            entity.Id, entity.EmployeeId, entity.AssetCode, entity.AssetName, entity.Category,
+            entity.SerialNumber, entity.AssignedDate, entity.ReturnedDate, entity.Status, entity.Note);
+    }
+
+    public async Task<EmployeeAssetDto> UpdateAssetAsync(int employeeId, int assetId, UpsertEmployeeAssetRequest request, CancellationToken cancellationToken = default)
+    {
+        var entity = await _dbContext.EmployeeAssets
+            .FirstOrDefaultAsync(a => a.Id == assetId && a.EmployeeId == employeeId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy tài sản của nhân viên.");
+
+        entity.AssetCode = request.AssetCode.Trim();
+        entity.AssetName = request.AssetName.Trim();
+        entity.Category = string.IsNullOrWhiteSpace(request.Category) ? entity.Category : request.Category.Trim();
+        entity.SerialNumber = request.SerialNumber?.Trim();
+        entity.AssignedDate = request.AssignedDate;
+        entity.ReturnedDate = request.ReturnedDate;
+        entity.Status = string.IsNullOrWhiteSpace(request.Status) ? entity.Status : request.Status.Trim();
+        if (entity.Status == "Returned" && !entity.ReturnedDate.HasValue)
+            entity.ReturnedDate = DateOnly.FromDateTime(VietnamTimeHelper.Now());
+        entity.Note = request.Note?.Trim();
+        entity.UpdatedAt = DateTime.UtcNow;
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return new EmployeeAssetDto(
+            entity.Id, entity.EmployeeId, entity.AssetCode, entity.AssetName, entity.Category,
+            entity.SerialNumber, entity.AssignedDate, entity.ReturnedDate, entity.Status, entity.Note);
+    }
+
+    public async Task DeleteAssetAsync(int employeeId, int assetId, CancellationToken cancellationToken = default)
+    {
+        var entity = await _dbContext.EmployeeAssets
+            .FirstOrDefaultAsync(a => a.Id == assetId && a.EmployeeId == employeeId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy tài sản của nhân viên.");
+
+        _dbContext.EmployeeAssets.Remove(entity);
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     private async Task<HashSet<int>> GetSubtreeDepartmentIdsAsync(int rootDeptId, CancellationToken cancellationToken)

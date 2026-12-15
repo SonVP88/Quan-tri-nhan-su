@@ -15,15 +15,21 @@ import { Chart, registerables } from 'chart.js';
 import {
   AlertTriangle,
   CalendarPlus,
+  Camera,
   Check,
   Clock,
+  Download,
   FileCheck2,
   LogIn,
   LogOut,
   LucideAngularModule,
   MapPin,
+  Megaphone,
+  Pin,
+  Plus,
   Timer,
   Wallet,
+  Wifi,
   X
 } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
@@ -31,8 +37,11 @@ import { AttendanceLeaveService } from '../../core/services/attendance-leave.ser
 import { ApprovalService } from '../../core/services/approval.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { AnalyticsService } from '../../core/services/analytics.service';
+import { FaceVerificationService } from '../../core/services/face-verification.service';
+import { AdminSettingsService } from '../../core/services/admin-settings.service';
+import { AnnouncementService, CompanyAnnouncement } from '../../core/services/announcement.service';
 import { ToastService } from '../../core/services/toast.service';
-import { AttendanceLogItem, LeaveBalanceItem, LeaveTypeItem } from '../../core/models/attendance-leave.model';
+import { AttendanceLogItem, LeaveBalanceItem, LeaveTypeItem, NetworkCheckItem } from '../../core/models/attendance-leave.model';
 import { ApprovalRequestItem } from '../../core/models/approval.model';
 import { ContractItem } from '../../core/models/core-hr.model';
 import { HrAnalyticsDashboard } from '../../core/models/analytics.model';
@@ -41,6 +50,7 @@ import {
   LarkButtonComponent,
   LarkDrawerComponent,
   LarkEmptyStateComponent,
+  LarkModalComponent,
   LarkSkeletonComponent
 } from '../../shared/lark-ui';
 
@@ -57,6 +67,7 @@ Chart.register(...registerables);
     LarkButtonComponent,
     LarkBadgeComponent,
     LarkDrawerComponent,
+    LarkModalComponent,
     LarkEmptyStateComponent,
     LarkSkeletonComponent
   ],
@@ -90,7 +101,30 @@ Chart.register(...registerables);
                   <lucide-icon [img]="ClockIcon" class="w-5 h-5"></lucide-icon>
                 </div>
                 <div>
-                  <div class="text-[12px] text-lark-muted">Ca làm việc hôm nay: <span class="font-medium text-lark-text">Hành chính (08:30 - 17:30)</span></div>
+                  <div class="text-[12px] text-lark-muted flex items-center gap-2 flex-wrap">
+                    <span>Ca làm việc hôm nay: <span class="font-medium text-lark-text">Hành chính (08:30 - 17:30)</span></span>
+                    @if (networkStatus()) {
+                      <span
+                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium"
+                        [ngClass]="
+                          networkStatus()!.isOfficeWifi
+                            ? 'bg-lark-successBg text-lark-success'
+                            : networkStatus()!.hasApprovedRemoteToday
+                              ? 'bg-lark-infoBg text-lark-primary'
+                              : 'bg-lark-warningBg text-lark-warning'
+                        "
+                      >
+                        <lucide-icon [img]="WifiIcon" class="w-3 h-3"></lucide-icon>
+                        {{
+                          networkStatus()!.isOfficeWifi
+                            ? ('Wi-Fi hợp lệ: ' + (networkStatus()!.wifiLabel || networkStatus()!.officeName || networkStatus()!.clientIp))
+                            : networkStatus()!.hasApprovedRemoteToday
+                              ? 'WFH / Công tác đã duyệt'
+                              : ('Ngoại mạng (' + networkStatus()!.clientIp + ')')
+                        }}
+                      </span>
+                    }
+                  </div>
                   <div class="text-[26px] font-bold text-lark-text tabular-nums leading-tight mt-0.5">{{ liveTime() }}</div>
                 </div>
               </div>
@@ -138,6 +172,9 @@ Chart.register(...registerables);
                     <div class="text-[11px] text-lark-subtext flex items-center gap-1 mt-1">
                       <lucide-icon [img]="MapPinIcon" class="w-3 h-3"></lucide-icon>
                       {{ todayLog()!.checkInSource }}
+                      @if (todayLog()?.faceMatchScore) {
+                        <span class="text-lark-success font-medium">· Face {{ todayLog()!.faceMatchScore }}%</span>
+                      }
                     </div>
                   }
                 </div>
@@ -276,6 +313,43 @@ Chart.register(...registerables);
 
         <!-- CỘT PHẢI (4/12 ~ 33%) -->
         <div class="lg:col-span-4 space-y-5">
+          <!-- Card Thông báo & Quy chế công ty -->
+          <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-lark-border flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <lucide-icon [img]="MegaphoneIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
+                <h2 class="text-[14px] font-semibold text-lark-text">Thông báo &amp; Quy chế</h2>
+              </div>
+              @if (isHrOrAdmin()) {
+                <button type="button" (click)="openCreateAnnouncement()" class="text-[12px] font-medium text-lark-primary hover:underline flex items-center gap-1">
+                  <lucide-icon [img]="PlusIcon" class="w-3.5 h-3.5"></lucide-icon> Đăng bài
+                </button>
+              }
+            </div>
+            <div class="divide-y divide-lark-border">
+              @if (announcements().length === 0) {
+                <div class="p-5 text-center text-[12.5px] text-lark-muted">Chưa có thông báo nội bộ.</div>
+              } @else {
+                @for (ann of announcements().slice(0, 4); track ann.id) {
+                  <button
+                    type="button"
+                    (click)="selectedAnnouncement.set(ann)"
+                    class="w-full text-left p-4 hover:bg-lark-rowHover transition-colors block"
+                  >
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="text-[13px] font-medium text-lark-text line-clamp-1">{{ ann.title }}</div>
+                      @if (ann.isPinned) {
+                        <lark-badge variant="info">Ghim</lark-badge>
+                      }
+                    </div>
+                    <div class="text-[11.5px] text-lark-subtext mt-1 line-clamp-2">{{ ann.content }}</div>
+                    <div class="text-[11px] text-lark-muted mt-1.5">{{ ann.createdByName }} · {{ ann.createdAt | date:'dd/MM/yyyy' }}</div>
+                  </button>
+                }
+              }
+            </div>
+          </div>
+
           <!-- Card Quỹ phép của tôi -->
           <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5 space-y-4">
             <div class="flex items-center justify-between">
@@ -479,6 +553,124 @@ Chart.register(...registerables);
           <lark-button variant="primary" [loading]="drawerSaving()" (click)="submitQuickRequest()">Gửi phê duyệt</lark-button>
         </div>
       </lark-drawer>
+
+      <!-- Webcam Face Verification Modal -->
+      <lark-modal
+        [open]="showFaceModal()"
+        [title]="faceMode() === 'in' ? 'Xác thực khuôn mặt — Chấm công vào' : 'Xác thực khuôn mặt — Chấm công ra'"
+        (closed)="closeFaceModal()"
+      >
+        <div class="space-y-4 text-[13px]">
+          @if (networkStatus()) {
+            <div class="p-2.5 rounded-[6px] bg-lark-canvas border border-lark-border flex items-center justify-between text-[12px]">
+              <span class="text-lark-subtext flex items-center gap-1.5">
+                <lucide-icon [img]="WifiIcon" class="w-3.5 h-3.5 text-lark-primary"></lucide-icon>
+                IP: <strong>{{ networkStatus()!.clientIp }}</strong>
+              </span>
+              <lark-badge [variant]="networkStatus()!.isOfficeWifi || networkStatus()!.hasApprovedRemoteToday || isWfh ? 'success' : 'warning'">
+                {{ networkStatus()!.isOfficeWifi ? 'Wi-Fi Văn phòng hợp lệ' : (isWfh || networkStatus()!.hasApprovedRemoteToday ? 'WFH / Công tác' : 'Ngoại mạng') }}
+              </lark-badge>
+            </div>
+          }
+
+          @if (faceModalError()) {
+            <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12.5px]">{{ faceModalError() }}</div>
+          }
+
+          <div class="relative mx-auto w-full max-w-[380px] aspect-[4/3] rounded-[10px] overflow-hidden bg-black border border-lark-border">
+            <video #checkinVideo autoplay muted playsinline class="w-full h-full object-cover"></video>
+            <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <div
+                class="w-44 h-56 rounded-full border-2 border-dashed shadow-[0_0_0_9999px_rgba(0,0,0,0.35)] transition-colors"
+                [ngClass]="!requireLivenessCheck() || livenessVerified() ? 'border-[#00B42A]' : 'border-amber-400'"
+              ></div>
+            </div>
+            <div class="absolute bottom-2 inset-x-0 text-center text-[11.5px] font-medium px-2">
+              @if (!requireLivenessCheck() || livenessVerified()) {
+                <span class="px-2.5 py-1 rounded-full bg-emerald-600/90 text-white">
+                  {{ requireLivenessCheck() ? 'Đã xác thực người thật ✓ — Sẵn sàng chụp' : 'Đưa khuôn mặt vào chính giữa khung oval' }}
+                </span>
+              } @else {
+                <span class="px-2.5 py-1 rounded-full bg-amber-500/95 text-white animate-pulse">
+                  Vui lòng chớp mắt để xác thực người thật
+                </span>
+              }
+            </div>
+          </div>
+        </div>
+        <div modal-footer class="px-5 py-3 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
+          <lark-button variant="secondary" (click)="closeFaceModal()">Hủy</lark-button>
+          <lark-button
+            variant="primary"
+            [loading]="submitting()"
+            [disabled]="requireLivenessCheck() && !livenessVerified()"
+            (click)="captureAndSubmitAttendance()"
+          >
+            <lucide-icon [img]="CameraIcon" class="w-4 h-4"></lucide-icon>
+            Chụp &amp; {{ faceMode() === 'in' ? 'Check-in' : 'Check-out' }}
+          </lark-button>
+        </div>
+      </lark-modal>
+
+      <!-- Announcement Detail Drawer -->
+      <lark-drawer
+        [open]="!!selectedAnnouncement()"
+        [title]="selectedAnnouncement()?.title || 'Thông báo nội bộ'"
+        (closed)="selectedAnnouncement.set(null)"
+      >
+        @if (selectedAnnouncement(); as ann) {
+          <div class="space-y-4 text-[13px]">
+            <div class="flex items-center justify-between text-[12px] text-lark-subtext pb-3 border-b border-lark-border">
+              <span>Đăng bởi <strong class="text-lark-text">{{ ann.createdByName }}</strong> · {{ ann.createdAt | date:'dd/MM/yyyy HH:mm' }}</span>
+              @if (ann.isPinned) { <lark-badge variant="info">Đã ghim</lark-badge> }
+            </div>
+            <div class="whitespace-pre-line text-lark-text leading-relaxed">{{ ann.content }}</div>
+            @if (ann.attachmentUrl) {
+              <div class="pt-3 border-t border-lark-border">
+                <a
+                  [href]="ann.attachmentUrl"
+                  target="_blank"
+                  class="inline-flex items-center gap-2 px-3 py-2 rounded-[6px] border border-lark-border bg-lark-canvas hover:bg-lark-rowHover text-lark-primary font-medium"
+                >
+                  <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
+                  Tải tài liệu / Quy chế đính kèm
+                </a>
+              </div>
+            }
+          </div>
+        }
+      </lark-drawer>
+
+      <!-- Create Announcement Modal (HR/SuperAdmin) -->
+      <lark-modal [open]="showAnnouncementModal()" title="Đăng thông báo & Quy chế nội bộ" (closed)="showAnnouncementModal.set(false)">
+        <div class="space-y-3 text-[13px]">
+          <div>
+            <label class="block text-[12px] font-medium mb-1">Tiêu đề *</label>
+            <input [(ngModel)]="annForm.title" class="w-full px-3 border border-lark-border" placeholder="VD: Quy chế làm việc mới" />
+          </div>
+          <div>
+            <label class="block text-[12px] font-medium mb-1">Nội dung *</label>
+            <textarea [(ngModel)]="annForm.content" rows="4" class="w-full p-2.5 border border-lark-border rounded-[6px]"></textarea>
+          </div>
+          <div class="flex items-center justify-between">
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" [(ngModel)]="annForm.isPinned" class="rounded border-lark-border text-lark-primary" />
+              Ghim lên đầu bảng tin
+            </label>
+            <label class="text-[12px] text-lark-primary font-medium cursor-pointer hover:underline">
+              {{ annUploading() ? 'Đang tải...' : '+ Đính kèm PDF' }}
+              <input type="file" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx" class="hidden" (change)="onAnnouncementFile($event)" />
+            </label>
+          </div>
+          @if (annForm.attachmentUrl) {
+            <div class="text-[12px] text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded">Đã đính kèm: {{ annForm.attachmentUrl }}</div>
+          }
+        </div>
+        <div modal-footer class="px-5 py-3 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
+          <lark-button variant="secondary" (click)="showAnnouncementModal.set(false)">Hủy</lark-button>
+          <lark-button variant="primary" [loading]="submitting()" (click)="saveAnnouncement()">Đăng thông báo</lark-button>
+        </div>
+      </lark-modal>
     </div>
   `
 })
@@ -488,6 +680,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private readonly approvalService = inject(ApprovalService);
   private readonly coreHrService = inject(CoreHrService);
   private readonly analyticsService = inject(AnalyticsService);
+  private readonly adminSettingsService = inject(AdminSettingsService);
+  private readonly announcementService = inject(AnnouncementService);
   private readonly toastService = inject(ToastService);
 
   @ViewChild('deptChartCanvas') deptChartCanvas?: ElementRef<HTMLCanvasElement>;
@@ -495,6 +689,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   readonly ClockIcon = Clock;
   readonly LogInIcon = LogIn;
+  readonly MegaphoneIcon = Megaphone;
+  readonly PinIcon = Pin;
+  readonly PlusIcon = Plus;
+  readonly DownloadIcon = Download;
   readonly LogOutIcon = LogOut;
   readonly MapPinIcon = MapPin;
   readonly CalendarPlusIcon = CalendarPlus;
@@ -504,6 +702,11 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly CheckIcon = Check;
   readonly XIcon = X;
   readonly AlertIcon = AlertTriangle;
+  readonly WifiIcon = Wifi;
+  readonly CameraIcon = Camera;
+
+  @ViewChild('checkinVideo') checkinVideoRef?: ElementRef<HTMLVideoElement>;
+  private readonly faceService = inject(FaceVerificationService);
 
   readonly user = this.authService.currentUser;
   readonly currentYear = new Date().getFullYear();
@@ -512,6 +715,11 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly greetingText = signal('Chào buổi sáng');
 
   readonly todayLog = signal<AttendanceLogItem | null>(null);
+  readonly networkStatus = signal<NetworkCheckItem | null>(null);
+  readonly showFaceModal = signal(false);
+  readonly faceMode = signal<'in' | 'out'>('in');
+  readonly faceModalError = signal<string | null>(null);
+  private faceStream: MediaStream | null = null;
   readonly submitting = signal(false);
   readonly loadingCenter = signal(true);
   readonly recentRequests = signal<ApprovalRequestItem[]>([]);
@@ -560,14 +768,31 @@ export class DashboardComponent implements OnInit, OnDestroy {
   };
 
   private timerId?: ReturnType<typeof setInterval>;
+  private livenessTimerId?: ReturnType<typeof setInterval>;
   private charts: Chart[] = [];
+
+  readonly announcements = signal<CompanyAnnouncement[]>([]);
+  readonly selectedAnnouncement = signal<CompanyAnnouncement | null>(null);
+  readonly showAnnouncementModal = signal(false);
+  readonly annUploading = signal(false);
+  annForm = { title: '', content: '', isPinned: true, attachmentUrl: '' };
+
+  readonly requireLivenessCheck = signal(true);
+  readonly livenessVerified = signal(false);
 
   ngOnInit(): void {
     this.updateClock();
     this.timerId = setInterval(() => this.updateClock(), 1000);
     this.loadTodayTimesheet();
+    this.loadNetworkStatus();
     this.loadLeaveBalance();
     this.loadApprovalCenter();
+    this.announcementService.getAll().subscribe((r) => r.success && this.announcements.set(r.data));
+    this.adminSettingsService.getPublicSettings().subscribe((r) => {
+      if (r.success && r.data) {
+        this.requireLivenessCheck.set(r.data.requireLivenessCheck ?? true);
+      }
+    });
     if (this.isHrOrAdmin()) {
       this.coreHrService.getExpiringContracts(30).subscribe((r) => r.success && this.expiringContracts.set(r.data));
     }
@@ -580,7 +805,14 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     if (this.timerId) clearInterval(this.timerId);
+    this.stopFaceStream();
     this.charts.forEach((c) => c.destroy());
+  }
+
+  private loadNetworkStatus(): void {
+    this.attendanceService.getNetworkStatus().subscribe({
+      next: (res) => res.success && this.networkStatus.set(res.data)
+    });
   }
 
   private updateClock(): void {
@@ -685,45 +917,199 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   handleCheckIn(): void {
+    const net = this.networkStatus();
+    if (net?.requireFaceMatch && net?.hasRegisteredFace) {
+      this.openFaceModal('in');
+      return;
+    }
+    this.submitCheckIn();
+  }
+
+  handleCheckOut(): void {
+    const net = this.networkStatus();
+    if (net?.requireFaceMatch && net?.hasRegisteredFace) {
+      this.openFaceModal('out');
+      return;
+    }
+    this.submitCheckOut();
+  }
+
+  async openFaceModal(mode: 'in' | 'out'): Promise<void> {
+    this.faceMode.set(mode);
+    this.faceModalError.set(null);
+    this.livenessVerified.set(!this.requireLivenessCheck());
+    this.showFaceModal.set(true);
+    try {
+      this.faceStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 480, height: 360 } });
+      setTimeout(() => {
+        if (this.checkinVideoRef?.nativeElement && this.faceStream) {
+          this.checkinVideoRef.nativeElement.srcObject = this.faceStream;
+          if (this.requireLivenessCheck()) {
+            this.startLivenessMonitor();
+          }
+        }
+      });
+    } catch {
+      this.faceModalError.set('Không thể mở camera. Vui lòng cấp quyền camera hoặc thử lại.');
+    }
+  }
+
+  private startLivenessMonitor(): void {
+    this.stopLivenessMonitor();
+    let sawOpenEye = false;
+    let busy = false;
+    this.livenessTimerId = setInterval(async () => {
+      if (busy || this.livenessVerified() || !this.showFaceModal()) return;
+      const video = this.checkinVideoRef?.nativeElement;
+      if (!video) return;
+      busy = true;
+      try {
+        const ear = await this.faceService.detectEyeAspectRatio(video);
+        if (ear !== null) {
+          if (ear >= 0.24) sawOpenEye = true;
+          if (sawOpenEye && ear < 0.22) {
+            this.livenessVerified.set(true);
+            this.stopLivenessMonitor();
+          }
+        }
+      } catch {
+        // ignore transient frame error
+      } finally {
+        busy = false;
+      }
+    }, 260);
+  }
+
+  private stopLivenessMonitor(): void {
+    if (this.livenessTimerId) {
+      clearInterval(this.livenessTimerId);
+      this.livenessTimerId = undefined;
+    }
+  }
+
+  closeFaceModal(): void {
+    this.stopLivenessMonitor();
+    this.stopFaceStream();
+    this.showFaceModal.set(false);
+  }
+
+  private stopFaceStream(): void {
+    this.stopLivenessMonitor();
+    this.faceStream?.getTracks().forEach((t) => t.stop());
+    this.faceStream = null;
+  }
+
+  openCreateAnnouncement(): void {
+    this.annForm = { title: '', content: '', isPinned: true, attachmentUrl: '' };
+    this.showAnnouncementModal.set(true);
+  }
+
+  onAnnouncementFile(event: Event): void {
+    const file = (event.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    this.annUploading.set(true);
+    this.announcementService.uploadAttachment(file).subscribe({
+      next: (r) => {
+        this.annUploading.set(false);
+        if (r.success && r.data) this.annForm.attachmentUrl = r.data.fileUrl;
+      },
+      error: () => this.annUploading.set(false)
+    });
+  }
+
+  saveAnnouncement(): void {
+    if (!this.annForm.title.trim() || !this.annForm.content.trim()) {
+      this.toastService.show('Thiếu thông tin', 'Vui lòng nhập tiêu đề và nội dung.', 'warning');
+      return;
+    }
+    this.submitting.set(true);
+    this.announcementService.create({
+      title: this.annForm.title,
+      content: this.annForm.content,
+      isPinned: this.annForm.isPinned,
+      attachmentUrl: this.annForm.attachmentUrl || null
+    }).subscribe({
+      next: (r) => {
+        this.submitting.set(false);
+        if (r.success) {
+          this.showAnnouncementModal.set(false);
+          this.announcements.update((list) => [r.data, ...list]);
+          this.toastService.show('Thành công', 'Đã đăng thông báo nội bộ.', 'success');
+        }
+      },
+      error: () => this.submitting.set(false)
+    });
+  }
+
+  async captureAndSubmitAttendance(): Promise<void> {
+    const video = this.checkinVideoRef?.nativeElement;
+    if (!video) return;
+    this.submitting.set(true);
+    this.faceModalError.set(null);
+    try {
+      const face = await this.faceService.extractFromVideo(video);
+      if (this.faceMode() === 'in') {
+        this.submitCheckIn(face.photoBase64, face.descriptor);
+      } else {
+        this.submitCheckOut(face.photoBase64, face.descriptor);
+      }
+    } catch (e: unknown) {
+      this.submitting.set(false);
+      this.faceModalError.set(e instanceof Error ? e.message : 'Không thể nhận diện khuôn mặt.');
+    }
+  }
+
+  private submitCheckIn(photoBase64?: string, faceDescriptor?: number[]): void {
     this.submitting.set(true);
     this.getCoordinates().then((coords) => {
       this.attendanceService.checkIn({
         isWfh: this.isWfh,
         latitude: coords?.latitude,
-        longitude: coords?.longitude
+        longitude: coords?.longitude,
+        photoBase64,
+        faceDescriptor
       }).subscribe({
         next: (res) => {
           this.submitting.set(false);
           if (res.success) {
+            this.closeFaceModal();
             this.todayLog.set(res.data);
-            this.toastService.show('Check-in thành công', `Trạng thái: ${res.data.status}`, 'success');
+            const scoreMsg = res.data.faceMatchScore ? ` (Khớp ${res.data.faceMatchScore}%)` : '';
+            this.toastService.show('Check-in thành công', `Trạng thái: ${res.data.status}${scoreMsg}`, 'success');
           }
         },
         error: (err) => {
           this.submitting.set(false);
-          this.toastService.show('Lỗi Check-in', err?.error?.message || 'Không thể chấm công.', 'danger');
+          const msg = err?.error?.message || 'Không thể chấm công.';
+          this.faceModalError.set(msg);
+          this.toastService.show('Lỗi Check-in', msg, 'danger');
         }
       });
     });
   }
 
-  handleCheckOut(): void {
+  private submitCheckOut(photoBase64?: string, faceDescriptor?: number[]): void {
     this.submitting.set(true);
     this.getCoordinates().then((coords) => {
       this.attendanceService.checkOut({
         latitude: coords?.latitude,
-        longitude: coords?.longitude
+        longitude: coords?.longitude,
+        photoBase64,
+        faceDescriptor
       }).subscribe({
         next: (res) => {
           this.submitting.set(false);
           if (res.success) {
+            this.closeFaceModal();
             this.todayLog.set(res.data);
             this.toastService.show('Check-out thành công', `Tổng giờ công: ${res.data.workHours}h`, 'success');
           }
         },
         error: (err) => {
           this.submitting.set(false);
-          this.toastService.show('Lỗi Check-out', err?.error?.message || 'Không thể chấm ra.', 'danger');
+          const msg = err?.error?.message || 'Không thể chấm ra.';
+          this.faceModalError.set(msg);
+          this.toastService.show('Lỗi Check-out', msg, 'danger');
         }
       });
     });

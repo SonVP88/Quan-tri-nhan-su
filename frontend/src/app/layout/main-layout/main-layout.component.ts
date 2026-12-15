@@ -30,10 +30,12 @@ import {
   LogOut,
   LucideAngularModule,
   LucideIconData,
+  Maximize2,
   Menu,
   Plus,
   Search,
   Settings,
+  Sparkles,
   User,
   Users,
   Wallet,
@@ -45,6 +47,7 @@ import { SignalRService } from '../../core/services/signalr.service';
 import { ToastService } from '../../core/services/toast.service';
 import { LarkModalComponent } from '../../shared/lark-ui/lark-modal.component';
 import { LarkButtonComponent } from '../../shared/lark-ui/lark-button.component';
+import { AiChatWorkspaceComponent } from '../../features/ai-assistant/ai-chat-workspace.component';
 
 interface NavItem {
   label: string;
@@ -80,7 +83,8 @@ interface NotificationView {
     RouterLinkActive,
     LucideAngularModule,
     LarkModalComponent,
-    LarkButtonComponent
+    LarkButtonComponent,
+    AiChatWorkspaceComponent
   ],
   template: `
     <div class="min-h-screen flex bg-lark-canvas text-lark-text">
@@ -213,6 +217,16 @@ interface NotificationView {
               <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
               <span class="hidden sm:inline">Tạo đơn nhanh</span>
             </a>
+
+            <!-- AI Copilot Sparkles Button -->
+            <button
+              type="button"
+              (click)="showAiDrawer.set(!showAiDrawer())"
+              class="w-9 h-9 rounded-[6px] flex items-center justify-center bg-[#EBF2FF] text-lark-primary hover:bg-lark-primary hover:text-white transition-colors"
+              title="Trợ lý AI Nhân sự"
+            >
+              <lucide-icon [img]="SparklesIcon" class="w-[18px] h-[18px]"></lucide-icon>
+            </button>
 
             <!-- Notification Bell -->
             <div class="relative">
@@ -376,6 +390,44 @@ interface NotificationView {
           </div>
         </div>
       </lark-modal>
+
+      <!-- AI Copilot Side Panel Drawer (440px) -->
+      @if (showAiDrawer()) {
+        <div class="fixed inset-0 z-50 flex justify-end bg-black/20 backdrop-blur-[1px]" (click)="showAiDrawer.set(false)">
+          <div
+            class="w-full max-w-[440px] h-full bg-white border-l border-lark-border shadow-xl flex flex-col"
+            (click)="$event.stopPropagation()"
+          >
+            <div class="h-[52px] px-4 border-b border-lark-border flex items-center justify-between shrink-0">
+              <div class="flex items-center gap-2">
+                <lucide-icon [img]="SparklesIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
+                <span class="font-semibold text-[14px] text-lark-text">HRM AI Copilot</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <a
+                  routerLink="/ai-assistant"
+                  (click)="showAiDrawer.set(false)"
+                  class="h-[28px] px-2.5 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext inline-flex items-center gap-1"
+                  title="Mở rộng toàn màn hình"
+                >
+                  <lucide-icon [img]="ExpandIcon" class="w-3.5 h-3.5"></lucide-icon>
+                  Mở rộng
+                </a>
+                <button
+                  type="button"
+                  (click)="showAiDrawer.set(false)"
+                  class="p-1.5 rounded-[6px] text-lark-muted hover:bg-lark-rowHover hover:text-lark-text"
+                >
+                  <lucide-icon [img]="XIcon" class="w-4 h-4"></lucide-icon>
+                </button>
+              </div>
+            </div>
+            <div class="flex-1 min-h-0">
+              <app-ai-chat-workspace></app-ai-chat-workspace>
+            </div>
+          </div>
+        </div>
+      }
     </div>
   `
 })
@@ -399,6 +451,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   readonly currentBreadcrumb = signal('Trang chủ');
 
   readonly showPasswordModal = signal(false);
+  readonly showAiDrawer = signal(false);
   readonly pwdSaving = signal(false);
   readonly pwdError = signal<string | null>(null);
   pwdForm = { currentPassword: '', newPassword: '', confirmPassword: '' };
@@ -415,6 +468,8 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   readonly KeyIcon = KeyRound;
   readonly LogOutIcon = LogOut;
   readonly XIcon = X;
+  readonly SparklesIcon = Sparkles;
+  readonly ExpandIcon = Maximize2;
 
   readonly notifications = signal<NotificationView[]>([]);
 
@@ -439,6 +494,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       groupTitle: 'Không gian cá nhân (ESS)',
       items: [
         { label: 'Trang chủ', route: '/dashboard', icon: Home },
+        { label: 'Trợ lý AI', route: '/ai-assistant', icon: Sparkles },
         { label: 'Chấm công của tôi', route: '/attendance/my-timesheet', icon: Clock },
         { label: 'Phê duyệt', route: '/approvals', icon: CheckSquare, badgeType: 'approval' },
         { label: 'Phiếu lương của tôi', route: '/payroll/my-payslips', icon: Wallet }
@@ -457,14 +513,14 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       items: [
         { label: 'Bảng công tổng hợp', route: '/attendance/summary', icon: Clock, roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] },
         { label: 'Quỹ phép & Ca làm việc', route: '/attendance/settings', icon: CalendarClock },
-        { label: 'Kỳ lương & Bảng lương', route: '/payroll/periods', icon: Wallet, roles: ['SuperAdmin', 'CB'] }
+        { label: 'Kỳ lương & Bảng lương', route: '/payroll/periods', icon: Wallet, roles: ['SuperAdmin', 'CB', 'HR'] }
       ]
     },
     {
       groupTitle: 'Báo cáo & Hệ thống',
       items: [
         { label: 'HR Analytics', route: '/analytics', icon: BarChart3, roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] },
-        { label: 'Cài đặt & Phân quyền', route: '/admin/settings', icon: Settings, roles: ['SuperAdmin', 'HR'] },
+        { label: 'Cài đặt & Phân quyền', route: '/admin/settings', icon: Settings, roles: ['SuperAdmin'] },
         { label: 'Nhật ký hệ thống', route: '/audit-logs', icon: History, roles: ['SuperAdmin'] }
       ]
     }

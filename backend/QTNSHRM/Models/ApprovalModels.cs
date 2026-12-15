@@ -1,22 +1,131 @@
 namespace QTNSHRM.Models;
 
+public class ApprovalSettings
+{
+    public const string SectionName = "ApprovalSettings";
+    public int LeaveTwoTierDaysThreshold { get; set; } = 2;
+    public decimal Tier1AmountLimit { get; set; } = 5_000_000m;
+    public decimal Tier2AmountLimit { get; set; } = 20_000_000m;
+    public decimal BusinessTripAmountThreshold { get; set; } = 5_000_000m;
+    public int BusinessTripDaysThreshold { get; set; } = 3;
+}
+
+public record ApprovalDelegationDto(
+    int Id,
+    int FromUserId,
+    string FromUserName,
+    int ToUserId,
+    string ToUserName,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    bool IsActive
+);
+
+public record UpsertDelegationRequest(
+    int ToUserId,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    bool IsActive = true
+);
+
+public record AttachmentItemDto(
+    string FileName,
+    string FileUrl,
+    long FileSize,
+    string ContentType
+);
+
+public record ExpenseLineItemDto(
+    string Description,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal Amount
+);
+
 public record CreateApprovalRequestDto(
-    string RequestType, // Leave, OT, LateEarly, AttendanceFix
+    string RequestType, // Leave, OT, LateEarly, AttendanceFix, BusinessTrip, WFH, Payment, Reimbursement, CashAdvance, Recruitment, Resignation, Purchase, General
     string Title,
     string? Reason,
-    // Leave fields
+    // Leave / BusinessTrip / WFH fields
     int? LeaveTypeId = null,
     DateOnly? StartDate = null,
     DateOnly? EndDate = null,
     decimal? TotalDays = null,
+    string? Session = "FullDay", // FullDay | Morning | Afternoon
     // OT / LateEarly / AttendanceFix fields
     DateOnly? WorkDate = null,
     string? StartTime = null,
     string? EndTime = null,
     decimal? OtHours = null,
+    string? CompensationType = "Paid", // Paid | CompOff
     string? SubType = null, // Late | EarlyLeave
-    int? Minutes = null
+    int? Minutes = null,
+    IReadOnlyList<int>? CcUserIds = null,
+    // Finance / Purchase / BusinessTrip / HR / General fields
+    decimal? TotalAmount = null,
+    IReadOnlyList<AttachmentItemDto>? Attachments = null,
+    IReadOnlyList<ExpenseLineItemDto>? Items = null,
+    string? Destination = null,
+    string? VendorName = null,
+    string? InvoiceNumber = null,
+    DateOnly? DueDate = null,
+    string? BankName = null,
+    string? BankAccountNo = null,
+    string? AccountHolder = null,
+    string? PositionTitle = null,
+    int? Headcount = null,
+    string? ExpectedOnboardDate = null,
+    DateOnly? LastWorkingDate = null,
+    string? HandoverNote = null,
+    DateOnly? ExpectedDate = null,
+    int? OptionalSecondApproverId = null,
+    string? Details = null
 );
+
+public record PreviewApprovalFlowRequest(
+    string RequestType,
+    decimal? TotalAmount = null,
+    DateOnly? StartDate = null,
+    DateOnly? EndDate = null,
+    string? Session = "FullDay",
+    decimal? OtHours = null,
+    int? OptionalSecondApproverId = null
+);
+
+public record PreviewApprovalStepDto(
+    int StepOrder,
+    int ApproverId,
+    string ApproverName,
+    string? AvatarUrl,
+    string StepRole
+);
+
+public record PreviewApprovalFlowResponse(
+    string Category,
+    IReadOnlyList<PreviewApprovalStepDto> Steps,
+    IReadOnlyList<CcUserDto> CcUsers
+);
+
+public record MarkPaidRequest(string? PaymentProofUrl, string? Note);
+
+public record FinanceSummaryItemDto(
+    string RequestType,
+    decimal ApprovedTotal,
+    decimal PaidTotal,
+    decimal UnpaidTotal,
+    int Count
+);
+
+public record FinanceSummaryResponse(
+    int Month,
+    int Year,
+    decimal TotalApproved,
+    decimal TotalPaid,
+    decimal TotalUnpaid,
+    IReadOnlyList<FinanceSummaryItemDto> ByType
+);
+
+public record CcUserDto(int UserId, string FullName, string RoleCode);
 
 public record ApprovalActionRequest(string? Comment);
 
@@ -40,11 +149,21 @@ public record ApprovalRequestDto(
     string RequesterName,
     string DepartmentName,
     string RequestType,
+    string Category,
     string Title,
     string? Reason,
     string PayloadJson,
+    decimal? TotalAmount,
+    string? AttachmentsJson,
+    IReadOnlyList<AttachmentItemDto> Attachments,
+    string? CcUserIdsJson,
+    IReadOnlyList<CcUserDto> CcUsers,
     int CurrentStep,
     string Status,
+    string PaymentStatus,
+    int? PaidBy,
+    DateTime? PaidAt,
+    string? PaymentProofUrl,
     DateTime SubmittedAt,
     DateTime? CompletedAt,
     IReadOnlyList<ApprovalStepDto> Steps
@@ -54,7 +173,8 @@ public record ApprovalCenterResponse(
     int PendingApprovalCount,
     IReadOnlyList<ApprovalRequestDto> MyRequests,
     IReadOnlyList<ApprovalRequestDto> PendingMyApproval,
-    IReadOnlyList<ApprovalRequestDto> ProcessedByMe
+    IReadOnlyList<ApprovalRequestDto> ProcessedByMe,
+    IReadOnlyList<ApprovalRequestDto> WaitingPayment
 );
 
 public record NotificationDto(
@@ -66,5 +186,25 @@ public record NotificationDto(
     string? ActionUrl,
     bool IsRead,
     DateTime CreatedAt
+);
+
+public record BatchApprovalActionRequest(
+    IReadOnlyList<int> RequestIds,
+    string Action, // Approve | Reject
+    string? Comment = null
+);
+
+public record BatchApprovalItemResult(
+    int RequestId,
+    string RequestCode,
+    bool Success,
+    string Message
+);
+
+public record BatchApprovalActionResponse(
+    int TotalRequested,
+    int SuccessCount,
+    int FailedCount,
+    IReadOnlyList<BatchApprovalItemResult> Results
 );
 

@@ -1,0 +1,186 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { environment } from '../../../environments/environment';
+import { ApiResponse } from '../models/auth.model';
+
+export interface CompanyProfileSettings {
+  companyName: string;
+  taxCode: string;
+  address: string;
+  logoUrl: string;
+  hotline: string;
+}
+
+export interface CompanySmtpSettings {
+  host: string;
+  port: number;
+  enableSsl: boolean;
+  username: string;
+  password: string;
+  fromEmail: string;
+  fromName: string;
+  enableEmail: boolean;
+  notifyOnPayslip: boolean;
+  notifyOnContractExpiry: boolean;
+  notifyOnApproval: boolean;
+}
+
+export interface HolidayRuleItem {
+  date: string;
+  name: string;
+}
+
+export interface AttendanceRulesSettings {
+  requireFaceMatch: boolean;
+  requireLivenessCheck: boolean;
+  faceMatchThreshold: number;
+  requireOfficeWifi: boolean;
+  allowWfhBypassWifi: boolean;
+  standardHoursPerDay: number;
+  annualLeaveSeniorityYears: number;
+  maxLeaveCarryOverDays: number;
+  carryOverExpireMonthDay: string;
+  holidays: HolidayRuleItem[];
+}
+
+export interface ApprovalTemplateRuleItem {
+  requestType: string;
+  isEnabled: boolean;
+}
+
+export interface FinanceTierRule {
+  maxAmount: number | null;
+  roles: string[];
+}
+
+export interface ApprovalWorkflowRulesSettings {
+  templates: ApprovalTemplateRuleItem[];
+  leaveManagerMaxDays: number;
+  otManagerMaxHours: number;
+  businessTripAmountThreshold: number;
+  businessTripDaysThreshold: number;
+  financeTiers: FinanceTierRule[];
+  allowDelegation: boolean;
+  autoMergeDuplicateApprover: boolean;
+}
+
+export interface TaxBracketRule {
+  from: number;
+  to: number | null;
+  rate: number;
+}
+
+export interface AllowanceTemplateRule {
+  code: string;
+  name: string;
+  defaultAmount: number;
+  isTaxExempt: boolean;
+}
+
+export interface PayrollRulesSettings {
+  socialInsuranceRate: number;
+  healthInsuranceRate: number;
+  unemploymentInsuranceRate: number;
+  socialInsuranceEmployerRate: number;
+  healthInsuranceEmployerRate: number;
+  unemploymentInsuranceEmployerRate: number;
+  socialInsuranceCap: number;
+  unemploymentInsuranceCap: number;
+  personalDeduction: number;
+  dependentDeduction: number;
+  probationDefaultRate: number;
+  flatTaxThreshold: number;
+  flatTaxRate: number;
+  otWeekdayRate: number;
+  otWeekendRate: number;
+  otHolidayRate: number;
+  requireMultiLevelApproval: boolean;
+  taxBrackets: TaxBracketRule[];
+  allowanceTemplates: AllowanceTemplateRule[];
+}
+
+export interface AutomationRulesSettings {
+  contractExpiryAlertDays: number[];
+  probationReviewAlertDaysBefore: number;
+  dailyJobHour: number;
+  autoDisableAccountOnResign: boolean;
+  forceChangePasswordFirstLogin: boolean;
+}
+
+export interface SystemSettingItem {
+  settingKey: string;
+  category: string;
+  value: unknown;
+  description?: string;
+  updatedAt: string;
+}
+
+export interface PublicSystemSettings {
+  company: CompanyProfileSettings;
+  requireFaceMatch: boolean;
+  requireLivenessCheck: boolean;
+  faceMatchThreshold: number;
+  approvalTemplates: ApprovalTemplateRuleItem[];
+  enabledAiSkills?: string[];
+}
+
+export interface AdminRoleItem {
+  id: number;
+  roleCode: string;
+  roleName: string;
+  description?: string;
+  permissions: string[];
+  dataScope: 'All' | 'DepartmentSubtree' | 'Self' | string;
+  isActive: boolean;
+}
+
+@Injectable({ providedIn: 'root' })
+export class AdminSettingsService {
+  private readonly http = inject(HttpClient);
+  private readonly baseUrl = `${environment.apiUrl}/admin/settings`;
+
+  getAllSettings(): Observable<ApiResponse<SystemSettingItem[]>> {
+    return this.http.get<ApiResponse<SystemSettingItem[]>>(this.baseUrl);
+  }
+
+  getPublicSettings(): Observable<ApiResponse<PublicSystemSettings>> {
+    return this.http.get<ApiResponse<PublicSystemSettings>>(`${this.baseUrl}/public`);
+  }
+
+  updateSetting(key: string, value: unknown): Observable<ApiResponse<SystemSettingItem>> {
+    return this.http.put<ApiResponse<SystemSettingItem>>(`${this.baseUrl}/${encodeURIComponent(key)}`, value);
+  }
+
+  testSmtp(toEmail: string): Observable<ApiResponse<unknown>> {
+    return this.http.post<ApiResponse<unknown>>(`${this.baseUrl}/test-smtp`, { toEmail });
+  }
+
+  getRoles(): Observable<ApiResponse<AdminRoleItem[]>> {
+    return this.http.get<ApiResponse<AdminRoleItem[]>>(`${this.baseUrl}/roles`);
+  }
+
+  createRole(payload: {
+    roleCode: string;
+    roleName: string;
+    description?: string;
+    permissions: string[];
+    dataScope: string;
+  }): Observable<ApiResponse<AdminRoleItem>> {
+    return this.http.post<ApiResponse<AdminRoleItem>>(`${this.baseUrl}/roles`, payload);
+  }
+
+  updateRole(
+    id: number,
+    payload: {
+      roleCode: string;
+      roleName: string;
+      description?: string;
+      permissions: string[];
+      dataScope: string;
+    }
+  ): Observable<ApiResponse<AdminRoleItem>> {
+    return this.http.put<ApiResponse<AdminRoleItem>>(`${this.baseUrl}/roles/${id}`, payload);
+  }
+}
+

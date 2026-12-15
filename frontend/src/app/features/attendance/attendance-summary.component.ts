@@ -138,6 +138,34 @@ import { LarkButtonComponent, LarkModalComponent, LarkSkeletonComponent } from '
             <div class="text-[12.5px] text-lark-subtext">
               Nhân viên: <strong class="text-lark-text">{{ editingCell()!.employeeName }}</strong>
             </div>
+
+            @if (editingCell()!.wifiLabel || editingCell()!.checkInIp || editingCell()!.faceMatchScore) {
+              <div class="p-2.5 rounded-[6px] bg-lark-canvas border border-lark-border text-[12px] space-y-1">
+                @if (editingCell()!.wifiLabel || editingCell()!.checkInIp) {
+                  <div>Wi-Fi / IP: <strong>{{ editingCell()!.wifiLabel || '—' }}</strong> ({{ editingCell()!.checkInIp || '—' }})</div>
+                }
+                @if (editingCell()!.faceMatchScore) {
+                  <div>Độ khớp khuôn mặt: <strong class="text-lark-success">{{ editingCell()!.faceMatchScore }}%</strong></div>
+                }
+              </div>
+            }
+
+            @if (editingCell()!.checkInPhotoUrl || editingCell()!.checkOutPhotoUrl) {
+              <div class="grid grid-cols-2 gap-2.5">
+                @if (editingCell()!.checkInPhotoUrl) {
+                  <div>
+                    <div class="text-[11px] text-lark-muted mb-1">Ảnh Check-in</div>
+                    <img [src]="editingCell()!.checkInPhotoUrl!" alt="Check-in" class="w-full h-28 object-cover rounded-[6px] border border-lark-border" />
+                  </div>
+                }
+                @if (editingCell()!.checkOutPhotoUrl) {
+                  <div>
+                    <div class="text-[11px] text-lark-muted mb-1">Ảnh Check-out</div>
+                    <img [src]="editingCell()!.checkOutPhotoUrl!" alt="Check-out" class="w-full h-28 object-cover rounded-[6px] border border-lark-border" />
+                  </div>
+                }
+              </div>
+            }
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label class="block font-medium mb-1">Giờ vào</label>
@@ -188,7 +216,16 @@ export class AttendanceSummaryComponent implements OnInit {
   readonly loading = signal(true);
   readonly summary = signal<AttendanceSummaryResponse | null>(null);
   readonly departments = signal<Department[]>([]);
-  readonly editingCell = signal<{ employeeId: number; employeeName: string; workDate: string } | null>(null);
+  readonly editingCell = signal<{
+    employeeId: number;
+    employeeName: string;
+    workDate: string;
+    checkInPhotoUrl?: string;
+    checkOutPhotoUrl?: string;
+    faceMatchScore?: number;
+    checkInIp?: string;
+    wifiLabel?: string;
+  } | null>(null);
   editForm = { checkInTime: '08:30', checkOutTime: '17:30', status: 'Present' };
 
   readonly canManageAttendance = computed(() => this.authService.hasPermission('attendance.manage'));
@@ -239,7 +276,16 @@ export class AttendanceSummaryComponent implements OnInit {
       checkOutTime: cell.checkOutTime ? new Date(cell.checkOutTime).toTimeString().slice(0, 5) : '17:30',
       status: cell.status === 'None' ? 'Present' : cell.status
     };
-    this.editingCell.set({ employeeId: emp.employeeId, employeeName: emp.fullName, workDate });
+    this.editingCell.set({
+      employeeId: emp.employeeId,
+      employeeName: emp.fullName,
+      workDate,
+      checkInPhotoUrl: cell.checkInPhotoUrl,
+      checkOutPhotoUrl: cell.checkOutPhotoUrl,
+      faceMatchScore: cell.faceMatchScore,
+      checkInIp: cell.checkInIp,
+      wifiLabel: cell.wifiLabel
+    });
   }
 
   saveCellEdit(): void {

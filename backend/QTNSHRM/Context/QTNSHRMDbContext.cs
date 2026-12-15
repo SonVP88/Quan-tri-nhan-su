@@ -8,6 +8,11 @@ public class QTNSHRMDbContext : DbContext
     public QTNSHRMDbContext(DbContextOptions<QTNSHRMDbContext> options) : base(options) { }
 
     public DbSet<Role> Roles => Set<Role>();
+    public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
+    public DbSet<EmployeeAsset> EmployeeAssets => Set<EmployeeAsset>();
+    public DbSet<CompanyAnnouncement> CompanyAnnouncements => Set<CompanyAnnouncement>();
+    public DbSet<AiConversation> AiConversations => Set<AiConversation>();
+    public DbSet<AiMessage> AiMessages => Set<AiMessage>();
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<Position> Positions => Set<Position>();
     public DbSet<WorkShift> WorkShifts => Set<WorkShift>();
@@ -17,10 +22,13 @@ public class QTNSHRMDbContext : DbContext
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<AttendanceLog> AttendanceLogs => Set<AttendanceLog>();
+    public DbSet<OfficeLocation> OfficeLocations => Set<OfficeLocation>();
+    public DbSet<EmployeeHistory> EmployeeHistories => Set<EmployeeHistory>();
     public DbSet<LeaveType> LeaveTypes => Set<LeaveType>();
     public DbSet<LeaveBalance> LeaveBalances => Set<LeaveBalance>();
     public DbSet<ApprovalRequest> ApprovalRequests => Set<ApprovalRequest>();
     public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
+    public DbSet<ApprovalDelegation> ApprovalDelegations => Set<ApprovalDelegation>();
     public DbSet<PayrollPeriod> PayrollPeriods => Set<PayrollPeriod>();
     public DbSet<Payslip> Payslips => Set<Payslip>();
 
@@ -36,6 +44,23 @@ public class QTNSHRMDbContext : DbContext
             e.Property(x => x.RoleCode).HasMaxLength(50).IsRequired();
             e.Property(x => x.RoleName).HasMaxLength(100).IsRequired();
             e.Property(x => x.Description).HasMaxLength(255);
+            e.Property(x => x.DataScope).HasMaxLength(30).IsRequired();
+        });
+
+        modelBuilder.Entity<SystemSetting>(e =>
+        {
+            e.ToTable("SystemSettings");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.SettingKey).IsUnique();
+            e.Property(x => x.SettingKey).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Category).HasMaxLength(50).IsRequired();
+            e.Property(x => x.ValueJson).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(500);
+
+            e.HasOne(x => x.UpdatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.UpdatedBy)
+                .OnDelete(DeleteBehavior.NoAction);
         });
 
         modelBuilder.Entity<Department>(e =>
@@ -94,12 +119,20 @@ public class QTNSHRMDbContext : DbContext
             e.Property(x => x.PhoneNumber).HasMaxLength(20);
             e.Property(x => x.Gender).HasMaxLength(20);
             e.Property(x => x.IdentityCardNumber).HasMaxLength(30);
+            e.Property(x => x.IdentityNumber).HasMaxLength(30);
+            e.Property(x => x.IdentityIssuePlace).HasMaxLength(200);
+            e.Property(x => x.FacePhotoUrl).HasMaxLength(500);
             e.Property(x => x.TaxCode).HasMaxLength(30);
             e.Property(x => x.SocialInsuranceNo).HasMaxLength(30);
             e.Property(x => x.Address).HasMaxLength(300);
             e.Property(x => x.AvatarUrl).HasMaxLength(500);
             e.Property(x => x.Status).HasMaxLength(30).IsRequired();
             e.Property(x => x.BaseSalary).HasPrecision(18, 2);
+            e.Property(x => x.EmploymentType).HasMaxLength(30).IsRequired();
+            e.Property(x => x.SalaryType).HasMaxLength(20).IsRequired();
+            e.Property(x => x.InsuranceSalary).HasPrecision(18, 2);
+            e.Property(x => x.ProbationRate).HasPrecision(5, 2);
+            e.Property(x => x.HourlyRate).HasPrecision(18, 2);
             e.Property(x => x.BankAccountNo).HasMaxLength(50);
             e.Property(x => x.BankName).HasMaxLength(100);
 
@@ -132,6 +165,7 @@ public class QTNSHRMDbContext : DbContext
             e.HasIndex(x => x.EmployeeId).IsUnique();
             e.Property(x => x.Email).HasMaxLength(150).IsRequired();
             e.Property(x => x.PasswordHash).HasMaxLength(255).IsRequired();
+            e.Property(x => x.PasswordResetToken).HasMaxLength(255);
             e.Property(x => x.RefreshToken).HasMaxLength(500);
 
             e.HasOne(x => x.Employee)
@@ -202,6 +236,10 @@ public class QTNSHRMDbContext : DbContext
             e.HasIndex(x => new { x.EmployeeId, x.WorkDate }).IsUnique();
             e.Property(x => x.CheckInSource).HasMaxLength(50);
             e.Property(x => x.CheckOutSource).HasMaxLength(50);
+            e.Property(x => x.CheckInPhotoUrl).HasMaxLength(500);
+            e.Property(x => x.CheckOutPhotoUrl).HasMaxLength(500);
+            e.Property(x => x.FaceMatchScore).HasPrecision(5, 2);
+            e.Property(x => x.CheckInIp).HasMaxLength(50);
             e.Property(x => x.WorkHours).HasPrecision(5, 2);
             e.Property(x => x.OvertimeHours).HasPrecision(5, 2);
             e.Property(x => x.Status).HasMaxLength(30).IsRequired();
@@ -215,6 +253,41 @@ public class QTNSHRMDbContext : DbContext
             e.HasOne(x => x.WorkShift)
                 .WithMany(x => x.AttendanceLogs)
                 .HasForeignKey(x => x.WorkShiftId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            e.HasOne(x => x.OfficeLocation)
+                .WithMany(x => x.AttendanceLogs)
+                .HasForeignKey(x => x.OfficeLocationId)
+                .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<OfficeLocation>(e =>
+        {
+            e.ToTable("OfficeLocations");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(150).IsRequired();
+            e.Property(x => x.AllowedIpsJson).IsRequired();
+            e.Property(x => x.WifiLabel).HasMaxLength(100);
+            e.Property(x => x.Latitude).HasPrecision(10, 7);
+            e.Property(x => x.Longitude).HasPrecision(10, 7);
+            e.Property(x => x.FaceMatchThreshold).HasPrecision(5, 2);
+        });
+
+        modelBuilder.Entity<EmployeeHistory>(e =>
+        {
+            e.ToTable("EmployeeHistories");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.EventType).HasMaxLength(50).IsRequired();
+            e.Property(x => x.Note).HasMaxLength(500);
+
+            e.HasOne(x => x.Employee)
+                .WithMany(x => x.Histories)
+                .HasForeignKey(x => x.EmployeeId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            e.HasOne(x => x.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.CreatedBy)
                 .OnDelete(DeleteBehavior.NoAction);
         });
 
@@ -235,11 +308,12 @@ public class QTNSHRMDbContext : DbContext
             e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.EmployeeId, x.LeaveTypeId, x.Year }).IsUnique();
             e.Property(x => x.TotalDays).HasPrecision(5, 2);
+            e.Property(x => x.CarriedOverDays).HasPrecision(5, 2);
             e.Property(x => x.UsedDays).HasPrecision(5, 2);
             e.Property(x => x.PendingDays).HasPrecision(5, 2);
             e.Property(x => x.RemainingDays)
                 .HasPrecision(6, 2)
-                .HasComputedColumnSql("[TotalDays] - [UsedDays] - [PendingDays]", stored: true);
+                .HasComputedColumnSql("[TotalDays] + [CarriedOverDays] - [UsedDays] - [PendingDays]", stored: true);
 
             e.HasOne(x => x.Employee)
                 .WithMany(x => x.LeaveBalances)
@@ -259,14 +333,28 @@ public class QTNSHRMDbContext : DbContext
             e.HasIndex(x => x.RequestCode).IsUnique();
             e.Property(x => x.RequestCode).HasMaxLength(50).IsRequired();
             e.Property(x => x.RequestType).HasMaxLength(50).IsRequired();
-            e.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Category).HasMaxLength(50).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(255).IsRequired();
             e.Property(x => x.Reason).HasMaxLength(500);
             e.Property(x => x.PayloadJson).IsRequired();
+            e.Property(x => x.TotalAmount).HasPrecision(18, 2);
+            e.Property(x => x.AttachmentsJson);
+            e.Property(x => x.CcUserIdsJson);
             e.Property(x => x.Status).HasMaxLength(30).IsRequired();
+            e.Property(x => x.PaymentStatus).HasMaxLength(20).IsRequired();
+            e.Property(x => x.PaymentProofUrl).HasMaxLength(500);
+
+            e.HasIndex(x => new { x.Category, x.Status });
+            e.HasIndex(x => x.PaymentStatus);
 
             e.HasOne(x => x.Requester)
                 .WithMany(x => x.ApprovalRequests)
                 .HasForeignKey(x => x.RequesterId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            e.HasOne(x => x.PaidByUser)
+                .WithMany()
+                .HasForeignKey(x => x.PaidBy)
                 .OnDelete(DeleteBehavior.NoAction);
         });
 
@@ -295,10 +383,22 @@ public class QTNSHRMDbContext : DbContext
             e.ToTable("PayrollPeriods");
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.PeriodCode).IsUnique();
-            e.HasIndex(x => new { x.Year, x.Month }).IsUnique();
+            e.HasIndex(x => new { x.Year, x.Month, x.PeriodType }).IsUnique();
             e.Property(x => x.PeriodCode).HasMaxLength(30).IsRequired();
+            e.Property(x => x.PeriodType).HasMaxLength(20).IsRequired();
             e.Property(x => x.StandardWorkDays).HasPrecision(5, 2);
             e.Property(x => x.Status).HasMaxLength(30).IsRequired();
+            e.Property(x => x.ApprovalComment).HasMaxLength(500);
+
+            e.HasOne(x => x.SubmittedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.SubmittedBy)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            e.HasOne(x => x.ApprovedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.ApprovedBy)
+                .OnDelete(DeleteBehavior.NoAction);
 
             e.HasOne(x => x.ClosedByUser)
                 .WithMany(x => x.ClosedPayrollPeriods)
@@ -333,6 +433,10 @@ public class QTNSHRMDbContext : DbContext
             e.Property(x => x.PIT_Tax).HasPrecision(18, 2);
             e.Property(x => x.OtherDeductions).HasPrecision(18, 2);
             e.Property(x => x.NetSalary).HasPrecision(18, 2);
+            e.Property(x => x.EmploymentTypeSnapshot).HasMaxLength(30);
+            e.Property(x => x.SalaryTypeSnapshot).HasMaxLength(20);
+            e.Property(x => x.InsuranceSalaryBase).HasPrecision(18, 2);
+            e.Property(x => x.TaxCalculationMethod).HasMaxLength(30);
             e.Property(x => x.Status).HasMaxLength(30).IsRequired();
             e.Property(x => x.Notes).HasMaxLength(500);
 
@@ -345,6 +449,82 @@ public class QTNSHRMDbContext : DbContext
                 .WithMany(x => x.Payslips)
                 .HasForeignKey(x => x.EmployeeId)
                 .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<ApprovalDelegation>(e =>
+        {
+            e.ToTable("ApprovalDelegations");
+            e.HasKey(x => x.Id);
+
+            e.HasOne(x => x.FromUser)
+                .WithMany()
+                .HasForeignKey(x => x.FromUserId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            e.HasOne(x => x.ToUser)
+                .WithMany()
+                .HasForeignKey(x => x.ToUserId)
+                .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<EmployeeAsset>(e =>
+        {
+            e.ToTable("EmployeeAssets");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.AssetCode).HasMaxLength(50).IsRequired();
+            e.Property(x => x.AssetName).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Category).HasMaxLength(50).IsRequired();
+            e.Property(x => x.SerialNumber).HasMaxLength(100);
+            e.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Note).HasMaxLength(500);
+
+            e.HasOne(x => x.Employee)
+                .WithMany()
+                .HasForeignKey(x => x.EmployeeId)
+                .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<CompanyAnnouncement>(e =>
+        {
+            e.ToTable("CompanyAnnouncements");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(255).IsRequired();
+            e.Property(x => x.Content).IsRequired();
+            e.Property(x => x.AttachmentUrl).HasMaxLength(500);
+
+            e.HasOne(x => x.TargetDepartment)
+                .WithMany()
+                .HasForeignKey(x => x.TargetDepartmentId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            e.HasOne(x => x.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.CreatedBy)
+                .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<AiConversation>(e =>
+        {
+            e.ToTable("AiConversations");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(255).IsRequired();
+            e.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<AiMessage>(e =>
+        {
+            e.ToTable("AiMessages");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Role).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Content).IsRequired();
+            e.Property(x => x.ActionStatus).HasMaxLength(20);
+            e.HasOne(x => x.Conversation)
+                .WithMany(c => c.Messages)
+                .HasForeignKey(x => x.ConversationId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

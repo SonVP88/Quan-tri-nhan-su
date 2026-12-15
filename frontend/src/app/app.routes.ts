@@ -19,6 +19,7 @@ import { PayrollDetailComponent } from './features/payroll/payroll-detail.compon
 import { MyPayslipsComponent } from './features/payroll/my-payslips.component';
 import { AnalyticsComponent } from './features/analytics/analytics.component';
 import { SystemSettingsComponent } from './features/system/system-settings.component';
+import { AiAssistantComponent } from './features/ai-assistant/ai-assistant.component';
 import { ProfileComponent } from './features/profile/profile.component';
 import { ForbiddenComponent } from './shared/components/error-pages/forbidden.component';
 import { NotFoundComponent } from './shared/components/error-pages/not-found.component';
@@ -34,6 +35,7 @@ export const routes: Routes = [
     children: [
       { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
       { path: 'dashboard', component: DashboardComponent },
+      { path: 'ai-assistant', component: AiAssistantComponent },
       { path: 'profile', component: ProfileComponent },
 
       // Core HR
@@ -106,13 +108,13 @@ export const routes: Routes = [
         path: 'payroll/periods',
         component: PayrollPeriodsComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'CB'] }
+        data: { roles: ['SuperAdmin', 'CB', 'HR'] }
       },
       {
         path: 'payroll/periods/:id',
         component: PayrollDetailComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'CB'] }
+        data: { roles: ['SuperAdmin', 'CB', 'HR'] }
       },
 
       // Analytics & Admin
@@ -126,13 +128,13 @@ export const routes: Routes = [
         path: 'admin/settings',
         component: SystemSettingsComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'HR'] }
+        data: { roles: ['SuperAdmin'] }
       },
       {
         path: 'settings',
         component: SystemSettingsComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'HR'] }
+        data: { roles: ['SuperAdmin'] }
       },
       {
         path: 'audit-logs',

@@ -10,6 +10,13 @@ export interface AttendanceLogItem {
   checkOutTime?: string;
   checkInSource?: string;
   checkOutSource?: string;
+  checkInPhotoUrl?: string;
+  checkOutPhotoUrl?: string;
+  faceMatchScore?: number;
+  checkInIp?: string;
+  officeLocationId?: number;
+  officeLocationName?: string;
+  wifiLabel?: string;
   lateMinutes: number;
   earlyLeaveMins: number;
   workHours: number;
@@ -37,6 +44,36 @@ export interface AttendanceDayCell {
   lateMinutes: number;
   checkInTime?: string;
   checkOutTime?: string;
+  checkInPhotoUrl?: string;
+  checkOutPhotoUrl?: string;
+  faceMatchScore?: number;
+  checkInIp?: string;
+  wifiLabel?: string;
+}
+
+export interface OfficeLocationItem {
+  id: number;
+  name: string;
+  allowedIps: string[];
+  wifiLabel?: string;
+  latitude?: number;
+  longitude?: number;
+  radiusMeters: number;
+  requireFaceMatch: boolean;
+  faceMatchThreshold: number;
+  isActive: boolean;
+}
+
+export interface NetworkCheckItem {
+  clientIp: string;
+  isOfficeWifi: boolean;
+  hasApprovedRemoteToday: boolean;
+  officeLocationId?: number;
+  officeName?: string;
+  wifiLabel?: string;
+  requireFaceMatch: boolean;
+  faceMatchThreshold: number;
+  hasRegisteredFace: boolean;
 }
 
 export interface EmployeeAttendanceSummary {

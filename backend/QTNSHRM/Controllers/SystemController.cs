@@ -22,7 +22,12 @@ public record SystemSettingsDto(
     decimal DependentDeduction,
     decimal OtWeekdayMultiplier,
     decimal OtWeekendMultiplier,
-    decimal OtHolidayMultiplier
+    decimal OtHolidayMultiplier,
+    int LeaveTwoTierDaysThreshold = 2,
+    decimal Tier1AmountLimit = 5000000m,
+    decimal Tier2AmountLimit = 20000000m,
+    decimal BusinessTripAmountThreshold = 5000000m,
+    int BusinessTripDaysThreshold = 3
 );
 
 public record RolePermissionsDto(
@@ -40,11 +45,16 @@ public class SystemController : ControllerBase
 {
     private readonly QTNSHRMDbContext _dbContext;
     private readonly PayrollSettings _payrollSettings;
+    private readonly ApprovalSettings _approvalSettings;
 
-    public SystemController(QTNSHRMDbContext dbContext, IOptions<PayrollSettings> payrollSettings)
+    public SystemController(
+        QTNSHRMDbContext dbContext,
+        IOptions<PayrollSettings> payrollSettings,
+        IOptions<ApprovalSettings> approvalSettings)
     {
         _dbContext = dbContext;
         _payrollSettings = payrollSettings.Value;
+        _approvalSettings = approvalSettings.Value;
     }
 
     [HttpGet("roles")]
@@ -92,7 +102,12 @@ public class SystemController : ControllerBase
             DependentDeduction: _payrollSettings.DependentDeduction,
             OtWeekdayMultiplier: _payrollSettings.OtWeekdayMultiplier,
             OtWeekendMultiplier: _payrollSettings.OtWeekendMultiplier,
-            OtHolidayMultiplier: _payrollSettings.OtHolidayMultiplier
+            OtHolidayMultiplier: _payrollSettings.OtHolidayMultiplier,
+            LeaveTwoTierDaysThreshold: _approvalSettings.LeaveTwoTierDaysThreshold,
+            Tier1AmountLimit: _approvalSettings.Tier1AmountLimit,
+            Tier2AmountLimit: _approvalSettings.Tier2AmountLimit,
+            BusinessTripAmountThreshold: _approvalSettings.BusinessTripAmountThreshold,
+            BusinessTripDaysThreshold: _approvalSettings.BusinessTripDaysThreshold
         );
 
         return Ok(ApiResponse<SystemSettingsDto>.Ok(dto));
@@ -124,6 +139,12 @@ public class SystemController : ControllerBase
         _payrollSettings.OtWeekdayMultiplier = request.OtWeekdayMultiplier;
         _payrollSettings.OtWeekendMultiplier = request.OtWeekendMultiplier;
         _payrollSettings.OtHolidayMultiplier = request.OtHolidayMultiplier;
+
+        _approvalSettings.LeaveTwoTierDaysThreshold = Math.Max(1, request.LeaveTwoTierDaysThreshold);
+        _approvalSettings.Tier1AmountLimit = Math.Max(0m, request.Tier1AmountLimit);
+        _approvalSettings.Tier2AmountLimit = Math.Max(_approvalSettings.Tier1AmountLimit, request.Tier2AmountLimit);
+        _approvalSettings.BusinessTripAmountThreshold = Math.Max(0m, request.BusinessTripAmountThreshold);
+        _approvalSettings.BusinessTripDaysThreshold = Math.Max(1, request.BusinessTripDaysThreshold);
 
         return Ok(ApiResponse<SystemSettingsDto>.Ok(request, "Cập nhật cấu hình hệ thống thành công."));
     }

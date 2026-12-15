@@ -1,8 +1,10 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { KeyRound, LucideAngularModule, Mail, ShieldCheck, User } from 'lucide-angular';
+import { AlertTriangle, Camera, KeyRound, LucideAngularModule, Mail, ShieldCheck, Upload, User } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
+import { CoreHrService } from '../../core/services/core-hr.service';
+import { FaceVerificationService } from '../../core/services/face-verification.service';
 import { ToastService } from '../../core/services/toast.service';
 import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
 
@@ -18,6 +20,13 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
           Xem thông tin tài khoản đang đăng nhập và cập nhật mật khẩu bảo mật
         </p>
       </div>
+
+      @if (user()?.mustChangePassword) {
+        <div class="p-3.5 rounded-[8px] bg-lark-warningBg border border-lark-warning/40 text-lark-warning text-[13px] font-medium flex items-center gap-2">
+          <lucide-icon [img]="AlertIcon" class="w-4 h-4 shrink-0"></lucide-icon>
+          Bạn đang sử dụng mật khẩu tạm thời. Vui lòng đổi mật khẩu mới để tiếp tục sử dụng đầy đủ hệ thống.
+        </div>
+      }
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <!-- Profile Summary Card -->
@@ -83,21 +92,97 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
           </div>
         </div>
       </div>
+
+      <!-- Face Registration Card -->
+      @if (user()?.employeeId) {
+        <div class="bg-lark-surface border border-lark-border rounded-[8px] p-6 space-y-4">
+          <div class="flex items-center justify-between gap-2 pb-3 border-b border-lark-border">
+            <div class="flex items-center gap-2">
+              <lucide-icon [img]="CameraIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
+              <h3 class="text-[14px] font-semibold text-lark-text">Đăng ký khuôn mặt chấm công</h3>
+            </div>
+            @if (faceRegistered()) {
+              <lark-badge variant="success">Đã đăng ký khuôn mặt</lark-badge>
+            } @else {
+              <lark-badge variant="warning">Chưa đăng ký</lark-badge>
+            }
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+            <div class="space-y-3 text-[13px]">
+              <p class="text-lark-subtext">
+                Hệ thống sẽ trích xuất đặc trưng khuôn mặt 128 chiều để đối chiếu khi bạn chấm công bằng camera.
+              </p>
+              @if (faceError()) {
+                <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12px]">{{ faceError() }}</div>
+              }
+              <div class="flex flex-wrap items-center gap-2">
+                @if (!cameraActive()) {
+                  <lark-button variant="primary" (click)="startCamera()">
+                    <lucide-icon [img]="CameraIcon" class="w-4 h-4"></lucide-icon>
+                    Mở Webcam
+                  </lark-button>
+                } @else {
+                  <lark-button variant="primary" [loading]="savingFace()" (click)="captureAndSaveFace()">
+                    Chụp &amp; Lưu khuôn mặt
+                  </lark-button>
+                  <lark-button variant="secondary" (click)="stopCamera()">Tắt camera</lark-button>
+                }
+                <label class="h-[36px] px-3 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer">
+                  <lucide-icon [img]="UploadIcon" class="w-4 h-4"></lucide-icon>
+                  Tải ảnh chân dung
+                  <input type="file" accept=".jpg,.jpeg,.png" class="hidden" (change)="onFaceFileSelected($event)" />
+                </label>
+              </div>
+            </div>
+
+            <div class="flex justify-center">
+              @if (cameraActive()) {
+                <div class="relative w-[280px] h-[210px] rounded-[8px] overflow-hidden bg-black border border-lark-border">
+                  <video #faceVideo autoplay muted playsinline class="w-full h-full object-cover"></video>
+                  <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <div class="w-32 h-40 rounded-full border-2 border-dashed border-white/80"></div>
+                  </div>
+                </div>
+              } @else if (facePhotoUrl()) {
+                <img [src]="facePhotoUrl()!" alt="Face" class="w-36 h-36 rounded-[8px] object-cover border border-lark-border" />
+              } @else {
+                <div class="w-[280px] h-[160px] rounded-[8px] border border-dashed border-lark-border bg-lark-canvas flex items-center justify-center text-[12px] text-lark-muted">
+                  Chưa có ảnh khuôn mặt mẫu
+                </div>
+              }
+            </div>
+          </div>
+        </div>
+      }
     </div>
   `
 })
-export class ProfileComponent implements OnInit {
+export class ProfileComponent implements OnInit, OnDestroy {
   private readonly authService = inject(AuthService);
+  private readonly coreHrService = inject(CoreHrService);
+  private readonly faceService = inject(FaceVerificationService);
   private readonly toastService = inject(ToastService);
+
+  @ViewChild('faceVideo') faceVideoRef?: ElementRef<HTMLVideoElement>;
 
   readonly UserIcon = User;
   readonly MailIcon = Mail;
   readonly ShieldIcon = ShieldCheck;
   readonly KeyIcon = KeyRound;
+  readonly CameraIcon = Camera;
+  readonly UploadIcon = Upload;
+  readonly AlertIcon = AlertTriangle;
 
   readonly user = this.authService.currentUser;
   readonly saving = signal(false);
+  readonly savingFace = signal(false);
+  readonly cameraActive = signal(false);
+  readonly faceRegistered = signal(false);
+  readonly facePhotoUrl = signal<string | null>(null);
   readonly pwdError = signal<string | null>(null);
+  readonly faceError = signal<string | null>(null);
+  private stream: MediaStream | null = null;
 
   form = { currentPassword: '', newPassword: '', confirmPassword: '' };
 
@@ -108,7 +193,112 @@ export class ProfileComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.authService.fetchMe().subscribe();
+    this.authService.fetchMe().subscribe((res) => {
+      const empId = res.data?.employeeId;
+      if (empId) {
+        this.coreHrService.getEmployee360(empId).subscribe({
+          next: (empRes) => {
+            if (empRes.success && empRes.data) {
+              this.faceRegistered.set(!!empRes.data.hasRegisteredFace);
+              this.facePhotoUrl.set(empRes.data.facePhotoUrl ?? null);
+            }
+          },
+          error: () => { /* ignore if Employee role doesn't have employees.view */ }
+        });
+      }
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.stopCamera();
+  }
+
+  async startCamera(): Promise<void> {
+    this.faceError.set(null);
+    this.cameraActive.set(true);
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 480, height: 360 } });
+      setTimeout(() => {
+        if (this.faceVideoRef?.nativeElement && this.stream) {
+          this.faceVideoRef.nativeElement.srcObject = this.stream;
+        }
+      });
+    } catch {
+      this.cameraActive.set(false);
+      this.faceError.set('Không thể truy cập Webcam. Vui lòng cấp quyền camera cho trình duyệt.');
+    }
+  }
+
+  stopCamera(): void {
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+    this.cameraActive.set(false);
+  }
+
+  async captureAndSaveFace(): Promise<void> {
+    const empId = this.user()?.employeeId;
+    const video = this.faceVideoRef?.nativeElement;
+    if (!empId || !video) return;
+
+    this.savingFace.set(true);
+    this.faceError.set(null);
+    try {
+      const result = await this.faceService.extractFromVideo(video);
+      this.coreHrService.registerFace(empId, result.photoBase64, result.descriptor).subscribe({
+        next: (res) => {
+          this.savingFace.set(false);
+          if (res.success) {
+            this.faceRegistered.set(true);
+            this.facePhotoUrl.set(res.data.facePhotoUrl ?? result.photoBase64);
+            this.stopCamera();
+            this.toastService.show('Thành công', res.message, 'success');
+          }
+        },
+        error: (err) => {
+          this.savingFace.set(false);
+          this.faceError.set(err?.error?.message || 'Không thể lưu khuôn mặt.');
+        }
+      });
+    } catch (e: unknown) {
+      this.savingFace.set(false);
+      this.faceError.set(e instanceof Error ? e.message : 'Không thể nhận diện khuôn mặt.');
+    }
+  }
+
+  onFaceFileSelected(e: Event): void {
+    const empId = this.user()?.employeeId;
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!empId || !file) return;
+
+    this.savingFace.set(true);
+    this.faceError.set(null);
+    const img = new Image();
+    img.onload = async () => {
+      try {
+        const result = await this.faceService.extractFromImage(img);
+        this.coreHrService.registerFace(empId, result.photoBase64, result.descriptor).subscribe({
+          next: (res) => {
+            this.savingFace.set(false);
+            if (res.success) {
+              this.faceRegistered.set(true);
+              this.facePhotoUrl.set(res.data.facePhotoUrl ?? result.photoBase64);
+              this.toastService.show('Thành công', res.message, 'success');
+            }
+          },
+          error: (err) => {
+            this.savingFace.set(false);
+            this.faceError.set(err?.error?.message || 'Không thể lưu khuôn mặt.');
+          }
+        });
+      } catch (err: unknown) {
+        this.savingFace.set(false);
+        this.faceError.set(err instanceof Error ? err.message : 'Ảnh không hợp lệ.');
+      }
+      URL.revokeObjectURL(img.src);
+    };
+    img.src = URL.createObjectURL(file);
+    input.value = '';
   }
 
   submitPassword(): void {

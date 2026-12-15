@@ -46,7 +46,23 @@ public class CurrentUserProvider : ICurrentUserProvider
     public string? Role => _httpContextAccessor.HttpContext?.User?.FindFirstValue("Role")
         ?? _httpContextAccessor.HttpContext?.User?.FindFirstValue(ClaimTypes.Role);
 
-    public string? IpAddress => _httpContextAccessor.HttpContext?.Connection?.RemoteIpAddress?.ToString();
+    public string? IpAddress
+    {
+        get
+        {
+            var ctx = _httpContextAccessor.HttpContext;
+            if (ctx is null) return null;
+            var forwarded = ctx.Request.Headers["X-Forwarded-For"].FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(forwarded))
+                return forwarded.Split(',')[0].Trim();
+            var realIp = ctx.Request.Headers["X-Real-IP"].FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(realIp))
+                return realIp.Trim();
+            var remote = ctx.Connection.RemoteIpAddress;
+            if (remote is null) return null;
+            return remote.IsIPv4MappedToIPv6 ? remote.MapToIPv4().ToString() : remote.ToString();
+        }
+    }
 
     public string? UserAgent => _httpContextAccessor.HttpContext?.Request?.Headers.UserAgent.ToString();
 

@@ -39,10 +39,18 @@ builder.Services.AddDbContext<QTNSHRMDbContext>((sp, options) =>
 // JWT Settings & Provider
 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection(JwtSettings.SectionName));
 builder.Services.Configure<PayrollSettings>(builder.Configuration.GetSection(PayrollSettings.SectionName));
+builder.Services.Configure<ApprovalSettings>(builder.Configuration.GetSection(ApprovalSettings.SectionName));
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection(EmailSettings.SectionName));
 builder.Services.AddScoped<IJwtProvider, JwtProvider>();
 
 // Application Services
+builder.Services.AddHttpClient();
+builder.Services.AddMemoryCache();
+builder.Services.AddDataProtection();
+builder.Services.AddScoped<ISystemSettingService, SystemSettingService>();
+builder.Services.AddScoped<ILlmClientFactory, LlmClientFactory>();
+builder.Services.AddScoped<IHrmAgentToolRegistry, HrmAgentToolRegistry>();
+builder.Services.AddScoped<ILlmRouterService, LlmRouterService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IDepartmentService, DepartmentService>();

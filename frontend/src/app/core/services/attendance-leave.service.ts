@@ -9,6 +9,8 @@ import {
   LeaveBalanceItem,
   LeaveTypeItem,
   MyTimesheetResponse,
+  NetworkCheckItem,
+  OfficeLocationItem,
   ValidateLeaveBalanceResponse
 } from '../models/attendance-leave.model';
 
@@ -17,12 +19,49 @@ export class AttendanceLeaveService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = environment.apiUrl;
 
-  checkIn(payload: { isWfh: boolean; latitude?: number; longitude?: number; notes?: string }): Observable<ApiResponse<AttendanceLogItem>> {
+  checkIn(payload: {
+    isWfh: boolean;
+    latitude?: number;
+    longitude?: number;
+    notes?: string;
+    photoBase64?: string;
+    faceDescriptor?: number[];
+  }): Observable<ApiResponse<AttendanceLogItem>> {
     return this.http.post<ApiResponse<AttendanceLogItem>>(`${this.baseUrl}/attendance/check-in`, payload);
   }
 
-  checkOut(payload: { latitude?: number; longitude?: number; notes?: string }): Observable<ApiResponse<AttendanceLogItem>> {
+  checkOut(payload: {
+    latitude?: number;
+    longitude?: number;
+    notes?: string;
+    photoBase64?: string;
+    faceDescriptor?: number[];
+  }): Observable<ApiResponse<AttendanceLogItem>> {
     return this.http.post<ApiResponse<AttendanceLogItem>>(`${this.baseUrl}/attendance/check-out`, payload);
+  }
+
+  getNetworkStatus(): Observable<ApiResponse<NetworkCheckItem>> {
+    return this.http.get<ApiResponse<NetworkCheckItem>>(`${this.baseUrl}/attendance/network-status`);
+  }
+
+  getCurrentIp(): Observable<ApiResponse<{ ip: string }>> {
+    return this.http.get<ApiResponse<{ ip: string }>>(`${this.baseUrl}/attendance/current-ip`);
+  }
+
+  getOfficeLocations(): Observable<ApiResponse<OfficeLocationItem[]>> {
+    return this.http.get<ApiResponse<OfficeLocationItem[]>>(`${this.baseUrl}/attendance/office-locations`);
+  }
+
+  createOfficeLocation(payload: Record<string, unknown>): Observable<ApiResponse<OfficeLocationItem>> {
+    return this.http.post<ApiResponse<OfficeLocationItem>>(`${this.baseUrl}/attendance/office-locations`, payload);
+  }
+
+  updateOfficeLocation(id: number, payload: Record<string, unknown>): Observable<ApiResponse<OfficeLocationItem>> {
+    return this.http.put<ApiResponse<OfficeLocationItem>>(`${this.baseUrl}/attendance/office-locations/${id}`, payload);
+  }
+
+  deleteOfficeLocation(id: number): Observable<ApiResponse<unknown>> {
+    return this.http.delete<ApiResponse<unknown>>(`${this.baseUrl}/attendance/office-locations/${id}`);
   }
 
   getMyTimesheet(month: number, year: number): Observable<ApiResponse<MyTimesheetResponse>> {

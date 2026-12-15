@@ -1,8 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Calculator, Eye, Lock, LucideAngularModule, Plus, Send } from 'lucide-angular';
+import { Calculator, CheckCircle2, Eye, Lock, LucideAngularModule, Plus, Send, SendHorizonal } from 'lucide-angular';
+import { AuthService } from '../../core/services/auth.service';
 import { PayrollService } from '../../core/services/payroll.service';
 import { ToastService } from '../../core/services/toast.service';
 import { PayrollPeriodItem } from '../../core/models/payroll.model';
@@ -40,10 +41,12 @@ import {
             Khởi tạo kỳ lương hàng tháng, chạy tính lương tự động, chốt khóa kỳ và phát hành phiếu lương
           </p>
         </div>
-        <lark-button variant="primary" (click)="showCreateModal.set(true)">
-          <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
-          Tạo kỳ lương mới
-        </lark-button>
+        @if (canManagePayroll()) {
+          <lark-button variant="primary" (click)="showCreateModal.set(true)">
+            <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+            Tạo kỳ lương mới
+          </lark-button>
+        }
       </div>
 
       <!-- Periods Table -->
@@ -91,7 +94,7 @@ import {
                     </td>
                     <td class="py-2.5 px-4 text-right">
                       <div class="inline-flex items-center gap-2">
-                        @if (p.status === 'Open' || p.status === 'Processing') {
+                        @if (canManagePayroll() && (p.status === 'Draft' || p.status === 'Calculated')) {
                           <button
                             type="button"
                             (click)="calculate(p.id)"
@@ -101,7 +104,27 @@ import {
                             Tính lương
                           </button>
                         }
-                        @if (p.status === 'Processing' && p.payslipCount > 0) {
+                        @if (canManagePayroll() && p.status === 'Calculated' && p.payslipCount > 0) {
+                          <button
+                            type="button"
+                            (click)="submitForApproval(p.id)"
+                            class="h-[30px] px-2.5 rounded-[6px] bg-lark-primary text-white hover:bg-lark-hover text-[12px] font-medium inline-flex items-center gap-1"
+                          >
+                            <lucide-icon [img]="SubmitIcon" class="w-3.5 h-3.5"></lucide-icon>
+                            Trình duyệt
+                          </button>
+                        }
+                        @if (canApprovePayroll() && p.status === 'PendingApproval') {
+                          <button
+                            type="button"
+                            (click)="approvePeriod(p.id)"
+                            class="h-[30px] px-2.5 rounded-[6px] bg-[#00B42A] text-white hover:opacity-90 text-[12px] font-medium inline-flex items-center gap-1"
+                          >
+                            <lucide-icon [img]="ApproveIcon" class="w-3.5 h-3.5"></lucide-icon>
+                            Phê duyệt
+                          </button>
+                        }
+                        @if (canManagePayroll() && p.status === 'Approved') {
                           <button
                             type="button"
                             (click)="confirmLockId.set(p.id)"
@@ -111,7 +134,7 @@ import {
                             Chốt &amp; Khóa kỳ
                           </button>
                         }
-                        @if (p.status === 'Closed') {
+                        @if (canManagePayroll() && (p.status === 'Approved' || p.status === 'Locked')) {
                           <button
                             type="button"
                             (click)="publish(p.id)"
@@ -157,6 +180,13 @@ import {
             </div>
           </div>
           <div>
+            <label class="block font-medium mb-1">Loại kỳ lương</label>
+            <select [(ngModel)]="newPeriodType" class="w-full px-3 border border-lark-border">
+              <option value="Monthly">Lương tháng (Monthly)</option>
+              <option value="Bonus">Kỳ thưởng / Tháng 13 (Bonus)</option>
+            </select>
+          </div>
+          <div>
             <label class="block font-medium mb-1">Số ngày công chuẩn</label>
             <input type="number" [(ngModel)]="newStandardDays" class="w-full px-3 border border-lark-border" />
           </div>
@@ -181,6 +211,7 @@ import {
 })
 export class PayrollPeriodsComponent implements OnInit {
   private readonly payrollService = inject(PayrollService);
+  private readonly authService = inject(AuthService);
   private readonly toastService = inject(ToastService);
   private readonly router = inject(Router);
 
@@ -188,7 +219,12 @@ export class PayrollPeriodsComponent implements OnInit {
   readonly CalcIcon = Calculator;
   readonly LockIcon = Lock;
   readonly SendIcon = Send;
+  readonly SubmitIcon = SendHorizonal;
+  readonly ApproveIcon = CheckCircle2;
   readonly EyeIcon = Eye;
+
+  readonly canManagePayroll = computed(() => this.authService.hasRole(['SuperAdmin', 'CB']));
+  readonly canApprovePayroll = computed(() => this.authService.hasRole(['SuperAdmin', 'HR']));
 
   readonly periods = signal<PayrollPeriodItem[]>([]);
   readonly loading = signal(true);
@@ -198,6 +234,7 @@ export class PayrollPeriodsComponent implements OnInit {
   newMonth = new Date().getMonth() + 1;
   newYear = new Date().getFullYear();
   newStandardDays = 22;
+  newPeriodType: 'Monthly' | 'Bonus' = 'Monthly';
 
   ngOnInit(): void {
     this.loadPeriods();
@@ -215,7 +252,7 @@ export class PayrollPeriodsComponent implements OnInit {
   }
 
   createPeriod(): void {
-    this.payrollService.createPeriod(this.newYear, this.newMonth, this.newStandardDays).subscribe({
+    this.payrollService.createPeriod(this.newYear, this.newMonth, this.newStandardDays, this.newPeriodType).subscribe({
       next: (res) => {
         if (res.success) {
           this.showCreateModal.set(false);
@@ -234,6 +271,24 @@ export class PayrollPeriodsComponent implements OnInit {
           this.toastService.show('Đã tính lương', res.message, 'success');
           this.loadPeriods();
         }
+      }
+    });
+  }
+
+  submitForApproval(periodId: number): void {
+    this.payrollService.submitPeriod(periodId).subscribe((res) => {
+      if (res.success) {
+        this.toastService.show('Đã trình duyệt', res.message, 'info');
+        this.loadPeriods();
+      }
+    });
+  }
+
+  approvePeriod(periodId: number): void {
+    this.payrollService.approvePeriod(periodId).subscribe((res) => {
+      if (res.success) {
+        this.toastService.show('Đã phê duyệt', res.message, 'success');
+        this.loadPeriods();
       }
     });
   }
@@ -261,8 +316,12 @@ export class PayrollPeriodsComponent implements OnInit {
 
   statusLabel(status: string): string {
     switch (status) {
+      case 'Draft':
       case 'Open': return 'Nháp';
+      case 'Calculated':
       case 'Processing': return 'Đã tính';
+      case 'PendingApproval': return 'Chờ duyệt';
+      case 'Approved': return 'Đã duyệt';
       case 'Closed':
       case 'Locked': return 'Đã khóa';
       case 'Paid': return 'Đã phát hành';
@@ -272,9 +331,12 @@ export class PayrollPeriodsComponent implements OnInit {
 
   statusVariant(status: string): 'neutral' | 'info' | 'warning' | 'success' {
     switch (status) {
+      case 'Calculated':
       case 'Processing': return 'info';
+      case 'PendingApproval':
       case 'Closed':
       case 'Locked': return 'warning';
+      case 'Approved':
       case 'Paid': return 'success';
       default: return 'neutral';
     }

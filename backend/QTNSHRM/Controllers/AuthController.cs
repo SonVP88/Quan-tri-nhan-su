@@ -64,5 +64,15 @@ public class AuthController : ControllerBase
         await _authService.ChangePasswordAsync(userId, request, cancellationToken);
         return Ok(ApiResponse<object>.Ok(new { }, "Đổi mật khẩu thành công."));
     }
+
+    [HttpPost("admin-reset-password/{userId:int}")]
+    [Authorize(Roles = "SuperAdmin,HR")]
+    public async Task<ActionResult<ApiResponse<AdminResetPasswordResponse>>> AdminResetPassword(
+        int userId,
+        CancellationToken cancellationToken)
+    {
+        var result = await _authService.AdminResetPasswordAsync(userId, cancellationToken);
+        return Ok(ApiResponse<AdminResetPasswordResponse>.Ok(result, "Đã cấp lại mật khẩu tạm thời."));
+    }
 }
 

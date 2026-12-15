@@ -14,11 +14,12 @@ export class PayrollService {
     return this.http.get<ApiResponse<PayrollPeriodItem[]>>(`${this.baseUrl}/periods`);
   }
 
-  createPeriod(year: number, month: number, standardWorkDays = 22): Observable<ApiResponse<PayrollPeriodItem>> {
+  createPeriod(year: number, month: number, standardWorkDays = 22, periodType: 'Monthly' | 'Bonus' = 'Monthly'): Observable<ApiResponse<PayrollPeriodItem>> {
     return this.http.post<ApiResponse<PayrollPeriodItem>>(`${this.baseUrl}/periods`, {
       year,
       month,
-      standardWorkDays
+      standardWorkDays,
+      periodType
     });
   }
 
@@ -37,6 +38,18 @@ export class PayrollService {
     return this.http.put<ApiResponse<PayslipItem>>(`${this.baseUrl}/payslips/${payslipId}`, payload);
   }
 
+  submitPeriod(periodId: number): Observable<ApiResponse<PayrollPeriodItem>> {
+    return this.http.post<ApiResponse<PayrollPeriodItem>>(`${this.baseUrl}/${periodId}/submit`, {});
+  }
+
+  approvePeriod(periodId: number, comment?: string): Observable<ApiResponse<PayrollPeriodItem>> {
+    return this.http.post<ApiResponse<PayrollPeriodItem>>(`${this.baseUrl}/${periodId}/approve`, { comment });
+  }
+
+  rejectPeriod(periodId: number, comment: string): Observable<ApiResponse<PayrollPeriodItem>> {
+    return this.http.post<ApiResponse<PayrollPeriodItem>>(`${this.baseUrl}/${periodId}/reject`, { comment });
+  }
+
   lockPeriod(periodId: number): Observable<ApiResponse<PayrollPeriodItem>> {
     return this.http.post<ApiResponse<PayrollPeriodItem>>(`${this.baseUrl}/${periodId}/lock`, {});
   }
@@ -51,6 +64,17 @@ export class PayrollService {
 
   exportPayrollExcel(periodId: number): Observable<Blob> {
     return this.http.get(`${this.baseUrl}/periods/${periodId}/export-excel`, { responseType: 'blob' });
+  }
+
+  exportBankTransferExcel(periodId: number): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/${periodId}/export-bank-transfer`, { responseType: 'blob' });
+  }
+
+  submitPayslipFeedback(payslipId: number, message: string, resolve = false): Observable<ApiResponse<PayslipItem>> {
+    return this.http.post<ApiResponse<PayslipItem>>(`${this.baseUrl}/payslips/${payslipId}/feedback`, {
+      message,
+      resolve
+    });
   }
 
   exportPayslipPdf(payslipId: number): Observable<Blob> {

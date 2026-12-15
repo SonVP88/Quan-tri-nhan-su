@@ -314,6 +314,54 @@ import {
               <label class="block font-medium mb-1">Lương cơ bản (VNĐ) *</label>
               <input formControlName="baseSalary" type="number" class="w-full px-3 border border-lark-border" />
             </div>
+            <div>
+              <label class="block font-medium mb-1">Loại hình nhân sự</label>
+              <select formControlName="employmentType" class="w-full px-3 border border-lark-border">
+                <option value="Official">Chính thức (Official)</option>
+                <option value="Probation">Thử việc (Probation)</option>
+                <option value="PartTime">Bán thời gian (Part-time)</option>
+                <option value="Intern">Thực tập sinh (Intern)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Hình thức lương</label>
+              <select formControlName="salaryType" class="w-full px-3 border border-lark-border">
+                <option value="Gross">Lương Gross</option>
+                <option value="Net">Lương Net</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Lương đóng BHXH (để trống = Lương CB)</label>
+              <input formControlName="insuranceSalary" type="number" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Tỷ lệ thử việc (%)</label>
+              <input formControlName="probationRate" type="number" min="50" max="100" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="inline-flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" formControlName="hasTaxCommitment08" class="rounded border-lark-border text-lark-primary" />
+                Có Cam kết 08 (miễn tạm khấu trừ thuế 10% cho thử việc / Part-time)
+              </label>
+            </div>
+            <div class="sm:col-span-2 p-3 rounded-[8px] border border-lark-border bg-lark-canvas/40 space-y-2.5">
+              <label class="inline-flex items-center gap-2 font-medium text-lark-text cursor-pointer">
+                <input type="checkbox" formControlName="autoCreateAccount" class="rounded border-lark-border text-lark-primary" />
+                Tự động tạo tài khoản đăng nhập &amp; cấp mật khẩu tạm
+              </label>
+              @if (createForm.controls.autoCreateAccount.value) {
+                <div>
+                  <label class="block text-[12px] text-lark-subtext mb-1">Vai trò hệ thống (Role)</label>
+                  <select formControlName="roleId" class="w-full px-3 border border-lark-border bg-white">
+                    <option [ngValue]="5">Employee (Nhân viên)</option>
+                    <option [ngValue]="4">Manager (Quản lý)</option>
+                    <option [ngValue]="3">CB (C&amp;B / Kế toán)</option>
+                    <option [ngValue]="2">HR (Nhân sự)</option>
+                    <option [ngValue]="1">SuperAdmin</option>
+                  </select>
+                </div>
+              }
+            </div>
           </div>
         </form>
 
@@ -346,6 +394,30 @@ import {
           </div>
         }
       </lark-modal>
+
+      <!-- Provisioned Account Credentials Modal -->
+      <lark-modal
+        [open]="!!provisionedAccount()"
+        title="Thông tin tài khoản vừa khởi tạo (Hiển thị 1 lần)"
+        maxWidth="460px"
+        (closed)="provisionedAccount.set(null)"
+      >
+        @if (provisionedAccount()) {
+          <div class="space-y-3 text-[13px]">
+            <div class="p-3 rounded-[6px] bg-lark-infoBg text-lark-primary text-[12.5px]">
+              Nhân viên sẽ được yêu cầu đổi mật khẩu ngay sau lần đăng nhập đầu tiên.
+            </div>
+            <div class="p-3.5 rounded-[8px] border border-lark-border bg-lark-canvas space-y-2">
+              <div>Email đăng nhập: <strong class="text-lark-text">{{ provisionedAccount()!.email }}</strong></div>
+              <div>Mật khẩu tạm thời: <strong class="font-mono text-lark-primary text-[14px]">{{ provisionedAccount()!.temporaryPassword }}</strong></div>
+            </div>
+            <div class="flex justify-end gap-2 pt-1">
+              <lark-button variant="secondary" (click)="copyCredentials()">Copy thông tin</lark-button>
+              <lark-button variant="primary" (click)="provisionedAccount.set(null)">Đã lưu</lark-button>
+            </div>
+          </div>
+        }
+      </lark-modal>
     </div>
   `
 })
@@ -372,6 +444,7 @@ export class EmployeeListComponent implements OnInit {
   readonly showCreateDrawer = signal(false);
   readonly openMenuId = signal<number | null>(null);
   readonly importResult = signal<{ importedCount: number; failedCount: number; errors: { row: number; message: string }[] } | null>(null);
+  readonly provisionedAccount = signal<{ email: string; temporaryPassword: string } | null>(null);
   readonly drawerError = signal<string | null>(null);
 
   readonly page = signal(1);
@@ -396,7 +469,14 @@ export class EmployeeListComponent implements OnInit {
     defaultShiftId: [1],
     status: ['Probation', Validators.required],
     hireDate: [new Date().toISOString().slice(0, 10), Validators.required],
-    baseSalary: [15000000, [Validators.required, Validators.min(0)]]
+    baseSalary: [15000000, [Validators.required, Validators.min(0)]],
+    employmentType: ['Official'],
+    salaryType: ['Gross'],
+    insuranceSalary: [null as number | null],
+    probationRate: [85],
+    hasTaxCommitment08: [false],
+    autoCreateAccount: [true],
+    roleId: [5]
   });
 
   ngOnInit(): void {
@@ -525,6 +605,12 @@ export class EmployeeListComponent implements OnInit {
         if (res.success) {
           this.showCreateDrawer.set(false);
           this.toastService.show('Thành công', 'Đã thêm nhân viên mới.', 'success');
+          if (res.data?.provisionedAccount) {
+            this.provisionedAccount.set({
+              email: res.data.provisionedAccount.email,
+              temporaryPassword: res.data.provisionedAccount.temporaryPassword
+            });
+          }
           this.loadEmployees();
         }
       },
@@ -533,6 +619,13 @@ export class EmployeeListComponent implements OnInit {
         this.drawerError.set(err?.error?.message || 'Không thể tạo nhân viên.');
       }
     });
+  }
+
+  copyCredentials(): void {
+    const acc = this.provisionedAccount();
+    if (!acc) return;
+    navigator.clipboard?.writeText(`Email: ${acc.email}\nMật khẩu tạm: ${acc.temporaryPassword}`);
+    this.toastService.show('Đã copy', 'Đã sao chép thông tin đăng nhập.', 'info');
   }
 
   getInitials(name: string): string {

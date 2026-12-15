@@ -188,7 +188,11 @@ export class LoginComponent {
       next: (res) => {
         this.loading.set(false);
         if (res.success) {
-          this.router.navigate(['/dashboard']);
+          if (res.data?.user?.mustChangePassword) {
+            this.router.navigate(['/profile']);
+          } else {
+            this.router.navigate(['/dashboard']);
+          }
         } else {
           this.errorMessage.set(res.message || 'Đăng nhập thất bại.');
         }

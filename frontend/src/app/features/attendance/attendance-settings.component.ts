@@ -1,11 +1,11 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { CalendarClock, Clock, Edit3, LucideAngularModule, Plus } from 'lucide-angular';
+import { CalendarClock, Clock, Edit3, LucideAngularModule, Plus, Trash2, Wifi } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
 import { ToastService } from '../../core/services/toast.service';
-import { LeaveBalanceItem } from '../../core/models/attendance-leave.model';
+import { LeaveBalanceItem, OfficeLocationItem } from '../../core/models/attendance-leave.model';
 import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModalComponent } from '../../shared/lark-ui';
 
 interface WorkShiftItem {
@@ -57,12 +57,27 @@ interface WorkShiftItem {
               <lucide-icon [img]="CalendarClockIcon" class="w-4 h-4"></lucide-icon>
               Quản lý Quỹ phép
             </button>
+            <button
+              type="button"
+              (click)="switchToOffices()"
+              class="py-3.5 text-[13.5px] font-medium border-b-2 flex items-center gap-2"
+              [ngClass]="activeTab() === 'offices' ? 'border-lark-primary text-lark-primary' : 'border-transparent text-lark-subtext'"
+            >
+              <lucide-icon [img]="WifiIcon" class="w-4 h-4"></lucide-icon>
+              Văn phòng &amp; Wi-Fi
+            </button>
           </div>
 
           @if (activeTab() === 'shifts' && canManage()) {
             <lark-button variant="primary" (click)="openAddShift()">
               <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
               Thêm ca
+            </lark-button>
+          }
+          @if (activeTab() === 'offices' && canManage()) {
+            <lark-button variant="primary" (click)="openAddOffice()">
+              <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+              Thêm văn phòng / Wi-Fi
             </lark-button>
           }
         </div>
@@ -142,7 +157,90 @@ interface WorkShiftItem {
             </table>
           </div>
         }
+
+        <!-- Tab 3: Văn phòng & Wi-Fi (IP) -->
+        @if (activeTab() === 'offices') {
+          <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+            @for (o of offices(); track o.id) {
+              <div class="p-4 rounded-[8px] border border-lark-border bg-white flex items-start justify-between gap-4">
+                <div class="space-y-1.5 text-[13px]">
+                  <div class="flex items-center gap-2">
+                    <span class="font-semibold text-lark-text">{{ o.name }}</span>
+                    <lark-badge [variant]="o.isActive ? 'success' : 'neutral'">
+                      {{ o.isActive ? 'Đang bật' : 'Tạm tắt' }}
+                    </lark-badge>
+                  </div>
+                  <div class="text-lark-subtext">Tên Wi-Fi: <strong>{{ o.wifiLabel || '—' }}</strong></div>
+                  <div class="text-[12px] text-lark-muted">
+                    IP / CIDR cho phép: <span class="font-mono text-lark-text">{{ o.allowedIps.join(', ') || 'Chưa cấu hình' }}</span>
+                  </div>
+                  <div class="text-[12px] text-lark-muted">
+                    Xác thực khuôn mặt: <strong>{{ o.requireFaceMatch ? ('Bắt buộc (≥ ' + o.faceMatchThreshold + '%)') : 'Không bắt buộc' }}</strong>
+                  </div>
+                </div>
+                @if (canManage()) {
+                  <div class="flex items-center gap-1">
+                    <button type="button" (click)="openEditOffice(o)" class="p-2 rounded-[6px] text-lark-subtext hover:bg-lark-rowHover hover:text-lark-primary">
+                      <lucide-icon [img]="EditIcon" class="w-4 h-4"></lucide-icon>
+                    </button>
+                    <button type="button" (click)="deleteOffice(o.id)" class="p-2 rounded-[6px] text-lark-subtext hover:bg-lark-dangerBg hover:text-lark-danger">
+                      <lucide-icon [img]="TrashIcon" class="w-4 h-4"></lucide-icon>
+                    </button>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        }
       </div>
+
+      <!-- Office Location Drawer -->
+      <lark-drawer
+        [open]="showOfficeDrawer()"
+        [title]="isEditOffice() ? 'Chỉnh sửa Văn phòng & Wi-Fi' : 'Thêm Văn phòng & Wi-Fi'"
+        size="520px"
+        (closed)="showOfficeDrawer.set(false)"
+      >
+        <div class="space-y-3.5 text-[13px]">
+          <div>
+            <label class="block font-medium mb-1">Tên văn phòng *</label>
+            <input [(ngModel)]="officeForm.name" placeholder="Trụ sở chính Hà Nội" class="w-full px-3 border border-lark-border" />
+          </div>
+          <div>
+            <label class="block font-medium mb-1">Tên Wi-Fi hiển thị (SSID)</label>
+            <input [(ngModel)]="officeForm.wifiLabel" placeholder="QTNSHRM_Office_5G" class="w-full px-3 border border-lark-border" />
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="font-medium">Danh sách Public IP / CIDR (cách nhau bởi dấu phẩy) *</label>
+              <button type="button" (click)="fillCurrentIp()" class="text-[12px] font-medium text-lark-primary hover:underline">
+                + Lấy IP hiện tại
+              </button>
+            </div>
+            <textarea [(ngModel)]="officeForm.allowedIpsText" rows="2" placeholder="127.0.0.1, 14.232.10.5, 192.168.1.0/24" class="w-full p-2.5 border border-lark-border rounded-[6px] font-mono text-[12.5px]"></textarea>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block font-medium mb-1">Ngưỡng khớp khuôn mặt (%)</label>
+              <input type="number" [(ngModel)]="officeForm.faceMatchThreshold" min="50" max="99" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div class="flex flex-col justify-end gap-2 pb-1">
+              <label class="inline-flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" [(ngModel)]="officeForm.requireFaceMatch" class="rounded border-lark-border text-lark-primary" />
+                Bắt buộc Face Verification
+              </label>
+              <label class="inline-flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" [(ngModel)]="officeForm.isActive" class="rounded border-lark-border text-lark-primary" />
+                Đang hoạt động
+              </label>
+            </div>
+          </div>
+        </div>
+        <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
+          <lark-button variant="secondary" (click)="showOfficeDrawer.set(false)">Hủy</lark-button>
+          <lark-button variant="primary" (click)="saveOffice()">Lưu cấu hình</lark-button>
+        </div>
+      </lark-drawer>
 
       <!-- Shift Drawer -->
       <lark-drawer
@@ -232,14 +330,29 @@ export class AttendanceSettingsComponent implements OnInit {
   readonly CalendarClockIcon = CalendarClock;
   readonly PlusIcon = Plus;
   readonly EditIcon = Edit3;
+  readonly WifiIcon = Wifi;
+  readonly TrashIcon = Trash2;
 
-  readonly activeTab = signal<'shifts' | 'balances'>('shifts');
+  readonly activeTab = signal<'shifts' | 'balances' | 'offices'>('shifts');
   readonly shifts = signal<WorkShiftItem[]>([]);
   readonly balances = signal<LeaveBalanceItem[]>([]);
+  readonly offices = signal<OfficeLocationItem[]>([]);
   readonly showShiftDrawer = signal(false);
   readonly isEditShift = signal(false);
+  readonly showOfficeDrawer = signal(false);
+  readonly isEditOffice = signal(false);
   readonly adjustingBalance = signal<LeaveBalanceItem | null>(null);
   adjustTotalDays = 12;
+
+  officeForm = {
+    id: 0,
+    name: '',
+    wifiLabel: '',
+    allowedIpsText: '127.0.0.1, ::1',
+    requireFaceMatch: true,
+    faceMatchThreshold: 80,
+    isActive: true
+  };
 
   readonly canManage = computed(() => this.authService.hasPermission('employees.manage'));
 
@@ -274,6 +387,81 @@ export class AttendanceSettingsComponent implements OnInit {
       : this.attendanceService.getLeaveBalances(year);
     obs$.subscribe((res) => {
       if (res.success) this.balances.set(res.data);
+    });
+  }
+
+  switchToOffices(): void {
+    this.activeTab.set('offices');
+    this.loadOffices();
+  }
+
+  loadOffices(): void {
+    this.attendanceService.getOfficeLocations().subscribe((res) => {
+      if (res.success) this.offices.set(res.data);
+    });
+  }
+
+  openAddOffice(): void {
+    this.isEditOffice.set(false);
+    this.officeForm = { id: 0, name: '', wifiLabel: '', allowedIpsText: '127.0.0.1, ::1', requireFaceMatch: true, faceMatchThreshold: 80, isActive: true };
+    this.showOfficeDrawer.set(true);
+  }
+
+  openEditOffice(o: OfficeLocationItem): void {
+    this.isEditOffice.set(true);
+    this.officeForm = {
+      id: o.id,
+      name: o.name,
+      wifiLabel: o.wifiLabel ?? '',
+      allowedIpsText: o.allowedIps.join(', '),
+      requireFaceMatch: o.requireFaceMatch,
+      faceMatchThreshold: o.faceMatchThreshold,
+      isActive: o.isActive
+    };
+    this.showOfficeDrawer.set(true);
+  }
+
+  fillCurrentIp(): void {
+    this.attendanceService.getCurrentIp().subscribe((res) => {
+      if (res.success && res.data?.ip) {
+        const list = this.officeForm.allowedIpsText.split(',').map((x) => x.trim()).filter(Boolean);
+        if (!list.includes(res.data.ip)) {
+          list.push(res.data.ip);
+          this.officeForm.allowedIpsText = list.join(', ');
+        }
+        this.toastService.show('Đã lấy IP', `IP hiện tại: ${res.data.ip}`, 'info');
+      }
+    });
+  }
+
+  saveOffice(): void {
+    const allowedIps = this.officeForm.allowedIpsText.split(',').map((x) => x.trim()).filter(Boolean);
+    const payload = {
+      name: this.officeForm.name,
+      wifiLabel: this.officeForm.wifiLabel || null,
+      allowedIps,
+      requireFaceMatch: this.officeForm.requireFaceMatch,
+      faceMatchThreshold: this.officeForm.faceMatchThreshold,
+      isActive: this.officeForm.isActive
+    };
+    const obs = this.isEditOffice()
+      ? this.attendanceService.updateOfficeLocation(this.officeForm.id, payload)
+      : this.attendanceService.createOfficeLocation(payload);
+    obs.subscribe((res) => {
+      if (res.success) {
+        this.showOfficeDrawer.set(false);
+        this.toastService.show('Thành công', res.message, 'success');
+        this.loadOffices();
+      }
+    });
+  }
+
+  deleteOffice(id: number): void {
+    this.attendanceService.deleteOfficeLocation(id).subscribe((res) => {
+      if (res.success) {
+        this.toastService.show('Đã xóa', res.message, 'info');
+        this.loadOffices();
+      }
     });
   }
 

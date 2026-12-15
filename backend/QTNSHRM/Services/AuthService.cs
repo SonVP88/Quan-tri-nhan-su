@@ -14,6 +14,7 @@ public interface IAuthService
     Task<AuthResponse> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default);
     Task<UserProfileDto> GetCurrentUserAsync(int userId, CancellationToken cancellationToken = default);
     Task ChangePasswordAsync(int userId, ChangePasswordRequest request, CancellationToken cancellationToken = default);
+    Task<AdminResetPasswordResponse> AdminResetPasswordAsync(int targetUserId, CancellationToken cancellationToken = default);
 }
 
 public class AuthService : IAuthService
@@ -21,15 +22,18 @@ public class AuthService : IAuthService
     private readonly QTNSHRMDbContext _dbContext;
     private readonly IJwtProvider _jwtProvider;
     private readonly JwtSettings _jwtSettings;
+    private readonly IEmailService? _emailService;
 
     public AuthService(
         QTNSHRMDbContext dbContext,
         IJwtProvider jwtProvider,
-        IOptions<JwtSettings> jwtSettings)
+        IOptions<JwtSettings> jwtSettings,
+        IEmailService? emailService = null)
     {
         _dbContext = dbContext;
         _jwtProvider = jwtProvider;
         _jwtSettings = jwtSettings.Value;
+        _emailService = emailService;
     }
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
@@ -117,9 +121,38 @@ public class AuthService : IAuthService
             throw new AppException("Mật khẩu hiện tại không chính xác.", 400);
 
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword, workFactor: 11);
+        user.MustChangePassword = false;
         user.UpdatedAt = DateTime.UtcNow;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<AdminResetPasswordResponse> AdminResetPasswordAsync(int targetUserId, CancellationToken cancellationToken = default)
+    {
+        var user = await _dbContext.Users
+            .Include(u => u.Employee)
+            .FirstOrDefaultAsync(u => u.Id == targetUserId, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy tài khoản Id = {targetUserId}.");
+
+        var tempPassword = $"Qtns@{Guid.NewGuid().ToString("N")[..6]}";
+        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(tempPassword, workFactor: 11);
+        user.MustChangePassword = true;
+        user.RefreshToken = null;
+        user.RefreshTokenExpiry = null;
+        user.UpdatedAt = DateTime.UtcNow;
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        if (_emailService is not null)
+        {
+            await _emailService.SendEmailAsync(
+                user.Email,
+                "[QTNSHRM] Cấp lại mật khẩu tạm thời",
+                $"<p>Xin chào <b>{user.Employee?.FullName ?? user.Email}</b>,</p><p>Mật khẩu tạm thời mới của bạn là: <b>{tempPassword}</b></p><p>Vui lòng đăng nhập và đổi mật khẩu ngay.</p>",
+                cancellationToken);
+        }
+
+        return new AdminResetPasswordResponse(user.Id, user.Email, tempPassword, true);
     }
 
     private static UserProfileDto MapProfile(User user, IReadOnlyList<string> permissions) => new(
@@ -133,6 +166,7 @@ public class AuthService : IAuthService
         RoleName: user.Role.RoleName,
         DepartmentName: user.Employee?.Department?.DepartmentName,
         PositionName: user.Employee?.Position?.PositionName,
+        MustChangePassword: user.MustChangePassword,
         Permissions: permissions
     );
 }

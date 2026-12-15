@@ -21,7 +21,19 @@ public class PayrollSettings
 public record CreatePayrollPeriodRequest(
     int Year,
     int Month,
-    decimal StandardWorkDays = 22.00m
+    decimal StandardWorkDays = 22.00m,
+    string PeriodType = "Monthly"
+);
+
+public record PayrollActionRequest(string? Comment);
+public record PayslipFeedbackRequest(string Message, bool Resolve = false);
+
+public record PayslipFeedbackMessage(
+    int UserId,
+    string SenderName,
+    string SenderRole,
+    string Message,
+    DateTime CreatedAt
 );
 
 public record PayrollPeriodDto(
@@ -33,9 +45,15 @@ public record PayrollPeriodDto(
     DateOnly EndDate,
     decimal StandardWorkDays,
     string Status,
+    int? SubmittedBy,
+    DateTime? SubmittedAt,
+    int? ApprovedBy,
+    DateTime? ApprovedAt,
+    string? ApprovalComment,
     DateTime? ClosedAt,
     int PayslipCount,
-    decimal TotalNetSalary
+    decimal TotalNetSalary,
+    string PeriodType = "Monthly"
 );
 
 public record UpdatePayslipAdjustmentRequest(
@@ -78,7 +96,14 @@ public record PayslipDto(
     decimal PIT_Tax,
     decimal OtherDeductions,
     decimal NetSalary,
+    string? EmploymentTypeSnapshot,
+    string? SalaryTypeSnapshot,
+    decimal InsuranceSalaryBase,
+    string? TaxCalculationMethod,
+    string? CalculationBreakdownJson,
     string Status,
-    string? Notes
+    string? Notes,
+    string? FeedbackJson = null,
+    bool HasOpenFeedback = false
 );
 

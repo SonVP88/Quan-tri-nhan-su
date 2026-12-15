@@ -26,7 +26,15 @@ public record UserProfileDto(
     string RoleName,
     string? DepartmentName,
     string? PositionName,
+    bool MustChangePassword,
     IReadOnlyList<string> Permissions
+);
+
+public record AdminResetPasswordResponse(
+    int UserId,
+    string Email,
+    string TemporaryPassword,
+    bool MustChangePassword
 );
 
 public class LoginRequestValidator : AbstractValidator<LoginRequest>

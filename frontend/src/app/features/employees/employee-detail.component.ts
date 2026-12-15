@@ -5,27 +5,41 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import {
   ArrowLeft,
   CalendarClock,
+  Camera,
+  CheckSquare,
   Edit3,
   FilePlus2,
   FileText,
+  History,
+  KeyRound,
+  Laptop,
   LucideAngularModule,
   Upload,
   User
 } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
+import { FaceVerificationService } from '../../core/services/face-verification.service';
 import { ToastService } from '../../core/services/toast.service';
-import { Department, Employee360, PositionLookup } from '../../core/models/core-hr.model';
+import { Department, Employee360, EmployeeAssetItem, PositionLookup } from '../../core/models/core-hr.model';
 import { environment } from '../../../environments/environment';
 import {
   LarkBadgeComponent,
   LarkButtonComponent,
   LarkDrawerComponent,
   LarkEmptyStateComponent,
+  LarkModalComponent,
   LarkSkeletonComponent
 } from '../../shared/lark-ui';
 
-type TabKey = 'general' | 'contracts' | 'leaveAttendance';
+type TabKey = 'general' | 'contracts' | 'leaveAttendance' | 'histories' | 'checklist' | 'assets';
+
+interface ChecklistRow {
+  id: string;
+  group: string;
+  title: string;
+  completed: boolean;
+}
 
 @Component({
   selector: 'app-employee-detail',
@@ -38,6 +52,7 @@ type TabKey = 'general' | 'contracts' | 'leaveAttendance';
     LarkButtonComponent,
     LarkBadgeComponent,
     LarkDrawerComponent,
+    LarkModalComponent,
     LarkEmptyStateComponent,
     LarkSkeletonComponent
   ],
@@ -80,7 +95,18 @@ type TabKey = 'general' | 'contracts' | 'leaveAttendance';
           </div>
 
           @if (canManage()) {
-            <div class="flex items-center gap-2.5">
+            <div class="flex flex-wrap items-center gap-2">
+              @if (employee()!.userId) {
+                <lark-button variant="secondary" (click)="resetUserPassword()">
+                  <lucide-icon [img]="KeyIcon" class="w-4 h-4"></lucide-icon>
+                  Cấp lại mật khẩu
+                </lark-button>
+              }
+              <label class="h-[36px] px-3 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer">
+                <lucide-icon [img]="CameraIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
+                {{ employee()!.hasRegisteredFace ? 'Cập nhật khuôn mặt' : 'Đăng ký khuôn mặt' }}
+                <input type="file" accept=".jpg,.jpeg,.png" class="hidden" (change)="onRegisterFaceFile($event)" />
+              </label>
               <lark-button variant="secondary" (click)="openEditDrawer()">
                 <lucide-icon [img]="EditIcon" class="w-4 h-4"></lucide-icon>
                 Chỉnh sửa
@@ -121,8 +147,10 @@ type TabKey = 'general' | 'contracts' | 'leaveAttendance';
                   <div class="grid grid-cols-2 gap-3.5">
                     <div><div class="text-lark-muted text-[12px]">Ngày sinh</div><div class="font-medium mt-0.5">{{ employee()!.dateOfBirth || '—' }}</div></div>
                     <div><div class="text-lark-muted text-[12px]">Giới tính</div><div class="font-medium mt-0.5">{{ employee()!.gender || '—' }}</div></div>
-                    <div><div class="text-lark-muted text-[12px]">Số CCCD/CMND</div><div class="font-medium mt-0.5">{{ employee()!.identityCardNumber || '—' }}</div></div>
+                    <div><div class="text-lark-muted text-[12px]">Số CCCD/CMND</div><div class="font-medium mt-0.5">{{ employee()!.identityNumber || employee()!.identityCardNumber || '—' }}</div></div>
+                    <div><div class="text-lark-muted text-[12px]">Ngày cấp / Nơi cấp</div><div class="font-medium mt-0.5">{{ employee()!.identityIssueDate || '—' }} · {{ employee()!.identityIssuePlace || '—' }}</div></div>
                     <div><div class="text-lark-muted text-[12px]">Người phụ thuộc</div><div class="font-medium mt-0.5">{{ employee()!.dependentCount }} người</div></div>
+                    <div><div class="text-lark-muted text-[12px]">Khuôn mặt chấm công</div><div class="font-medium mt-0.5">{{ employee()!.hasRegisteredFace ? 'Đã đăng ký' : 'Chưa đăng ký' }}</div></div>
                   </div>
                 </div>
 
@@ -250,9 +278,179 @@ type TabKey = 'general' | 'contracts' | 'leaveAttendance';
                 }
               </div>
             }
+
+            <!-- Tab 4: Quá trình công tác -->
+            @if (activeTab() === 'histories') {
+              @if (!employee()!.histories || employee()!.histories!.length === 0) {
+                <lark-empty-state title="Chưa có lịch sử biến động" description="Các sự kiện tiếp nhận, điều chuyển, bổ nhiệm, tăng lương sẽ tự động ghi nhận tại đây."></lark-empty-state>
+              } @else {
+                <div class="space-y-4 pl-2">
+                  @for (h of employee()!.histories!; track h.id) {
+                    <div class="relative pl-6 border-l-2 border-lark-primary/40">
+                      <span class="absolute -left-[7px] top-1 w-3 h-3 rounded-full bg-lark-primary border-2 border-white"></span>
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[13.5px] font-semibold text-lark-text">{{ historyLabel(h.eventType) }}</span>
+                        <span class="text-[12px] text-lark-muted">{{ h.effectiveDate }}</span>
+                      </div>
+                      @if (h.note) {
+                        <div class="text-[12.5px] text-lark-subtext mt-0.5">{{ h.note }}</div>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            }
+
+            <!-- Tab 5: Onboarding / Offboarding Checklist -->
+            @if (activeTab() === 'checklist') {
+              <div class="space-y-3 text-[13px]">
+                <div class="text-[12.5px] text-lark-subtext mb-2">Tích chọn để cập nhật tiến độ bàn giao / tiếp nhận nhân sự:</div>
+                @for (item of checklistItems(); track item.id) {
+                  <label class="flex items-center justify-between p-3 rounded-[8px] border border-lark-border hover:bg-lark-rowHover/50 cursor-pointer">
+                    <div class="flex items-center gap-3">
+                      <input
+                        type="checkbox"
+                        [checked]="item.completed"
+                        [disabled]="!canManage()"
+                        (change)="toggleChecklistItem(item.id)"
+                        class="rounded border-lark-border text-lark-primary"
+                      />
+                      <span [class.line-through]="item.completed" [class.text-lark-muted]="item.completed" class="font-medium text-lark-text">
+                        {{ item.title }}
+                      </span>
+                    </div>
+                    <lark-badge [variant]="item.group === 'Onboarding' ? 'info' : 'warning'">{{ item.group }}</lark-badge>
+                  </label>
+                }
+              </div>
+            }
+
+            <!-- Tab 6: Tài sản cấp phát -->
+            @if (activeTab() === 'assets') {
+              <div class="space-y-4 text-[13px]">
+                @if (employee()!.status === 'Resigned' && unreturnedAssetsCount() > 0) {
+                  <div class="p-3 rounded-[8px] bg-lark-dangerBg border border-red-200 text-lark-danger font-medium">
+                    Cảnh báo: Nhân viên đã nghỉ việc nhưng vẫn còn {{ unreturnedAssetsCount() }} tài sản ở trạng thái Đang giữ (chưa thu hồi)!
+                  </div>
+                }
+
+                <div class="flex items-center justify-between">
+                  <div class="text-[12.5px] text-lark-subtext">Danh sách thiết bị, tài sản công ty đã cấp phát cho nhân viên:</div>
+                  @if (canManage()) {
+                    <lark-button variant="primary" size="sm" (click)="showAssetModal.set(true)">+ Cấp phát tài sản</lark-button>
+                  }
+                </div>
+
+                @if ((employee()!.assets?.length || 0) === 0) {
+                  <lark-empty-state title="Chưa có tài sản cấp phát" description="Nhân viên này chưa được ghi nhận cấp phát thiết bị nào." />
+                } @else {
+                  <div class="overflow-x-auto border border-lark-border rounded-[8px]">
+                    <table class="w-full text-left border-collapse text-[13px]">
+                      <thead class="bg-lark-canvas text-[12px] text-lark-subtext border-b border-lark-border">
+                        <tr>
+                          <th class="px-3.5 py-2.5">Mã TS</th>
+                          <th class="px-3.5 py-2.5">Tên thiết bị</th>
+                          <th class="px-3.5 py-2.5">Loại / Serial</th>
+                          <th class="px-3.5 py-2.5">Ngày cấp</th>
+                          <th class="px-3.5 py-2.5">Trạng thái</th>
+                          @if (canManage()) { <th class="px-3.5 py-2.5 text-right">Thao tác</th> }
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-lark-border">
+                        @for (a of employee()!.assets!; track a.id) {
+                          <tr class="hover:bg-lark-rowHover/50">
+                            <td class="px-3.5 py-2.5 font-mono text-[12px]">{{ a.assetCode }}</td>
+                            <td class="px-3.5 py-2.5 font-medium text-lark-text">{{ a.assetName }}</td>
+                            <td class="px-3.5 py-2.5 text-lark-subtext">{{ a.category }} · {{ a.serialNumber || '—' }}</td>
+                            <td class="px-3.5 py-2.5 text-lark-subtext">{{ a.assignedDate }}</td>
+                            <td class="px-3.5 py-2.5">
+                              <lark-badge [variant]="a.status === 'Returned' ? 'success' : (a.status === 'Lost' ? 'danger' : 'warning')">
+                                {{ a.status === 'Assigned' ? 'Đang giữ' : (a.status === 'Returned' ? 'Đã thu hồi' : 'Báo mất') }}
+                              </lark-badge>
+                            </td>
+                            @if (canManage()) {
+                              <td class="px-3.5 py-2.5 text-right space-x-2">
+                                @if (a.status === 'Assigned') {
+                                  <button type="button" (click)="markAssetReturned(a)" class="text-[12px] font-medium text-lark-primary hover:underline">Thu hồi</button>
+                                }
+                                <button type="button" (click)="deleteAsset(a.id)" class="text-[12px] font-medium text-lark-danger hover:underline">Xóa</button>
+                              </td>
+                            }
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                }
+              </div>
+            }
           </div>
         </div>
       }
+
+      <!-- Assign Asset Modal -->
+      <lark-modal [open]="showAssetModal()" title="Cấp phát tài sản mới" maxWidth="460px" (closed)="showAssetModal.set(false)">
+        <div class="space-y-3 text-[13px]">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[12px] font-medium mb-1">Mã tài sản *</label>
+              <input [(ngModel)]="assetForm.assetCode" placeholder="AST-LAP-010" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-medium mb-1">Loại thiết bị</label>
+              <select [(ngModel)]="assetForm.category" class="w-full px-3 border border-lark-border">
+                <option value="Laptop">Laptop</option>
+                <option value="Monitor">Màn hình</option>
+                <option value="Phone">Điện thoại</option>
+                <option value="AccessCard">Thẻ từ</option>
+                <option value="Other">Khác</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-[12px] font-medium mb-1">Tên thiết bị *</label>
+            <input [(ngModel)]="assetForm.assetName" placeholder="MacBook Pro 14" class="w-full px-3 border border-lark-border" />
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[12px] font-medium mb-1">Số Serial</label>
+              <input [(ngModel)]="assetForm.serialNumber" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div>
+              <label class="block text-[12px] font-medium mb-1">Ngày cấp</label>
+              <input type="date" [(ngModel)]="assetForm.assignedDate" class="w-full px-3 border border-lark-border" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-[12px] font-medium mb-1">Ghi chú</label>
+            <input [(ngModel)]="assetForm.note" class="w-full px-3 border border-lark-border" />
+          </div>
+        </div>
+        <div modal-footer class="px-5 py-3 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
+          <lark-button variant="secondary" (click)="showAssetModal.set(false)">Hủy</lark-button>
+          <lark-button variant="primary" [loading]="saving()" (click)="submitAsset()">Lưu cấp phát</lark-button>
+        </div>
+      </lark-modal>
+
+      <!-- Reset Password Result Modal -->
+      <lark-modal
+        [open]="!!resetPwdResult()"
+        title="Mật khẩu tạm thời mới"
+        maxWidth="440px"
+        (closed)="resetPwdResult.set(null)"
+      >
+        @if (resetPwdResult()) {
+          <div class="space-y-3 text-[13px]">
+            <div class="p-3 rounded-[8px] border border-lark-border bg-lark-canvas space-y-1.5">
+              <div>Email: <strong>{{ resetPwdResult()!.email }}</strong></div>
+              <div>Mật khẩu tạm: <strong class="font-mono text-lark-primary text-[14px]">{{ resetPwdResult()!.temporaryPassword }}</strong></div>
+            </div>
+            <div class="flex justify-end">
+              <lark-button variant="primary" (click)="resetPwdResult.set(null)">Đóng</lark-button>
+            </div>
+          </div>
+        }
+      </lark-modal>
 
       <!-- Edit Employee Drawer -->
       <lark-drawer
@@ -299,6 +497,36 @@ type TabKey = 'general' | 'contracts' | 'leaveAttendance';
             <div class="sm:col-span-2">
               <label class="block font-medium mb-1">Lương cơ bản (VNĐ)</label>
               <input type="number" [(ngModel)]="editForm.baseSalary" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Loại hình nhân sự</label>
+              <select [(ngModel)]="editForm.employmentType" class="w-full px-3 border border-lark-border">
+                <option value="Official">Chính thức (Official)</option>
+                <option value="Probation">Thử việc (Probation)</option>
+                <option value="PartTime">Bán thời gian (Part-time)</option>
+                <option value="Intern">Thực tập sinh (Intern)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Hình thức lương</label>
+              <select [(ngModel)]="editForm.salaryType" class="w-full px-3 border border-lark-border">
+                <option value="Gross">Lương Gross</option>
+                <option value="Net">Lương Net</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Lương đóng BHXH</label>
+              <input type="number" [(ngModel)]="editForm.insuranceSalary" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Tỷ lệ thử việc (%)</label>
+              <input type="number" [(ngModel)]="editForm.probationRate" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="inline-flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" [(ngModel)]="editForm.hasTaxCommitment08" class="rounded border-lark-border text-lark-primary" />
+                Có Cam kết 08 (miễn tạm khấu trừ 10%)
+              </label>
             </div>
           </div>
         </div>
@@ -356,6 +584,7 @@ export class EmployeeDetailComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly coreHrService = inject(CoreHrService);
   private readonly authService = inject(AuthService);
+  private readonly faceService = inject(FaceVerificationService);
   private readonly toastService = inject(ToastService);
 
   readonly ArrowLeftIcon = ArrowLeft;
@@ -363,9 +592,18 @@ export class EmployeeDetailComponent implements OnInit {
   readonly FilePlusIcon = FilePlus2;
   readonly FileTextIcon = FileText;
   readonly UploadIcon = Upload;
+  readonly CameraIcon = Camera;
+  readonly KeyIcon = KeyRound;
   readonly backendOrigin = environment.apiUrl.replace(/\/api$/, '');
 
   readonly employee = signal<Employee360 | null>(null);
+  readonly resetPwdResult = signal<{ email: string; temporaryPassword: string } | null>(null);
+  readonly checklistItems = computed<ChecklistRow[]>(() => {
+    const raw = this.employee()?.onboardingChecklistJson;
+    if (!raw) return [];
+    try { return JSON.parse(raw) as ChecklistRow[]; }
+    catch { return []; }
+  });
   readonly departments = signal<Department[]>([]);
   readonly positions = signal<PositionLookup[]>([]);
   readonly loading = signal(true);
@@ -385,7 +623,12 @@ export class EmployeeDetailComponent implements OnInit {
     positionId: 1,
     status: 'Official',
     baseSalary: 0,
-    dependentCount: 0
+    dependentCount: 0,
+    employmentType: 'Official',
+    salaryType: 'Gross',
+    insuranceSalary: null as number | null,
+    probationRate: 85,
+    hasTaxCommitment08: false
   };
 
   contractForm = {
@@ -399,8 +642,24 @@ export class EmployeeDetailComponent implements OnInit {
   readonly tabs: { key: TabKey; label: string; icon: typeof User }[] = [
     { key: 'general', label: 'Thông tin chung', icon: User },
     { key: 'contracts', label: 'Hợp đồng lao động', icon: FileText },
-    { key: 'leaveAttendance', label: 'Quỹ phép & Chấm công', icon: CalendarClock }
+    { key: 'leaveAttendance', label: 'Quỹ phép & Chấm công', icon: CalendarClock },
+    { key: 'histories', label: 'Quá trình công tác', icon: History },
+    { key: 'checklist', label: 'Onboarding / Offboarding', icon: CheckSquare },
+    { key: 'assets', label: 'Tài sản cấp phát', icon: Laptop }
   ];
+
+  readonly showAssetModal = signal(false);
+  readonly unreturnedAssetsCount = computed(() =>
+    (this.employee()?.assets ?? []).filter((a) => a.status === 'Assigned').length
+  );
+  assetForm = {
+    assetCode: '',
+    assetName: '',
+    category: 'Laptop',
+    serialNumber: '',
+    assignedDate: new Date().toISOString().slice(0, 10),
+    note: ''
+  };
 
   ngOnInit(): void {
     this.route.paramMap.subscribe((params) => {
@@ -434,7 +693,12 @@ export class EmployeeDetailComponent implements OnInit {
       positionId: e.positionId,
       status: e.status,
       baseSalary: e.baseSalary ?? 0,
-      dependentCount: e.dependentCount
+      dependentCount: e.dependentCount,
+      employmentType: e.employmentType ?? 'Official',
+      salaryType: e.salaryType ?? 'Gross',
+      insuranceSalary: e.insuranceSalary ?? null,
+      probationRate: e.probationRate ?? 85,
+      hasTaxCommitment08: !!e.hasTaxCommitment08
     };
     this.showEditDrawer.set(true);
     if (this.departments().length === 0) {
@@ -488,6 +752,122 @@ export class EmployeeDetailComponent implements OnInit {
       baseSalary: e.baseSalary ?? 18000000
     };
     this.showContractDrawer.set(true);
+  }
+
+  resetUserPassword(): void {
+    const uid = this.employee()?.userId;
+    if (!uid) return;
+    this.authService.adminResetPassword(uid).subscribe((res) => {
+      if (res.success) {
+        this.resetPwdResult.set({ email: res.data.email, temporaryPassword: res.data.temporaryPassword });
+        this.toastService.show('Thành công', res.message, 'success');
+      }
+    });
+  }
+
+  onRegisterFaceFile(e: Event): void {
+    const empId = this.employee()?.id;
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!empId || !file) return;
+    const img = new Image();
+    img.onload = async () => {
+      try {
+        const result = await this.faceService.extractFromImage(img);
+        this.coreHrService.registerFace(empId, result.photoBase64, result.descriptor).subscribe({
+          next: (res) => {
+            if (res.success) {
+              this.employee.set(res.data);
+              this.toastService.show('Thành công', res.message, 'success');
+            }
+          }
+        });
+      } catch (err: unknown) {
+        this.toastService.show('Lỗi', err instanceof Error ? err.message : 'Ảnh không hợp lệ.', 'danger');
+      }
+      URL.revokeObjectURL(img.src);
+    };
+    img.src = URL.createObjectURL(file);
+    input.value = '';
+  }
+
+  toggleChecklistItem(itemId: string): void {
+    const emp = this.employee();
+    if (!emp || !this.canManage()) return;
+    const updated = this.checklistItems().map((x) => x.id === itemId ? { ...x, completed: !x.completed } : x);
+    this.coreHrService.updateChecklist(emp.id, JSON.stringify(updated)).subscribe((res) => {
+      if (res.success) {
+        this.employee.set(res.data);
+        this.toastService.show('Đã cập nhật', res.message, 'success');
+      }
+    });
+  }
+
+  historyLabel(eventType: string): string {
+    switch (eventType) {
+      case 'Hired': return 'Tiếp nhận nhân sự mới';
+      case 'ProbationPassed': return 'Đạt thử việc / Lên chính thức';
+      case 'Promoted': return 'Bổ nhiệm / Thay đổi chức danh';
+      case 'Transferred': return 'Điều chuyển phòng ban';
+      case 'SalaryChanged': return 'Điều chỉnh mức lương';
+      case 'Resigned': return 'Nghỉ việc';
+      default: return eventType;
+    }
+  }
+
+  submitAsset(): void {
+    const e = this.employee();
+    if (!e || !this.assetForm.assetCode.trim() || !this.assetForm.assetName.trim()) {
+      this.toastService.show('Thiếu thông tin', 'Vui lòng nhập mã và tên tài sản.', 'warning');
+      return;
+    }
+    this.saving.set(true);
+    this.coreHrService.createEmployeeAsset(e.id, {
+      ...this.assetForm,
+      status: 'Assigned'
+    }).subscribe({
+      next: (r) => {
+        this.saving.set(false);
+        if (r.success) {
+          this.showAssetModal.set(false);
+          this.assetForm = { assetCode: '', assetName: '', category: 'Laptop', serialNumber: '', assignedDate: new Date().toISOString().slice(0, 10), note: '' };
+          this.loadEmployee(e.id);
+          this.toastService.show('Thành công', 'Đã cấp phát tài sản.', 'success');
+        }
+      },
+      error: () => this.saving.set(false)
+    });
+  }
+
+  markAssetReturned(asset: EmployeeAssetItem): void {
+    const e = this.employee();
+    if (!e) return;
+    this.coreHrService.updateEmployeeAsset(e.id, asset.id, {
+      assetCode: asset.assetCode,
+      assetName: asset.assetName,
+      category: asset.category,
+      serialNumber: asset.serialNumber ?? null,
+      assignedDate: asset.assignedDate,
+      returnedDate: new Date().toISOString().slice(0, 10),
+      status: 'Returned',
+      note: asset.note ?? null
+    }).subscribe((r) => {
+      if (r.success) {
+        this.loadEmployee(e.id);
+        this.toastService.show('Đã thu hồi', `Đã thu hồi ${asset.assetName}.`, 'success');
+      }
+    });
+  }
+
+  deleteAsset(assetId: number): void {
+    const e = this.employee();
+    if (!e) return;
+    this.coreHrService.deleteEmployeeAsset(e.id, assetId).subscribe((r) => {
+      if (r.success) {
+        this.loadEmployee(e.id);
+        this.toastService.show('Đã xóa', 'Đã xóa bản ghi tài sản.', 'success');
+      }
+    });
   }
 
   submitContract(): void {

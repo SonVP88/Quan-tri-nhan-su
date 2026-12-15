@@ -5,8 +5,11 @@ import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/auth.model';
 import {
   ApprovalCenterResponse,
+  ApprovalDelegationItem,
   ApprovalRequestItem,
-  NotificationItem
+  AttachmentItem,
+  NotificationItem,
+  PreviewApprovalFlowResponse
 } from '../models/approval.model';
 
 @Injectable({ providedIn: 'root' })
@@ -30,8 +33,45 @@ export class ApprovalService {
     return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/reject`, { comment });
   }
 
+  withdraw(id: number, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
+    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/withdraw`, { comment });
+  }
+
   cancel(id: number, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
     return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/cancel`, { comment });
+  }
+
+  uploadAttachment(file: File): Observable<ApiResponse<AttachmentItem>> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return this.http.post<ApiResponse<AttachmentItem>>(`${this.baseUrl}/approvals/upload`, formData);
+  }
+
+  previewFlow(payload: Record<string, unknown>): Observable<ApiResponse<PreviewApprovalFlowResponse>> {
+    return this.http.post<ApiResponse<PreviewApprovalFlowResponse>>(`${this.baseUrl}/approvals/preview-flow`, payload);
+  }
+
+  markPaid(id: number, paymentProofUrl?: string, note?: string): Observable<ApiResponse<ApprovalRequestItem>> {
+    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/mark-paid`, {
+      paymentProofUrl,
+      note
+    });
+  }
+
+  exportPdf(id: number): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/approvals/${id}/export-pdf`, { responseType: 'blob' });
+  }
+
+  getDelegations(): Observable<ApiResponse<ApprovalDelegationItem[]>> {
+    return this.http.get<ApiResponse<ApprovalDelegationItem[]>>(`${this.baseUrl}/approvals/delegations`);
+  }
+
+  createDelegation(payload: { toUserId: number; startDate: string; endDate: string }): Observable<ApiResponse<ApprovalDelegationItem>> {
+    return this.http.post<ApiResponse<ApprovalDelegationItem>>(`${this.baseUrl}/approvals/delegations`, payload);
+  }
+
+  deleteDelegation(id: number): Observable<ApiResponse<unknown>> {
+    return this.http.delete<ApiResponse<unknown>>(`${this.baseUrl}/approvals/delegations/${id}`);
   }
 
   getNotifications(): Observable<ApiResponse<NotificationItem[]>> {
@@ -40,6 +80,20 @@ export class ApprovalService {
 
   markAllNotificationsRead(): Observable<ApiResponse<unknown>> {
     return this.http.post<ApiResponse<unknown>>(`${this.baseUrl}/notifications/mark-all-read`, {});
+  }
+
+  batchAction(requestIds: number[], action: 'Approve' | 'Reject', comment?: string): Observable<ApiResponse<{
+    totalRequested: number;
+    successCount: number;
+    failedCount: number;
+    results: { requestId: number; requestCode: string; success: boolean; message: string }[];
+  }>> {
+    return this.http.post<ApiResponse<{
+      totalRequested: number;
+      successCount: number;
+      failedCount: number;
+      results: { requestId: number; requestCode: string; success: boolean; message: string }[];
+    }>>(`${this.baseUrl}/approvals/batch-action`, { requestIds, action, comment });
   }
 }
 

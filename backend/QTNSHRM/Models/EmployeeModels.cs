@@ -49,6 +49,57 @@ public record EmployeeDirectReportDto(
     string Status
 );
 
+public record EmployeeHistoryDto(
+    int Id,
+    int EmployeeId,
+    string EventType,
+    DateOnly EffectiveDate,
+    string? OldValueJson,
+    string? NewValueJson,
+    string? Note,
+    DateTime CreatedAt
+);
+
+public record ProvisionedAccountDto(
+    int UserId,
+    string Email,
+    string TemporaryPassword,
+    bool MustChangePassword
+);
+
+public record RegisterFaceRequest(
+    string PhotoBase64,
+    double[] FaceDescriptor
+);
+
+public record UpdateChecklistRequest(
+    string OnboardingChecklistJson
+);
+
+public record EmployeeAssetDto(
+    int Id,
+    int EmployeeId,
+    string AssetCode,
+    string AssetName,
+    string Category,
+    string? SerialNumber,
+    DateOnly AssignedDate,
+    DateOnly? ReturnedDate,
+    string Status,
+    string? Note
+);
+
+public record UpsertEmployeeAssetRequest(
+    string AssetCode,
+    string AssetName,
+    string Category,
+    string? SerialNumber,
+    DateOnly AssignedDate,
+    DateOnly? ReturnedDate,
+    string Status = "Assigned",
+    string? Note = null
+);
+
 public record Employee360Dto(
     int Id,
     string EmployeeCode,
@@ -58,6 +109,14 @@ public record Employee360Dto(
     DateOnly? DateOfBirth,
     string? Gender,
     string? IdentityCardNumber,
+    string? IdentityNumber,
+    DateOnly? IdentityIssueDate,
+    string? IdentityIssuePlace,
+    string? EmergencyContactJson,
+    string? DependentsJson,
+    string? OnboardingChecklistJson,
+    string? FacePhotoUrl,
+    bool HasRegisteredFace,
     string? TaxCode,
     string? SocialInsuranceNo,
     int DependentCount,
@@ -76,11 +135,23 @@ public record Employee360Dto(
     DateOnly? TerminationDate,
     string Status,
     decimal? BaseSalary,
+    string EmploymentType,
+    string SalaryType,
+    decimal? InsuranceSalary,
+    decimal ProbationRate,
+    decimal? HourlyRate,
+    bool HasTaxCommitment08,
     string? BankAccountNo,
     string? BankName,
+    int? UserId,
+    bool? UserIsActive,
     IReadOnlyList<EmployeeDirectReportDto> DirectReports,
     IReadOnlyList<EmployeeContractSummaryDto> Contracts,
-    IReadOnlyList<EmployeeLeaveBalanceDto> LeaveBalances
+    IReadOnlyList<EmployeeLeaveBalanceDto> LeaveBalances,
+    IReadOnlyList<EmployeeHistoryDto> Histories,
+    ProvisionedAccountDto? ProvisionedAccount = null,
+    IReadOnlyList<EmployeeAssetDto>? Assets = null,
+    IReadOnlyList<EmployeeAssetDto>? UnreturnedAssetWarnings = null
 );
 
 public record CreateEmployeeRequest(
@@ -104,7 +175,21 @@ public record CreateEmployeeRequest(
     string Status,
     decimal BaseSalary,
     string? BankAccountNo,
-    string? BankName
+    string? BankName,
+    bool AutoCreateAccount = false,
+    int? RoleId = null,
+    string? IdentityNumber = null,
+    DateOnly? IdentityIssueDate = null,
+    string? IdentityIssuePlace = null,
+    string? EmergencyContactJson = null,
+    string? DependentsJson = null,
+    string? OnboardingChecklistJson = null,
+    string EmploymentType = "Official",
+    string SalaryType = "Gross",
+    decimal? InsuranceSalary = null,
+    decimal ProbationRate = 85.00m,
+    decimal? HourlyRate = null,
+    bool HasTaxCommitment08 = false
 );
 
 public record UpdateEmployeeRequest(
@@ -126,6 +211,18 @@ public record UpdateEmployeeRequest(
     string Status,
     decimal BaseSalary,
     string? BankAccountNo,
-    string? BankName
+    string? BankName,
+    string? IdentityNumber = null,
+    DateOnly? IdentityIssueDate = null,
+    string? IdentityIssuePlace = null,
+    string? EmergencyContactJson = null,
+    string? DependentsJson = null,
+    string? OnboardingChecklistJson = null,
+    string EmploymentType = "Official",
+    string SalaryType = "Gross",
+    decimal? InsuranceSalary = null,
+    decimal ProbationRate = 85.00m,
+    decimal? HourlyRate = null,
+    bool HasTaxCommitment08 = false
 );
 

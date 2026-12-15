@@ -1,36 +1,61 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { History, LucideAngularModule, Save, Settings, ShieldCheck } from 'lucide-angular';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Building2,
+  CalendarClock,
+  Check,
+  Clock,
+  Eye,
+  EyeOff,
+  GitBranch,
+  History,
+  Mail,
+  Plus,
+  Save,
+  Shield,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wallet,
+  Wifi,
+  Zap,
+  LucideAngularModule
+} from 'lucide-angular';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../../core/models/auth.model';
-import { AuthService } from '../../core/services/auth.service';
+import { OfficeLocationItem } from '../../core/models/attendance-leave.model';
+import {
+  AiAgentService,
+  AiGeneralSettings,
+  AiProviderItem,
+  UpsertAiProviderRequest
+} from '../../core/services/ai-agent.service';
+import {
+  AdminRoleItem,
+  AdminSettingsService,
+  ApprovalWorkflowRulesSettings,
+  AttendanceRulesSettings,
+  AutomationRulesSettings,
+  CompanyProfileSettings,
+  CompanySmtpSettings,
+  PayrollRulesSettings
+} from '../../core/services/admin-settings.service';
+import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
 import { ToastService } from '../../core/services/toast.service';
-import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkSkeletonComponent } from '../../shared/lark-ui';
+import {
+  LarkBadgeComponent,
+  LarkButtonComponent,
+  LarkDrawerComponent,
+  LarkModalComponent,
+  LarkSkeletonComponent
+} from '../../shared/lark-ui';
 
-interface SystemSettingsDto {
-  defaultShiftId: number;
-  shiftStartTime: string;
-  shiftEndTime: string;
-  graceMinutes: number;
-  bhxhEmployeeRate: number;
-  bhytEmployeeRate: number;
-  bhtnEmployeeRate: number;
-  socialHealthInsuranceCap: number;
-  unemploymentInsuranceCap: number;
-  personalDeduction: number;
-  dependentDeduction: number;
-  otWeekdayMultiplier: number;
-  otWeekendMultiplier: number;
-  otHolidayMultiplier: number;
-}
-
-interface RolePermissionsDto {
-  roleCode: string;
-  roleName: string;
-  permissions: string[];
-}
+type AdminTab = 'company' | 'rbac' | 'attendance' | 'approval' | 'payroll' | 'automation' | 'ai';
 
 interface AuditLogItem {
   id: number;
@@ -44,281 +69,961 @@ interface AuditLogItem {
   createdAt: string;
 }
 
-interface PermissionModuleRow {
-  moduleName: string;
-  viewPerm?: string;
-  managePerm?: string;
-  approvePerm?: string;
-}
-
 @Component({
   selector: 'app-system-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkDrawerComponent, LarkSkeletonComponent],
+  imports: [
+    CommonModule,
+    FormsModule,
+    LucideAngularModule,
+    LarkButtonComponent,
+    LarkBadgeComponent,
+    LarkDrawerComponent,
+    LarkModalComponent,
+    LarkSkeletonComponent
+  ],
   template: `
-    <div class="space-y-4">
-      <div>
-        <h1 class="text-[18px] font-semibold text-lark-text">Cài đặt Hệ thống &amp; Phân quyền (Lark Admin Console)</h1>
-        <p class="text-[13px] text-lark-subtext mt-0.5">
-          Quản trị ma trận phân quyền RBAC, cấu hình lương/thuế TNCN và kiểm tra nhật ký hệ thống
-        </p>
+    <div class="space-y-5">
+      <!-- Header + Save Bar -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 class="text-[18px] font-semibold text-lark-text">Quản trị &amp; Cấu hình hệ thống (Admin Console)</h1>
+          <p class="text-[13px] text-lark-subtext mt-0.5">
+            Thiết lập thông số doanh nghiệp, phân quyền RBAC, quy tắc chấm công, luồng duyệt, bảng lương và tự động hóa
+          </p>
+        </div>
+
+        @if (activeTab() !== 'rbac') {
+          <div class="flex items-center gap-3">
+            @if (hasUnsavedChanges()) {
+              <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-lark-warning">
+                <lucide-icon [img]="AlertIcon" class="w-4 h-4"></lucide-icon>
+                Có thay đổi chưa lưu
+              </span>
+            }
+            <lark-button variant="primary" [loading]="saving()" (click)="saveCurrentTab()">
+              <lucide-icon [img]="SaveIcon" class="w-4 h-4"></lucide-icon>
+              Lưu thay đổi
+            </lark-button>
+          </div>
+        }
       </div>
 
-      <!-- Vertical Tabs Split Layout -->
-      <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden flex flex-col lg:flex-row min-h-[560px]">
-        <!-- Left Vertical Sidebar Tabs -->
-        <aside class="w-full lg:w-[230px] border-b lg:border-b-0 lg:border-r border-lark-border bg-lark-canvas/40 p-3 space-y-1 shrink-0">
-          <button
-            type="button"
-            (click)="switchTab('rbac')"
-            class="w-full px-3 h-[38px] rounded-[6px] text-left text-[13px] font-medium flex items-center gap-2.5 transition-colors"
-            [ngClass]="activeTab() === 'rbac' ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text'"
-          >
-            <lucide-icon [img]="ShieldIcon" class="w-4 h-4"></lucide-icon>
-            Phân quyền (RBAC Matrix)
-          </button>
-
-          <button
-            type="button"
-            (click)="switchTab('settings')"
-            class="w-full px-3 h-[38px] rounded-[6px] text-left text-[13px] font-medium flex items-center gap-2.5 transition-colors"
-            [ngClass]="activeTab() === 'settings' ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text'"
-          >
-            <lucide-icon [img]="SettingsIcon" class="w-4 h-4"></lucide-icon>
-            Cấu hình Lương &amp; Thuế
-          </button>
-
-          <button
-            type="button"
-            (click)="switchTab('audit')"
-            class="w-full px-3 h-[38px] rounded-[6px] text-left text-[13px] font-medium flex items-center gap-2.5 transition-colors"
-            [ngClass]="activeTab() === 'audit' ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text'"
-          >
-            <lucide-icon [img]="HistoryIcon" class="w-4 h-4"></lucide-icon>
-            Nhật ký hệ thống (Audit)
-          </button>
+      <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden flex flex-col lg:flex-row min-h-[640px]">
+        <!-- Vertical Sidebar (6 items) -->
+        <aside class="lg:w-[250px] shrink-0 border-b lg:border-b-0 lg:border-r border-lark-border bg-lark-canvas/40 p-3 space-y-1">
+          @for (item of navTabs; track item.key) {
+            <button
+              type="button"
+              (click)="switchTab(item.key)"
+              class="w-full px-3 h-[40px] rounded-[6px] text-left text-[13px] font-medium flex items-center gap-2.5 transition-colors"
+              [ngClass]="activeTab() === item.key ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text'"
+            >
+              <lucide-icon [img]="item.icon" class="w-4 h-4 shrink-0"></lucide-icon>
+              <span class="truncate">{{ item.label }}</span>
+            </button>
+          }
         </aside>
 
-        <!-- Right Content Panel -->
+        <!-- Right Content -->
         <div class="flex-1 p-6 overflow-x-auto">
-          <!-- TAB 1: RBAC Matrix -->
-          @if (activeTab() === 'rbac') {
-            <div class="space-y-4">
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div class="flex items-center gap-3">
-                  <span class="text-[13px] font-medium text-lark-text">Chọn vai trò (Role):</span>
-                  <select [(ngModel)]="selectedRoleCode" (change)="onRoleSelect()" class="h-[36px] px-3 border border-lark-border bg-white text-[13px] font-medium">
-                    @for (r of roles(); track r.roleCode) {
-                      <option [value]="r.roleCode">{{ r.roleCode }} — {{ r.roleName }}</option>
-                    }
-                  </select>
+          @if (loading()) {
+            <lark-skeleton [rows]="6"></lark-skeleton>
+          } @else {
+            <!-- TAB 1: Doanh nghiệp & Email -->
+            @if (activeTab() === 'company') {
+              <div class="space-y-6 max-w-4xl text-[13px]">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <!-- Company Profile Form -->
+                  <div class="p-5 rounded-[8px] border border-lark-border space-y-3.5">
+                    <h3 class="text-[14px] font-semibold text-lark-text flex items-center gap-2 pb-2 border-b border-lark-border">
+                      <lucide-icon [img]="BuildingIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
+                      Thông tin Doanh nghiệp
+                    </h3>
+                    <div>
+                      <label class="block font-medium mb-1">Tên công ty *</label>
+                      <input [(ngModel)]="company.companyName" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                      <div>
+                        <label class="block font-medium mb-1">Mã số thuế (MST)</label>
+                        <input [(ngModel)]="company.taxCode" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                      </div>
+                      <div>
+                        <label class="block font-medium mb-1">Hotline</label>
+                        <input [(ngModel)]="company.hotline" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                      </div>
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Địa chỉ trụ sở</label>
+                      <input [(ngModel)]="company.address" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Logo (URL hoặc tải ảnh)</label>
+                      <div class="flex items-center gap-2">
+                        <input [(ngModel)]="company.logoUrl" (input)="markDirty()" placeholder="https://... hoặc data:image/..." class="flex-1 px-3 border border-lark-border" />
+                        <label class="h-[36px] px-3 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0">
+                          <lucide-icon [img]="UploadIcon" class="w-3.5 h-3.5"></lucide-icon>
+                          Tải ảnh
+                          <input type="file" accept=".png,.jpg,.jpeg" class="hidden" (change)="onLogoSelected($event)" />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Mini PDF Header Preview -->
+                  <div class="p-5 rounded-[8px] border border-lark-border bg-lark-canvas/40 flex flex-col justify-between space-y-4">
+                    <div>
+                      <div class="text-[12px] font-semibold uppercase tracking-wider text-lark-muted mb-3">Xem trước Header Phiếu lương / Chứng từ PDF</div>
+                      <div class="p-4 rounded-[8px] bg-white border border-lark-border shadow-sm space-y-1.5">
+                        <div class="flex items-center gap-3">
+                          @if (company.logoUrl) {
+                            <img [src]="company.logoUrl" alt="Logo" class="w-10 h-10 object-contain rounded border border-lark-border" />
+                          }
+                          <div>
+                            <div class="text-[13.5px] font-bold text-lark-primary">{{ company.companyName || 'TÊN CÔNG TY' }}</div>
+                            <div class="text-[11px] text-lark-subtext">MST: {{ company.taxCode || '—' }} · Hotline: {{ company.hotline || '—' }}</div>
+                          </div>
+                        </div>
+                        <div class="text-[11px] text-lark-muted">{{ company.address || 'Địa chỉ công ty' }}</div>
+                        <div class="pt-2 border-t border-lark-border text-[13px] font-bold text-lark-text">PHIẾU LƯƠNG NHÂN VIÊN - THÁNG 12/2026</div>
+                      </div>
+                    </div>
+                    <div class="text-[11.5px] text-lark-muted">
+                      Mọi phiếu lương và phiếu phê duyệt PDF sẽ tự động sử dụng thông tin doanh nghiệp này.
+                    </div>
+                  </div>
                 </div>
 
-                @if (isSuperAdmin()) {
-                  <lark-button variant="primary" (click)="saveRolePermissions()">
-                    <lucide-icon [img]="SaveIcon" class="w-4 h-4"></lucide-icon>
-                    Lưu phân quyền
-                  </lark-button>
+                <!-- SMTP Config -->
+                <div class="p-5 rounded-[8px] border border-lark-border space-y-4">
+                  <div class="flex items-center justify-between pb-2 border-b border-lark-border">
+                    <h3 class="text-[14px] font-semibold text-lark-text flex items-center gap-2">
+                      <lucide-icon [img]="MailIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
+                      Cấu hình SMTP &amp; Thông báo Email
+                    </h3>
+                    <label class="inline-flex items-center gap-2 font-medium cursor-pointer">
+                      <input type="checkbox" [(ngModel)]="smtp.enableEmail" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                      Bật gửi Email tự động
+                    </label>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                    <div>
+                      <label class="block font-medium mb-1">SMTP Host</label>
+                      <input [(ngModel)]="smtp.host" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Port</label>
+                      <input type="number" [(ngModel)]="smtp.port" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div class="flex items-end pb-2">
+                      <label class="inline-flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" [(ngModel)]="smtp.enableSsl" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                        Bật SSL/TLS
+                      </label>
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Tài khoản SMTP (Username)</label>
+                      <input [(ngModel)]="smtp.username" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Mật khẩu SMTP (Đã mã hóa)</label>
+                      <input type="password" [(ngModel)]="smtp.password" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">From Email</label>
+                      <input [(ngModel)]="smtp.fromEmail" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                  </div>
+
+                  <div class="flex flex-wrap gap-5 pt-2 border-t border-lark-border">
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" [(ngModel)]="smtp.notifyOnPayslip" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                      Gửi mail khi phát hành phiếu lương
+                    </label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" [(ngModel)]="smtp.notifyOnContractExpiry" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                      Gửi mail nhắc hết hạn hợp đồng
+                    </label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" [(ngModel)]="smtp.notifyOnApproval" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                      Gửi mail khi có đơn phê duyệt
+                    </label>
+                  </div>
+
+                  <div class="pt-3 border-t border-lark-border flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <input [(ngModel)]="testSmtpEmail" placeholder="Nhập email nhận thử (VD: admin@qtnshrm.vn)" class="sm:w-72 px-3 border border-lark-border" />
+                    <lark-button variant="secondary" [loading]="testingSmtp()" (click)="sendTestSmtp()">
+                      Gửi email test
+                    </lark-button>
+                  </div>
+                </div>
+              </div>
+            }
+
+            <!-- TAB 2: Phân quyền & Vai trò (RBAC) -->
+            @if (activeTab() === 'rbac') {
+              <div class="grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-5 text-[13px]">
+                <div class="border border-lark-border rounded-[8px] p-3 space-y-2 bg-lark-canvas/30">
+                  <div class="flex items-center justify-between px-1 pb-2 border-b border-lark-border">
+                    <span class="font-semibold text-lark-text">Danh sách Vai trò</span>
+                    <button type="button" (click)="showNewRoleModal.set(true)" class="text-[12px] font-medium text-lark-primary hover:underline">
+                      + Tạo mới
+                    </button>
+                  </div>
+                  @for (r of roles(); track r.id) {
+                    <button
+                      type="button"
+                      (click)="selectRole(r)"
+                      class="w-full text-left px-3 py-2 rounded-[6px] transition-colors"
+                      [ngClass]="selectedRole()?.id === r.id ? 'bg-lark-light text-lark-primary font-semibold' : 'hover:bg-lark-rowHover text-lark-text'"
+                    >
+                      <div>{{ r.roleCode }}</div>
+                      <div class="text-[11px] text-lark-muted">{{ r.roleName }}</div>
+                    </button>
+                  }
+                </div>
+
+                @if (selectedRole()) {
+                  <div class="space-y-4">
+                    <div class="p-4 rounded-[8px] border border-lark-border bg-lark-canvas/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div class="flex flex-wrap items-center gap-4">
+                        <div>
+                          <label class="block text-[11.5px] text-lark-muted mb-1">Phạm vi dữ liệu (Data Scope)</label>
+                          <select
+                            [(ngModel)]="roleDraft.dataScope"
+                            [disabled]="selectedRole()!.roleCode === 'SuperAdmin'"
+                            class="h-[34px] px-3 border border-lark-border bg-white text-[13px]"
+                          >
+                            <option value="Self">Chỉ bản thân (Self)</option>
+                            <option value="DepartmentSubtree">Phòng ban &amp; nhánh con</option>
+                            <option value="All">Toàn công ty (All)</option>
+                          </select>
+                        </div>
+                        <label class="inline-flex items-center gap-2 pt-4 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            [checked]="hasDraftPerm('employees.hide_salary')"
+                            [disabled]="selectedRole()!.roleCode === 'SuperAdmin'"
+                            (change)="toggleDraftPerm('employees.hide_salary')"
+                            class="rounded border-lark-border text-lark-primary"
+                          />
+                          Ẩn thông tin lương
+                        </label>
+                      </div>
+
+                      <lark-button
+                        variant="primary"
+                        [disabled]="selectedRole()!.roleCode === 'SuperAdmin'"
+                        [loading]="saving()"
+                        (click)="saveSelectedRole()"
+                      >
+                        <lucide-icon [img]="SaveIcon" class="w-4 h-4"></lucide-icon>
+                        Lưu phân quyền vai trò
+                      </lark-button>
+                    </div>
+
+                    <div class="border border-lark-border rounded-[8px] overflow-hidden">
+                      <table class="w-full text-left border-collapse text-[13px]">
+                        <thead>
+                          <tr class="border-b border-lark-border bg-lark-canvas text-[12px] font-semibold text-lark-subtext">
+                            <th class="py-3 px-4">Phân hệ</th>
+                            <th class="py-3 px-4 text-center">Xem (View)</th>
+                            <th class="py-3 px-4 text-center">Tạo / Sửa / Xóa</th>
+                            <th class="py-3 px-4 text-center">Phê duyệt</th>
+                          </tr>
+                        </thead>
+                        <tbody class="divide-y divide-lark-border">
+                          @for (row of permissionRows; track row.moduleName) {
+                            <tr class="h-[44px] hover:bg-[#F7F8FA]">
+                              <td class="py-2 px-4 font-medium text-lark-text">{{ row.moduleName }}</td>
+                              <td class="py-2 px-4 text-center">
+                                @if (row.viewPerm) {
+                                  <input type="checkbox" [checked]="hasDraftPerm(row.viewPerm)" (change)="toggleDraftPerm(row.viewPerm)" [disabled]="selectedRole()!.roleCode === 'SuperAdmin'" class="rounded border-lark-border text-lark-primary" />
+                                } @else { — }
+                              </td>
+                              <td class="py-2 px-4 text-center">
+                                @if (row.managePerm) {
+                                  <input type="checkbox" [checked]="hasDraftPerm(row.managePerm)" (change)="toggleDraftPerm(row.managePerm)" [disabled]="selectedRole()!.roleCode === 'SuperAdmin'" class="rounded border-lark-border text-lark-primary" />
+                                } @else { — }
+                              </td>
+                              <td class="py-2 px-4 text-center">
+                                @if (row.approvePerm) {
+                                  <input type="checkbox" [checked]="hasDraftPerm(row.approvePerm)" (change)="toggleDraftPerm(row.approvePerm)" [disabled]="selectedRole()!.roleCode === 'SuperAdmin'" class="rounded border-lark-border text-lark-primary" />
+                                } @else { — }
+                              </td>
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                 }
               </div>
+            }
 
-              <div class="border border-lark-border rounded-[8px] overflow-hidden">
-                <table class="w-full text-left border-collapse text-[13px]">
-                  <thead>
-                    <tr class="border-b border-lark-border bg-lark-canvas text-[12px] font-semibold text-lark-subtext">
-                      <th class="py-3 px-4">Phân hệ</th>
-                      <th class="py-3 px-4 text-center">Xem (View)</th>
-                      <th class="py-3 px-4 text-center">Tạo / Sửa / Xóa</th>
-                      <th class="py-3 px-4 text-center">Phê duyệt</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-lark-border">
-                    @for (row of permissionRows; track row.moduleName) {
-                      <tr class="h-[46px] hover:bg-[#F7F8FA]">
-                        <td class="py-2 px-4 font-medium text-lark-text">{{ row.moduleName }}</td>
-                        <td class="py-2 px-4 text-center">
-                          @if (row.viewPerm) {
-                            <input type="checkbox" [checked]="hasRolePerm(row.viewPerm)" (change)="toggleRolePerm(row.viewPerm)" [disabled]="selectedRoleCode === 'SuperAdmin'" class="rounded border-lark-border text-lark-primary" />
-                          } @else { — }
-                        </td>
-                        <td class="py-2 px-4 text-center">
-                          @if (row.managePerm) {
-                            <input type="checkbox" [checked]="hasRolePerm(row.managePerm)" (change)="toggleRolePerm(row.managePerm)" [disabled]="selectedRoleCode === 'SuperAdmin'" class="rounded border-lark-border text-lark-primary" />
-                          } @else { — }
-                        </td>
-                        <td class="py-2 px-4 text-center">
-                          @if (row.approvePerm) {
-                            <input type="checkbox" [checked]="hasRolePerm(row.approvePerm)" (change)="toggleRolePerm(row.approvePerm)" [disabled]="selectedRoleCode === 'SuperAdmin'" class="rounded border-lark-border text-lark-primary" />
-                          } @else { — }
-                        </td>
-                      </tr>
+            <!-- TAB 3: Chấm công, Ngày lễ & Wi-Fi/Face -->
+            @if (activeTab() === 'attendance') {
+              <div class="space-y-6 max-w-4xl text-[13px]">
+                <div class="p-5 rounded-[8px] border border-lark-border space-y-4">
+                  <h3 class="text-[14px] font-semibold text-lark-text">1. Quy tắc Face Verification &amp; Wi-Fi Văn phòng</h3>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div class="space-y-2.5">
+                      <label class="inline-flex items-center gap-2 font-medium cursor-pointer">
+                        <input type="checkbox" [(ngModel)]="attendance.requireFaceMatch" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                        Bắt buộc chấm công bằng khuôn mặt
+                      </label>
+                      <label class="inline-flex items-center gap-2 font-medium cursor-pointer block">
+                        <input type="checkbox" [(ngModel)]="attendance.requireLivenessCheck" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                        Bật kiểm tra người thật (Liveness - chớp mắt)
+                      </label>
+                      <div>
+                        <div class="flex justify-between text-[12px] text-lark-subtext mb-1">
+                          <span>Ngưỡng độ khớp khuôn mặt</span>
+                          <strong class="text-lark-primary">{{ attendance.faceMatchThreshold }}%</strong>
+                        </div>
+                        <input type="range" min="60" max="95" step="1" [(ngModel)]="attendance.faceMatchThreshold" (input)="markDirty()" class="w-full accent-[#3370FF]" />
+                      </div>
+                    </div>
+                    <div class="space-y-2.5">
+                      <label class="inline-flex items-center gap-2 font-medium cursor-pointer">
+                        <input type="checkbox" [(ngModel)]="attendance.requireOfficeWifi" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                        Bắt buộc kết nối Wi-Fi văn phòng (Public IP)
+                      </label>
+                      <label class="inline-flex items-center gap-2 cursor-pointer block">
+                        <input type="checkbox" [(ngModel)]="attendance.allowWfhBypassWifi" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                        Cho phép đơn WFH / Công tác bỏ qua kiểm tra IP
+                      </label>
+                      <div class="grid grid-cols-2 gap-3 pt-1">
+                        <div>
+                          <label class="block text-[12px] mb-1">Giờ làm chuẩn / ngày</label>
+                          <input type="number" [(ngModel)]="attendance.standardHoursPerDay" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                        </div>
+                        <div>
+                          <label class="block text-[12px] mb-1">Thâm niên +1 phép (năm)</label>
+                          <input type="number" [(ngModel)]="attendance.annualLeaveSeniorityYears" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                        </div>
+                        <div>
+                          <label class="block text-[12px] mb-1">Chuyển phép tối đa (ngày)</label>
+                          <input type="number" [(ngModel)]="attendance.maxLeaveCarryOverDays" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                        </div>
+                        <div>
+                          <label class="block text-[12px] mb-1">Hạn dùng phép chuyển (MM-DD)</label>
+                          <input [(ngModel)]="attendance.carryOverExpireMonthDay" placeholder="03-31" (input)="markDirty()" class="w-full px-3 border border-lark-border font-mono" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Office Locations Table -->
+                <div class="p-5 rounded-[8px] border border-lark-border space-y-3">
+                  <div class="flex items-center justify-between">
+                    <h3 class="text-[14px] font-semibold text-lark-text">2. Danh sách Văn phòng &amp; Public IP</h3>
+                    <button type="button" (click)="addQuickOffice()" class="text-[12.5px] font-medium text-lark-primary hover:underline">+ Thêm văn phòng</button>
+                  </div>
+                  <div class="space-y-2">
+                    @for (o of offices(); track o.id) {
+                      <div class="p-3 rounded-[6px] border border-lark-border bg-lark-canvas/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <div class="font-semibold text-lark-text">{{ o.name }} · <span class="text-lark-primary">{{ o.wifiLabel || 'No SSID' }}</span></div>
+                          <div class="text-[12px] font-mono text-lark-subtext">IPs: {{ o.allowedIps.join(', ') }}</div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                          <button type="button" (click)="appendMyIpToOffice(o)" class="h-[28px] px-2.5 rounded border border-lark-border bg-white hover:bg-lark-rowHover text-[11.5px] font-medium text-lark-primary">
+                            Lấy IP hiện tại của tôi
+                          </button>
+                          <button type="button" (click)="deleteOffice(o.id)" class="p-1.5 text-lark-muted hover:text-lark-danger">
+                            <lucide-icon [img]="TrashIcon" class="w-4 h-4"></lucide-icon>
+                          </button>
+                        </div>
+                      </div>
                     }
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          }
+                  </div>
+                </div>
 
-          <!-- TAB 2: Payroll & Tax Config -->
-          @if (activeTab() === 'settings') {
-            <div class="space-y-6 text-[13px] max-w-3xl">
-              <div>
-                <h3 class="text-[14px] font-semibold text-lark-text mb-3">1. Giờ làm việc chuẩn</h3>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label class="block font-medium mb-1">Giờ bắt đầu ca</label>
-                    <input type="time" [(ngModel)]="settings.shiftStartTime" class="w-full px-3 border border-lark-border" />
+                <!-- Holidays Table -->
+                <div class="p-5 rounded-[8px] border border-lark-border space-y-3">
+                  <div class="flex items-center justify-between">
+                    <h3 class="text-[14px] font-semibold text-lark-text">3. Lịch nghỉ lễ trong năm (Tính OT 300%)</h3>
+                    <button type="button" (click)="addHolidayRow()" class="text-[12.5px] font-medium text-lark-primary hover:underline">+ Thêm ngày lễ</button>
                   </div>
-                  <div>
-                    <label class="block font-medium mb-1">Giờ kết thúc ca</label>
-                    <input type="time" [(ngModel)]="settings.shiftEndTime" class="w-full px-3 border border-lark-border" />
-                  </div>
-                  <div>
-                    <label class="block font-medium mb-1">Phút ân hạn (Grace)</label>
-                    <input type="number" [(ngModel)]="settings.graceMinutes" class="w-full px-3 border border-lark-border" />
+                  <div class="space-y-2">
+                    @for (h of attendance.holidays; track $index) {
+                      <div class="flex items-center gap-2.5">
+                        <input type="date" [(ngModel)]="h.date" (change)="markDirty()" class="px-3 border border-lark-border" />
+                        <input [(ngModel)]="h.name" (input)="markDirty()" placeholder="Tên ngày lễ" class="flex-1 px-3 border border-lark-border" />
+                        <button type="button" (click)="removeHolidayRow($index)" class="p-1.5 text-lark-muted hover:text-lark-danger">
+                          <lucide-icon [img]="TrashIcon" class="w-4 h-4"></lucide-icon>
+                        </button>
+                      </div>
+                    }
                   </div>
                 </div>
               </div>
+            }
 
-              <div class="pt-4 border-t border-lark-border">
-                <h3 class="text-[14px] font-semibold text-lark-text mb-3">2. Tỷ lệ Bảo hiểm &amp; Mức trần đóng</h3>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label class="block font-medium mb-1">BHXH NLĐ (0.08 = 8%)</label>
-                    <input type="number" step="0.005" [(ngModel)]="settings.bhxhEmployeeRate" class="w-full px-3 border border-lark-border" />
+            <!-- TAB 4: Luồng Phê duyệt -->
+            @if (activeTab() === 'approval') {
+              <div class="space-y-6 max-w-4xl text-[13px]">
+                <div class="p-5 rounded-[8px] border border-lark-border space-y-3">
+                  <h3 class="text-[14px] font-semibold text-lark-text">1. Bật / Tắt các mẫu đơn phê duyệt</h3>
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    @for (tpl of approval.templates; track tpl.requestType) {
+                      <label class="p-2.5 rounded-[6px] border border-lark-border bg-lark-canvas/30 flex items-center justify-between cursor-pointer">
+                        <span class="font-medium text-lark-text">{{ tpl.requestType }}</span>
+                        <input type="checkbox" [(ngModel)]="tpl.isEnabled" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                      </label>
+                    }
                   </div>
-                  <div>
-                    <label class="block font-medium mb-1">BHYT NLĐ (0.015 = 1.5%)</label>
-                    <input type="number" step="0.005" [(ngModel)]="settings.bhytEmployeeRate" class="w-full px-3 border border-lark-border" />
+                </div>
+
+                <div class="p-5 rounded-[8px] border border-lark-border space-y-4">
+                  <h3 class="text-[14px] font-semibold text-lark-text">2. Ngưỡng định tuyến &amp; Quy tắc duyệt</h3>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <div>
+                      <label class="block font-medium mb-1">Nghỉ phép 1 cấp (≤ ngày)</label>
+                      <input type="number" [(ngModel)]="approval.leaveManagerMaxDays" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">OT 1 cấp (≤ giờ)</label>
+                      <input type="number" [(ngModel)]="approval.otManagerMaxHours" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Công tác cần GĐ (VNĐ)</label>
+                      <input type="number" [(ngModel)]="approval.businessTripAmountThreshold" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Công tác cần GĐ (&gt; ngày)</label>
+                      <input type="number" [(ngModel)]="approval.businessTripDaysThreshold" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
                   </div>
-                  <div>
-                    <label class="block font-medium mb-1">BHTN NLĐ (0.01 = 1%)</label>
-                    <input type="number" step="0.005" [(ngModel)]="settings.bhtnEmployeeRate" class="w-full px-3 border border-lark-border" />
+                  <div class="flex flex-wrap gap-6 pt-2">
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" [(ngModel)]="approval.allowDelegation" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                      Cho phép ủy quyền duyệt (Delegation)
+                    </label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" [(ngModel)]="approval.autoMergeDuplicateApprover" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                      Tự động gộp bước nếu trùng người duyệt
+                    </label>
                   </div>
-                  <div>
-                    <label class="block font-medium mb-1">Trần BHXH/BHYT (VNĐ)</label>
-                    <input type="number" [(ngModel)]="settings.socialHealthInsuranceCap" class="w-full px-3 border border-lark-border" />
+                </div>
+
+                <!-- Dynamic Finance Tiers -->
+                <div class="p-5 rounded-[8px] border border-lark-border space-y-3">
+                  <div class="flex items-center justify-between">
+                    <h3 class="text-[14px] font-semibold text-lark-text">3. Mốc hạn mức tiền duyệt Tài chính / Mua sắm</h3>
+                    <button type="button" (click)="addFinanceTier()" class="text-[12.5px] font-medium text-lark-primary hover:underline">+ Thêm mốc tiền</button>
                   </div>
-                  <div>
-                    <label class="block font-medium mb-1">Trần BHTN (VNĐ)</label>
-                    <input type="number" [(ngModel)]="settings.unemploymentInsuranceCap" class="w-full px-3 border border-lark-border" />
+                  <div class="space-y-2.5">
+                    @for (tier of approval.financeTiers; track $index) {
+                      <div class="p-3 rounded-[6px] border border-lark-border bg-lark-canvas/30 flex flex-col sm:flex-row sm:items-center gap-3">
+                        <div class="w-48">
+                          <label class="block text-[11px] text-lark-muted mb-1">Hạn mức tối đa (trống = Không giới hạn)</label>
+                          <input type="number" [(ngModel)]="tier.maxAmount" (input)="markDirty()" placeholder="Không giới hạn" class="w-full px-2.5 border border-lark-border bg-white" />
+                        </div>
+                        <div class="flex-1">
+                          <label class="block text-[11px] text-lark-muted mb-1">Chuỗi vai trò duyệt (Step 1 → Step 2 → Step 3)</label>
+                          <div class="flex flex-wrap gap-2">
+                            @for (roleOpt of ['DirectManager', 'CB', 'HR', 'SuperAdmin']; track roleOpt) {
+                              <label class="inline-flex items-center gap-1 text-[12px] px-2 py-1 rounded bg-white border border-lark-border cursor-pointer">
+                                <input type="checkbox" [checked]="tier.roles.includes(roleOpt)" (change)="toggleTierRole(tier, roleOpt)" class="rounded border-lark-border text-lark-primary" />
+                                {{ roleOpt }}
+                              </label>
+                            }
+                          </div>
+                        </div>
+                        <button type="button" (click)="removeFinanceTier($index)" class="p-1.5 text-lark-muted hover:text-lark-danger self-end sm:self-center">
+                          <lucide-icon [img]="TrashIcon" class="w-4 h-4"></lucide-icon>
+                        </button>
+                      </div>
+                    }
                   </div>
                 </div>
               </div>
+            }
 
-              <div class="pt-4 border-t border-lark-border">
-                <h3 class="text-[14px] font-semibold text-lark-text mb-3">3. Giảm trừ gia cảnh &amp; Hệ số OT</h3>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label class="block font-medium mb-1">Giảm trừ bản thân (VNĐ)</label>
-                    <input type="number" [(ngModel)]="settings.personalDeduction" class="w-full px-3 border border-lark-border" />
-                  </div>
-                  <div>
-                    <label class="block font-medium mb-1">Giảm trừ người phụ thuộc (VNĐ)</label>
-                    <input type="number" [(ngModel)]="settings.dependentDeduction" class="w-full px-3 border border-lark-border" />
-                  </div>
-                  <div>
-                    <label class="block font-medium mb-1">OT ngày thường (1.5 = 150%)</label>
-                    <input type="number" step="0.1" [(ngModel)]="settings.otWeekdayMultiplier" class="w-full px-3 border border-lark-border" />
-                  </div>
-                  <div>
-                    <label class="block font-medium mb-1">OT cuối tuần (2.0 = 200%)</label>
-                    <input type="number" step="0.1" [(ngModel)]="settings.otWeekendMultiplier" class="w-full px-3 border border-lark-border" />
-                  </div>
-                  <div>
-                    <label class="block font-medium mb-1">OT ngày lễ (3.0 = 300%)</label>
-                    <input type="number" step="0.1" [(ngModel)]="settings.otHolidayMultiplier" class="w-full px-3 border border-lark-border" />
+            <!-- TAB 5: Lương, Bảo hiểm & Thuế -->
+            @if (activeTab() === 'payroll') {
+              <div class="space-y-6 max-w-4xl text-[13px]">
+                <div class="p-5 rounded-[8px] border border-lark-border space-y-4">
+                  <h3 class="text-[14px] font-semibold text-lark-text">1. Bảo hiểm &amp; Giảm trừ gia cảnh</h3>
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                    <div>
+                      <label class="block font-medium mb-1">BHXH NLĐ (%)</label>
+                      <input type="number" step="0.1" [(ngModel)]="payroll.socialInsuranceRate" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">BHYT NLĐ (%)</label>
+                      <input type="number" step="0.1" [(ngModel)]="payroll.healthInsuranceRate" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">BHTN NLĐ (%)</label>
+                      <input type="number" step="0.1" [(ngModel)]="payroll.unemploymentInsuranceRate" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Trần BHXH/YT (VNĐ)</label>
+                      <input type="number" [(ngModel)]="payroll.socialInsuranceCap" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Trần BHTN (VNĐ)</label>
+                      <input type="number" [(ngModel)]="payroll.unemploymentInsuranceCap" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Giảm trừ bản thân</label>
+                      <input type="number" [(ngModel)]="payroll.personalDeduction" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Giảm trừ phụ thuộc</label>
+                      <input type="number" [(ngModel)]="payroll.dependentDeduction" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              @if (isSuperAdmin()) {
-                <div class="pt-2">
-                  <lark-button variant="primary" (click)="saveSettings()">
-                    <lucide-icon [img]="SaveIcon" class="w-4 h-4"></lucide-icon>
-                    Lưu cấu hình hệ thống
-                  </lark-button>
-                </div>
-              }
-            </div>
-          }
-
-          <!-- TAB 3: Audit Logs + 2-column Diff Drawer -->
-          @if (activeTab() === 'audit') {
-            <div class="space-y-4">
-              <div class="flex flex-wrap items-center gap-2.5">
-                <input
-                  type="text"
-                  [(ngModel)]="filterUser"
-                  (keyup.enter)="loadAuditLogs()"
-                  placeholder="Email người thực hiện..."
-                  class="h-[36px] px-3 border border-lark-border bg-white text-[13px] w-48"
-                />
-                <select [(ngModel)]="filterEntity" (change)="loadAuditLogs()" class="h-[36px] px-3 border border-lark-border bg-white text-[13px]">
-                  <option value="">Tất cả bảng dữ liệu</option>
-                  <option value="Employee">Employee</option>
-                  <option value="Contract">Contract</option>
-                  <option value="AttendanceLog">AttendanceLog</option>
-                  <option value="Payslip">Payslip</option>
-                </select>
-                <input type="date" [(ngModel)]="filterFromDate" (change)="loadAuditLogs()" class="h-[36px] px-3 border border-lark-border bg-white text-[13px]" />
-                <input type="date" [(ngModel)]="filterToDate" (change)="loadAuditLogs()" class="h-[36px] px-3 border border-lark-border bg-white text-[13px]" />
-              </div>
-
-              <div class="border border-lark-border rounded-[8px] overflow-hidden">
-                @if (loadingAudit()) {
-                  <lark-skeleton [rows]="5"></lark-skeleton>
-                } @else {
-                  <table class="w-full text-left border-collapse text-[13px]">
+                <!-- 7 Tax Brackets -->
+                <div class="p-5 rounded-[8px] border border-lark-border space-y-3">
+                  <h3 class="text-[14px] font-semibold text-lark-text">2. Biểu thuế TNCN lũy tiến 7 bậc</h3>
+                  <table class="w-full text-left border-collapse text-[12.5px]">
                     <thead>
-                      <tr class="border-b border-lark-border bg-lark-canvas text-[12px] font-semibold text-lark-subtext">
-                        <th class="py-2.5 px-4">Thời gian</th>
-                        <th class="py-2.5 px-4">Người thực hiện</th>
-                        <th class="py-2.5 px-4">Hành động</th>
-                        <th class="py-2.5 px-4">Đối tượng</th>
-                        <th class="py-2.5 px-4 text-right">Chi tiết Diff</th>
+                      <tr class="border-b border-lark-border bg-lark-canvas text-lark-subtext">
+                        <th class="py-2 px-3">Bậc</th>
+                        <th class="py-2 px-3">Từ (VNĐ)</th>
+                        <th class="py-2 px-3">Đến (VNĐ - trống = Không giới hạn)</th>
+                        <th class="py-2 px-3">Thuế suất (%)</th>
                       </tr>
                     </thead>
                     <tbody class="divide-y divide-lark-border">
-                      @for (log of auditLogs(); track log.id) {
-                        <tr (click)="selectedAuditLog.set(log)" class="h-[46px] hover:bg-[#F7F8FA] cursor-pointer">
-                          <td class="py-2 px-4 text-lark-subtext whitespace-nowrap">{{ log.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
-                          <td class="py-2 px-4 font-medium">{{ log.userEmail }}</td>
-                          <td class="py-2 px-4">
-                            <lark-badge [variant]="log.action === 'DELETE' ? 'danger' : log.action === 'CREATE' ? 'success' : 'info'">
-                              {{ log.action }}
-                            </lark-badge>
-                          </td>
-                          <td class="py-2 px-4">{{ log.entityName }} #{{ log.entityId }}</td>
-                          <td class="py-2 px-4 text-right text-lark-primary font-medium text-[12px]">Xem Diff →</td>
+                      @for (b of payroll.taxBrackets; track $index) {
+                        <tr>
+                          <td class="py-2 px-3 font-medium">Bậc {{ $index + 1 }}</td>
+                          <td class="py-1.5 px-3"><input type="number" [(ngModel)]="b.from" (input)="markDirty()" class="w-full h-[32px] px-2 border border-lark-border" /></td>
+                          <td class="py-1.5 px-3"><input type="number" [(ngModel)]="b.to" (input)="markDirty()" placeholder="∞" class="w-full h-[32px] px-2 border border-lark-border" /></td>
+                          <td class="py-1.5 px-3"><input type="number" [(ngModel)]="b.rate" (input)="markDirty()" class="w-24 h-[32px] px-2 border border-lark-border" /></td>
                         </tr>
                       }
                     </tbody>
                   </table>
-                }
+                </div>
+
+                <!-- Probation, OT & Allowance Templates -->
+                <div class="p-5 rounded-[8px] border border-lark-border space-y-4">
+                  <h3 class="text-[14px] font-semibold text-lark-text">3. Chế độ Thử việc, OT &amp; Phụ cấp mẫu</h3>
+                  <div class="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+                    <div>
+                      <label class="block font-medium mb-1">Tỷ lệ thử việc (%)</label>
+                      <input type="number" [(ngModel)]="payroll.probationDefaultRate" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Ngưỡng thuế 10% (VNĐ)</label>
+                      <input type="number" [(ngModel)]="payroll.flatTaxThreshold" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Thuế vãng lai (%)</label>
+                      <input type="number" [(ngModel)]="payroll.flatTaxRate" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">OT ngày thường (%)</label>
+                      <input type="number" [(ngModel)]="payroll.otWeekdayRate" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">OT cuối tuần (%)</label>
+                      <input type="number" [(ngModel)]="payroll.otWeekendRate" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">OT ngày lễ (%)</label>
+                      <input type="number" [(ngModel)]="payroll.otHolidayRate" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                  </div>
+                  <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" [(ngModel)]="payroll.requireMultiLevelApproval" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                    Yêu cầu duyệt bảng lương đa cấp trước khi chốt khóa
+                  </label>
+
+                  <div class="pt-3 border-t border-lark-border space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="font-semibold text-lark-text">Danh mục Phụ cấp mẫu</span>
+                      <button type="button" (click)="addAllowanceRow()" class="text-[12px] font-medium text-lark-primary hover:underline">+ Thêm phụ cấp</button>
+                    </div>
+                    @for (al of payroll.allowanceTemplates; track $index) {
+                      <div class="flex items-center gap-2">
+                        <input [(ngModel)]="al.code" (input)="markDirty()" placeholder="Mã" class="w-28 px-2 border border-lark-border" />
+                        <input [(ngModel)]="al.name" (input)="markDirty()" placeholder="Tên phụ cấp" class="flex-1 px-2 border border-lark-border" />
+                        <input type="number" [(ngModel)]="al.defaultAmount" (input)="markDirty()" class="w-32 px-2 border border-lark-border" />
+                        <label class="inline-flex items-center gap-1 text-[12px] whitespace-nowrap">
+                          <input type="checkbox" [(ngModel)]="al.isTaxExempt" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                          Miễn thuế
+                        </label>
+                        <button type="button" (click)="removeAllowanceRow($index)" class="p-1 text-lark-muted hover:text-lark-danger">
+                          <lucide-icon [img]="TrashIcon" class="w-4 h-4"></lucide-icon>
+                        </button>
+                      </div>
+                    }
+                  </div>
+                </div>
               </div>
-            </div>
+            }
+
+            <!-- TAB 6: Tự động hóa & Audit Logs -->
+            @if (activeTab() === 'automation') {
+              <div class="space-y-6 text-[13px]">
+                <div class="p-5 rounded-[8px] border border-lark-border space-y-4 max-w-4xl">
+                  <h3 class="text-[14px] font-semibold text-lark-text">1. Quy tắc Tự động hóa &amp; Nhắc việc</h3>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label class="block font-medium mb-1">Mốc ngày nhắc hết hạn HĐ (VD: 30, 15, 7)</label>
+                      <input [(ngModel)]="contractAlertDaysText" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Nhắc đánh giá thử việc trước (ngày)</label>
+                      <input type="number" [(ngModel)]="automation.probationReviewAlertDaysBefore" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Giờ chạy Job sáng (0–23h)</label>
+                      <input type="number" min="0" max="23" [(ngModel)]="automation.dailyJobHour" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap gap-6 pt-1">
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" [(ngModel)]="automation.autoDisableAccountOnResign" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                      Tự động khóa tài khoản khi nhân viên nghỉ việc (Resigned)
+                    </label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" [(ngModel)]="automation.forceChangePasswordFirstLogin" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                      Ép đổi mật khẩu ở lần đăng nhập đầu tiên
+                    </label>
+                  </div>
+                </div>
+
+                <!-- Audit Logs -->
+                <div class="space-y-3">
+                  <h3 class="text-[14px] font-semibold text-lark-text">2. Nhật ký hệ thống (Audit Logs)</h3>
+                  <div class="flex flex-wrap items-center gap-2.5">
+                    <input [(ngModel)]="auditFilter.userEmail" placeholder="Lọc theo email người sửa..." class="h-[34px] px-3 border border-lark-border w-52" />
+                    <select [(ngModel)]="auditFilter.entityName" class="h-[34px] px-3 border border-lark-border bg-white">
+                      <option value="">Tất cả bảng dữ liệu</option>
+                      <option value="SystemSettings">SystemSettings</option>
+                      <option value="Employees">Employees</option>
+                      <option value="Contracts">Contracts</option>
+                      <option value="ApprovalRequests">ApprovalRequests</option>
+                      <option value="Payslips">Payslips</option>
+                    </select>
+                    <input type="date" [(ngModel)]="auditFilter.fromDate" class="h-[34px] px-3 border border-lark-border" />
+                    <input type="date" [(ngModel)]="auditFilter.toDate" class="h-[34px] px-3 border border-lark-border" />
+                    <lark-button variant="secondary" (click)="loadAuditLogs()">Lọc dữ liệu</lark-button>
+                  </div>
+
+                  <div class="border border-lark-border rounded-[8px] overflow-hidden">
+                    <table class="w-full text-left border-collapse text-[12.5px]">
+                      <thead>
+                        <tr class="border-b border-lark-border bg-lark-canvas font-semibold text-lark-subtext">
+                          <th class="py-2.5 px-4">Thời gian</th>
+                          <th class="py-2.5 px-4">Người thực hiện</th>
+                          <th class="py-2.5 px-4">Hành động</th>
+                          <th class="py-2.5 px-4">Bảng / ID</th>
+                          <th class="py-2.5 px-4 text-right">Diff</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-lark-border">
+                        @for (log of auditLogs(); track log.id) {
+                          <tr (click)="selectedAuditLog.set(log)" class="h-[44px] hover:bg-[#F7F8FA] cursor-pointer">
+                            <td class="py-2 px-4 text-lark-subtext">{{ log.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
+                            <td class="py-2 px-4 font-medium">{{ log.userEmail }}</td>
+                            <td class="py-2 px-4">
+                              <lark-badge [variant]="log.action === 'Insert' ? 'success' : log.action === 'Delete' ? 'danger' : 'info'">{{ log.action }}</lark-badge>
+                            </td>
+                            <td class="py-2 px-4">{{ log.entityName }} #{{ log.entityId }}</td>
+                            <td class="py-2 px-4 text-right text-lark-primary font-medium">Xem Diff →</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            }
+
+            <!-- TAB 7: Cấu hình AI Agent & API Key Pool -->
+            @if (activeTab() === 'ai') {
+              <div class="space-y-6 text-[13px]">
+                <!-- 1. Key Pool Table -->
+                <div class="p-5 rounded-[8px] border border-lark-border space-y-4">
+                  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h3 class="text-[14px] font-semibold text-lark-text">1. Pool API Key Đa nhà cung cấp (Hot-Swap &amp; Failover)</h3>
+                      <p class="text-[12px] text-lark-subtext mt-0.5">
+                        Key được mã hóa AES/DataProtection trước khi lưu. Hệ thống tự chuyển sang Key dự phòng theo thứ tự Priority khi gặp 429 hoặc lỗi.
+                      </p>
+                    </div>
+                    <lark-button variant="primary" size="sm" (click)="openAiKeyDrawer(null)">
+                      <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+                      Thêm API Key
+                    </lark-button>
+                  </div>
+
+                  @if (aiSettings().providers.length === 0) {
+                    <div class="p-6 rounded-[8px] border border-dashed border-lark-border text-center text-lark-muted">
+                      Chưa có API Key nào trong Pool. Bấm "+ Thêm API Key" để cấu hình Gemini hoặc OpenAI-Compatible.
+                    </div>
+                  } @else {
+                    <div class="overflow-x-auto border border-lark-border rounded-[8px]">
+                      <table class="w-full text-left border-collapse text-[12.5px]">
+                        <thead class="bg-lark-canvas text-[11.5px] font-semibold text-lark-subtext border-b border-lark-border">
+                          <tr>
+                            <th class="py-2.5 px-3">Tên / Hãng</th>
+                            <th class="py-2.5 px-3">API Key</th>
+                            <th class="py-2.5 px-3">Model (Chat / Agent)</th>
+                            <th class="py-2.5 px-3 text-center">Ưu tiên</th>
+                            <th class="py-2.5 px-3">Trạng thái</th>
+                            <th class="py-2.5 px-3 text-center">Bật</th>
+                            <th class="py-2.5 px-3 text-right">Thao tác</th>
+                          </tr>
+                        </thead>
+                        <tbody class="divide-y divide-lark-border">
+                          @for (p of aiSettings().providers; track p.id) {
+                            <tr class="hover:bg-lark-rowHover/50">
+                              <td class="py-2.5 px-3">
+                                <div class="font-semibold text-lark-text">{{ p.name }}</div>
+                                <lark-badge variant="info">{{ p.providerType }}</lark-badge>
+                              </td>
+                              <td class="py-2.5 px-3 font-mono text-lark-subtext">{{ p.maskedApiKey }}</td>
+                              <td class="py-2.5 px-3">
+                                <div class="text-lark-text">{{ p.chatModel }}</div>
+                                <div class="text-[11px] text-lark-muted">Agent: {{ p.agentModel }} · {{ p.thinkingLevel }}</div>
+                              </td>
+                              <td class="py-2.5 px-3 text-center">
+                                <div class="inline-flex items-center gap-1">
+                                  <button type="button" (click)="changeProviderPriority(p, -1)" class="p-1 rounded hover:bg-lark-canvas text-lark-subtext" title="Tăng ưu tiên">
+                                    <lucide-icon [img]="ArrowUpIcon" class="w-3.5 h-3.5"></lucide-icon>
+                                  </button>
+                                  <span class="font-semibold w-5 text-center">{{ p.priority }}</span>
+                                  <button type="button" (click)="changeProviderPriority(p, 1)" class="p-1 rounded hover:bg-lark-canvas text-lark-subtext" title="Giảm ưu tiên">
+                                    <lucide-icon [img]="ArrowDownIcon" class="w-3.5 h-3.5"></lucide-icon>
+                                  </button>
+                                </div>
+                              </td>
+                              <td class="py-2.5 px-3">
+                                <lark-badge [variant]="p.lastStatus === 'Healthy' ? 'success' : (p.lastStatus === 'RateLimited' ? 'warning' : (p.lastStatus === 'Invalid' ? 'danger' : 'neutral'))">
+                                  {{ p.lastStatus === 'Healthy' ? 'Hoạt động' : (p.lastStatus === 'RateLimited' ? 'Hết quota' : (p.lastStatus === 'Invalid' ? 'Lỗi key' : 'Chưa test')) }}
+                                </lark-badge>
+                                @if (p.lastTestedAt) {
+                                  <div class="text-[10.5px] text-lark-muted mt-0.5">{{ p.lastTestedAt | date:'dd/MM HH:mm' }}</div>
+                                }
+                              </td>
+                              <td class="py-2.5 px-3 text-center">
+                                <input type="checkbox" [checked]="p.isActive" (change)="toggleProviderActive(p)" class="rounded border-lark-border text-lark-primary" />
+                              </td>
+                              <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-2">
+                                <button
+                                  type="button"
+                                  [disabled]="testingProviderId() === p.id"
+                                  (click)="testAiProvider(p)"
+                                  class="text-[12px] font-medium text-lark-primary hover:underline"
+                                >
+                                  {{ testingProviderId() === p.id ? 'Đang test...' : 'Test kết nối' }}
+                                </button>
+                                <button type="button" (click)="openAiKeyDrawer(p)" class="text-[12px] font-medium text-lark-text hover:underline">Sửa</button>
+                                <button type="button" (click)="deleteAiProvider(p.id)" class="text-[12px] font-medium text-lark-danger hover:underline">Xóa</button>
+                              </td>
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  }
+                </div>
+
+                <!-- 2. Cài đặt chung AI -->
+                <div class="p-5 rounded-[8px] border border-lark-border space-y-4 max-w-4xl">
+                  <h3 class="text-[14px] font-semibold text-lark-text">2. Cài đặt chung AI Agent</h3>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label class="block font-medium mb-1">Chế độ thực thi mặc định</label>
+                      <select [(ngModel)]="aiGeneralDraft.executionMode" (change)="markDirty()" class="w-full px-3 border border-lark-border">
+                        <option value="AskBeforeWrite">Hỏi khi cần (AskBeforeWrite)</option>
+                        <option value="ReadOnly">Chỉ tra cứu (ReadOnly)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block font-medium mb-1">Giới hạn lượt chat / user / ngày</label>
+                      <input type="number" min="1" [(ngModel)]="aiGeneralDraft.dailyLimitPerUser" (input)="markDirty()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div class="flex items-end pb-2">
+                      <label class="inline-flex items-center gap-2 cursor-pointer font-medium">
+                        <input type="checkbox" [(ngModel)]="aiGeneralDraft.enableAutoFailover" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
+                        Tự động Auto-Failover khi lỗi/429
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="pt-2 border-t border-lark-border space-y-2">
+                    <div class="font-medium text-lark-text">Bật / Tắt kỹ năng (Slash Skills /)</div>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      @for (sk of aiSkillOptions; track sk.code) {
+                        <label class="flex items-center gap-2 p-2.5 rounded-[6px] border border-lark-border cursor-pointer hover:bg-lark-canvas/40">
+                          <input
+                            type="checkbox"
+                            [checked]="isAiSkillEnabled(sk.code)"
+                            (change)="toggleAiSkill(sk.code)"
+                            class="rounded border-lark-border text-lark-primary"
+                          />
+                          <span class="font-mono text-[12px] text-lark-primary">/{{ sk.code }}</span>
+                        </label>
+                      }
+                    </div>
+                  </div>
+                </div>
+              </div>
+            }
           }
         </div>
       </div>
 
-      <!-- Audit Log 2-Column Diff Drawer (720px) -->
+      <!-- AI Key Drawer -->
+      <lark-drawer
+        [open]="showAiKeyDrawer()"
+        [title]="editingAiProviderId() ? 'Cập nhật / Đổi API Key AI' : 'Thêm API Key AI mới'"
+        size="520px"
+        (closed)="showAiKeyDrawer.set(false)"
+      >
+        <div class="space-y-4 text-[13px]">
+          <div>
+            <label class="block font-medium mb-1">Tên gợi nhớ *</label>
+            <input [(ngModel)]="aiKeyForm.name" placeholder="VD: Gemini Free Pool #1" class="w-full px-3 border border-lark-border" />
+          </div>
+          <div>
+            <label class="block font-medium mb-1">Nhà cung cấp (Provider)</label>
+            <select [(ngModel)]="aiKeyForm.providerType" class="w-full px-3 border border-lark-border">
+              <option value="Gemini">Gemini (Google AI Studio)</option>
+              <option value="OpenAICompatible">OpenAI-Compatible (BytePlus, Groq, DeepSeek...)</option>
+            </select>
+          </div>
+          @if (aiKeyForm.providerType === 'OpenAICompatible') {
+            <div>
+              <label class="block font-medium mb-1">Base URL *</label>
+              <input [(ngModel)]="aiKeyForm.baseUrl" placeholder="https://api.groq.com/openai/v1" class="w-full px-3 border border-lark-border font-mono" />
+            </div>
+          }
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="font-medium">
+                API Key {{ editingAiProviderId() ? '(Để trống nếu giữ nguyên Key cũ)' : '*' }}
+              </label>
+              @if (aiKeyForm.providerType === 'Gemini') {
+                <a href="https://aistudio.google.com/apikey" target="_blank" class="text-[11.5px] text-lark-primary hover:underline">
+                  Lấy key tại aistudio.google.com/apikey ↗
+                </a>
+              }
+            </div>
+            <div class="relative">
+              <input
+                [type]="showAiApiKeyText() ? 'text' : 'password'"
+                [(ngModel)]="aiKeyForm.apiKey"
+                placeholder="AIzaSy... hoặc sk-..."
+                class="w-full px-3 pr-9 border border-lark-border font-mono"
+              />
+              <button
+                type="button"
+                (click)="showAiApiKeyText.set(!showAiApiKeyText())"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 text-lark-muted hover:text-lark-text"
+              >
+                <lucide-icon [img]="showAiApiKeyText() ? EyeOffIcon : EyeIcon" class="w-4 h-4"></lucide-icon>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block font-medium mb-1">Chat Model (Free)</label>
+              <input [(ngModel)]="aiKeyForm.chatModel" list="chatModelsList" class="w-full px-3 border border-lark-border font-mono" />
+              <datalist id="chatModelsList">
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Free)</option>
+                <option value="gemini-3.8-flash">gemini-3.8-flash (Free)</option>
+              </datalist>
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Agent Model (Suy luận)</label>
+              <input [(ngModel)]="aiKeyForm.agentModel" list="agentModelsList" class="w-full px-3 border border-lark-border font-mono" />
+              <datalist id="agentModelsList">
+                <option value="gemini-4-hydrogen">gemini-4-hydrogen (Free)</option>
+                <option value="gemini-3.8-flash">gemini-3.8-flash (Free)</option>
+                <option value="gemini-4-neon">gemini-4-neon (Paid)</option>
+                <option value="gemini-4-carbon">gemini-4-carbon (Paid)</option>
+              </datalist>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label class="block font-medium mb-1">Fallback Model</label>
+              <input [(ngModel)]="aiKeyForm.fallbackModel" class="w-full px-3 border border-lark-border font-mono" />
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Thinking Level</label>
+              <select [(ngModel)]="aiKeyForm.thinkingLevel" class="w-full px-3 border border-lark-border">
+                <option value="Minimal">Minimal</option>
+                <option value="Low">Low</option>
+                <option value="Medium">Medium</option>
+                <option value="High">High</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Ưu tiên (Priority)</label>
+              <input type="number" min="1" [(ngModel)]="aiKeyForm.priority" class="w-full px-3 border border-lark-border" />
+            </div>
+          </div>
+
+          <div class="pt-3 flex justify-end gap-2 border-t border-lark-border">
+            <lark-button variant="secondary" (click)="showAiKeyDrawer.set(false)">Hủy</lark-button>
+            <lark-button variant="primary" [loading]="saving()" (click)="saveAiProvider()">Lưu cấu hình Key</lark-button>
+          </div>
+        </div>
+      </lark-drawer>
+
+      <!-- Create Role Modal -->
+      <lark-modal [open]="showNewRoleModal()" title="Tạo vai trò mới (Role)" maxWidth="460px" (closed)="showNewRoleModal.set(false)">
+        <div class="space-y-3 text-[13px]">
+          <div>
+            <label class="block font-medium mb-1">Mã vai trò (RoleCode) *</label>
+            <input [(ngModel)]="newRoleForm.roleCode" placeholder="VD: Accountant" class="w-full px-3 border border-lark-border" />
+          </div>
+          <div>
+            <label class="block font-medium mb-1">Tên hiển thị *</label>
+            <input [(ngModel)]="newRoleForm.roleName" placeholder="Kế toán trưởng" class="w-full px-3 border border-lark-border" />
+          </div>
+          <div>
+            <label class="block font-medium mb-1">Phạm vi dữ liệu</label>
+            <select [(ngModel)]="newRoleForm.dataScope" class="w-full px-3 border border-lark-border">
+              <option value="Self">Chỉ bản thân</option>
+              <option value="DepartmentSubtree">Phòng ban &amp; nhánh con</option>
+              <option value="All">Toàn công ty</option>
+            </select>
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <lark-button variant="secondary" (click)="showNewRoleModal.set(false)">Hủy</lark-button>
+            <lark-button variant="primary" (click)="createNewRole()">Tạo vai trò</lark-button>
+          </div>
+        </div>
+      </lark-modal>
+
+      <!-- Audit Log Diff Drawer -->
       <lark-drawer
         [open]="!!selectedAuditLog()"
-        title="Chi tiết thay đổi dữ liệu (Audit Diff)"
-        [subtitle]="selectedAuditLog() ? (selectedAuditLog()!.entityName + ' #' + selectedAuditLog()!.entityId + ' · ' + selectedAuditLog()!.userEmail) : ''"
+        title="So sánh thay đổi dữ liệu (Audit Diff)"
+        [subtitle]="selectedAuditLog() ? (selectedAuditLog()!.entityName + ' #' + selectedAuditLog()!.entityId) : ''"
         size="720px"
         (closed)="selectedAuditLog.set(null)"
       >
         @if (selectedAuditLog()) {
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-[12px]">
-            <div class="border border-lark-border rounded-[8px] overflow-hidden">
-              <div class="px-3.5 py-2 bg-lark-dangerBg text-lark-danger font-semibold">Giá trị cũ (OldValues)</div>
-              <pre class="p-3.5 bg-white overflow-auto max-h-[65vh] whitespace-pre-wrap text-lark-subtext">{{ formatJson(selectedAuditLog()!.oldValues) }}</pre>
+            <div class="border border-lark-danger/30 rounded-[8px] overflow-hidden">
+              <div class="px-3.5 py-2 bg-lark-dangerBg text-lark-danger font-semibold">Giá trị cũ (Old Values)</div>
+              <pre class="p-3.5 bg-white overflow-x-auto text-lark-text whitespace-pre-wrap break-all">{{ formatJson(selectedAuditLog()!.oldValues) }}</pre>
             </div>
-            <div class="border border-lark-border rounded-[8px] overflow-hidden">
-              <div class="px-3.5 py-2 bg-lark-successBg text-lark-success font-semibold">Giá trị mới (NewValues)</div>
-              <pre class="p-3.5 bg-white overflow-auto max-h-[65vh] whitespace-pre-wrap text-lark-text">{{ formatJson(selectedAuditLog()!.newValues) }}</pre>
+            <div class="border border-lark-success/30 rounded-[8px] overflow-hidden">
+              <div class="px-3.5 py-2 bg-lark-successBg text-lark-success font-semibold">Giá trị mới (New Values)</div>
+              <pre class="p-3.5 bg-white overflow-x-auto text-lark-text whitespace-pre-wrap break-all">{{ formatJson(selectedAuditLog()!.newValues) }}</pre>
             </div>
           </div>
         }
@@ -328,147 +1033,540 @@ interface PermissionModuleRow {
 })
 export class SystemSettingsComponent implements OnInit {
   private readonly http = inject(HttpClient);
-  private readonly authService = inject(AuthService);
+  private readonly adminSettingsService = inject(AdminSettingsService);
+  private readonly attendanceService = inject(AttendanceLeaveService);
+  private readonly aiAgentService = inject(AiAgentService);
   private readonly toastService = inject(ToastService);
-  private readonly baseUrl = `${environment.apiUrl}/system`;
 
-  readonly SettingsIcon = Settings;
-  readonly HistoryIcon = History;
-  readonly ShieldIcon = ShieldCheck;
   readonly SaveIcon = Save;
+  readonly AlertIcon = AlertTriangle;
+  readonly BuildingIcon = Building2;
+  readonly MailIcon = Mail;
+  readonly UploadIcon = Upload;
+  readonly TrashIcon = Trash2;
+  readonly PlusIcon = Plus;
+  readonly ArrowUpIcon = ArrowUp;
+  readonly ArrowDownIcon = ArrowDown;
+  readonly EyeIcon = Eye;
+  readonly EyeOffIcon = EyeOff;
 
-  readonly activeTab = signal<'rbac' | 'settings' | 'audit'>('rbac');
-  readonly roles = signal<RolePermissionsDto[]>([]);
-  readonly auditLogs = signal<AuditLogItem[]>([]);
-  readonly loadingAudit = signal(false);
-  readonly selectedAuditLog = signal<AuditLogItem | null>(null);
-
-  selectedRoleCode = 'HR';
-  selectedRolePerms = new Set<string>();
-
-  filterUser = '';
-  filterEntity = '';
-  filterFromDate = '';
-  filterToDate = '';
-
-  settings: SystemSettingsDto = {
-    defaultShiftId: 1,
-    shiftStartTime: '08:30',
-    shiftEndTime: '17:30',
-    graceMinutes: 15,
-    bhxhEmployeeRate: 0.08,
-    bhytEmployeeRate: 0.015,
-    bhtnEmployeeRate: 0.01,
-    socialHealthInsuranceCap: 46800000,
-    unemploymentInsuranceCap: 99200000,
-    personalDeduction: 11000000,
-    dependentDeduction: 4400000,
-    otWeekdayMultiplier: 1.5,
-    otWeekendMultiplier: 2.0,
-    otHolidayMultiplier: 3.0
-  };
-
-  readonly permissionRows: PermissionModuleRow[] = [
-    { moduleName: 'Hồ sơ nhân viên', viewPerm: 'employees.view', managePerm: 'employees.manage' },
-    { moduleName: 'Sơ đồ tổ chức', viewPerm: 'orgchart.view', managePerm: 'orgchart.manage' },
-    { moduleName: 'Hợp đồng lao động', viewPerm: 'contracts.view', managePerm: 'contracts.manage' },
-    { moduleName: 'Chấm công & Ca làm', viewPerm: 'attendance.view', managePerm: 'attendance.manage' },
-    { moduleName: 'Trung tâm phê duyệt', viewPerm: 'approvals.view', managePerm: 'approvals.submit', approvePerm: 'approvals.approve' },
-    { moduleName: 'Tiền lương (C&B)', viewPerm: 'payroll.view_self', managePerm: 'payroll.manage' },
-    { moduleName: 'Hệ thống & Audit', viewPerm: 'system.audit_view', managePerm: 'system.roles_manage' }
+  readonly navTabs: { key: AdminTab; label: string; icon: typeof Building2 }[] = [
+    { key: 'company', label: 'Doanh nghiệp & Email', icon: Building2 },
+    { key: 'rbac', label: 'Phân quyền & Vai trò', icon: Shield },
+    { key: 'attendance', label: 'Chấm công, Lễ & Wi-Fi', icon: Wifi },
+    { key: 'approval', label: 'Luồng Phê duyệt', icon: GitBranch },
+    { key: 'payroll', label: 'Lương, Bảo hiểm & Thuế', icon: Wallet },
+    { key: 'automation', label: 'Tự động hóa & Audit', icon: History },
+    { key: 'ai', label: 'Cấu hình AI Agent', icon: Sparkles }
   ];
 
-  readonly isSuperAdmin = computed(() => this.authService.userRole() === 'SuperAdmin');
+  readonly permissionRows = [
+    { moduleName: 'Core HR (Nhân viên & Org)', viewPerm: 'employees.view', managePerm: 'employees.manage', approvePerm: null },
+    { moduleName: 'Hợp đồng lao động', viewPerm: 'contracts.view', managePerm: 'contracts.manage', approvePerm: null },
+    { moduleName: 'Chấm công & Ca làm việc', viewPerm: 'attendance.view', managePerm: 'attendance.manage', approvePerm: null },
+    { moduleName: 'Phê duyệt (Approvals)', viewPerm: 'approvals.view', managePerm: 'approvals.submit', approvePerm: 'approvals.approve' },
+    { moduleName: 'Tính lương & Thanh toán', viewPerm: 'payroll.view_self', managePerm: 'payroll.manage', approvePerm: null },
+    { moduleName: 'Quản trị & Audit Log', viewPerm: 'system.audit_view', managePerm: 'system.roles_manage', approvePerm: null }
+  ];
+
+  readonly activeTab = signal<AdminTab>('company');
+  readonly loading = signal(true);
+  readonly saving = signal(false);
+  readonly testingSmtp = signal(false);
+  readonly hasUnsavedChanges = signal(false);
+
+  company: CompanyProfileSettings = { companyName: '', taxCode: '', address: '', logoUrl: '', hotline: '' };
+  smtp: CompanySmtpSettings = {
+    host: 'smtp.gmail.com', port: 587, enableSsl: true, username: '', password: '',
+    fromEmail: '', fromName: '', enableEmail: false, notifyOnPayslip: true, notifyOnContractExpiry: true, notifyOnApproval: true
+  };
+  attendance: AttendanceRulesSettings = {
+    requireFaceMatch: true, requireLivenessCheck: true, faceMatchThreshold: 80, requireOfficeWifi: true, allowWfhBypassWifi: true,
+    standardHoursPerDay: 8, annualLeaveSeniorityYears: 5, maxLeaveCarryOverDays: 5, carryOverExpireMonthDay: '03-31', holidays: []
+  };
+  approval: ApprovalWorkflowRulesSettings = {
+    templates: [], leaveManagerMaxDays: 2, otManagerMaxHours: 4, businessTripAmountThreshold: 5000000,
+    businessTripDaysThreshold: 3, financeTiers: [], allowDelegation: true, autoMergeDuplicateApprover: true
+  };
+  payroll: PayrollRulesSettings = {
+    socialInsuranceRate: 8, healthInsuranceRate: 1.5, unemploymentInsuranceRate: 1,
+    socialInsuranceEmployerRate: 17.5, healthInsuranceEmployerRate: 3, unemploymentInsuranceEmployerRate: 1,
+    socialInsuranceCap: 46800000, unemploymentInsuranceCap: 99200000,
+    personalDeduction: 11000000, dependentDeduction: 4400000, probationDefaultRate: 85,
+    flatTaxThreshold: 2000000, flatTaxRate: 10, otWeekdayRate: 150, otWeekendRate: 200, otHolidayRate: 300,
+    requireMultiLevelApproval: true, taxBrackets: [], allowanceTemplates: []
+  };
+  automation: AutomationRulesSettings = {
+    contractExpiryAlertDays: [30, 15, 7], probationReviewAlertDaysBefore: 7, dailyJobHour: 8,
+    autoDisableAccountOnResign: true, forceChangePasswordFirstLogin: true
+  };
+  contractAlertDaysText = '30, 15, 7';
+  testSmtpEmail = '';
+
+  readonly roles = signal<AdminRoleItem[]>([]);
+  readonly selectedRole = signal<AdminRoleItem | null>(null);
+  roleDraft: { permissions: string[]; dataScope: string } = { permissions: [], dataScope: 'Self' };
+  readonly showNewRoleModal = signal(false);
+  newRoleForm = { roleCode: '', roleName: '', dataScope: 'Self' };
+
+  readonly offices = signal<OfficeLocationItem[]>([]);
+  readonly auditLogs = signal<AuditLogItem[]>([]);
+  readonly selectedAuditLog = signal<AuditLogItem | null>(null);
+  auditFilter = { userEmail: '', entityName: '', fromDate: '', toDate: '' };
+
+  readonly aiSettings = signal<AiGeneralSettings>({
+    executionMode: 'AskBeforeWrite',
+    enableAutoFailover: true,
+    enabledSkills: ['nghi-phep', 'hoan-ung', 'tra-luong', 'duyet-don', 'soat-luong', 'nhac-viec', 'hoi-quy-che'],
+    dailyLimitPerUser: 50,
+    providers: []
+  });
+  aiGeneralDraft = {
+    executionMode: 'AskBeforeWrite',
+    enableAutoFailover: true,
+    enabledSkills: ['nghi-phep', 'hoan-ung', 'tra-luong', 'duyet-don', 'soat-luong', 'nhac-viec', 'hoi-quy-che'],
+    dailyLimitPerUser: 50
+  };
+  readonly aiSkillOptions = [
+    { code: 'nghi-phep' }, { code: 'hoan-ung' }, { code: 'tra-luong' },
+    { code: 'duyet-don' }, { code: 'soat-luong' }, { code: 'nhac-viec' }, { code: 'hoi-quy-che' }
+  ];
+  readonly showAiKeyDrawer = signal(false);
+  readonly showAiApiKeyText = signal(false);
+  readonly editingAiProviderId = signal<string | null>(null);
+  readonly testingProviderId = signal<string | null>(null);
+  aiKeyForm: UpsertAiProviderRequest = {
+    name: '', providerType: 'Gemini', baseUrl: '', apiKey: '',
+    chatModel: 'gemini-3.5-flash-lite', agentModel: 'gemini-4-hydrogen', fallbackModel: 'gemini-3.8-flash',
+    thinkingLevel: 'Low', priority: 1, isActive: true
+  };
 
   ngOnInit(): void {
-    this.loadRoles();
-    this.loadSettings();
+    this.loadAllSettings();
+    this.loadAiSettings();
   }
 
-  switchTab(tab: 'rbac' | 'settings' | 'audit'): void {
+  markDirty(): void {
+    this.hasUnsavedChanges.set(true);
+  }
+
+  switchTab(tab: AdminTab): void {
     this.activeTab.set(tab);
-    if (tab === 'audit') this.loadAuditLogs();
+    if (tab === 'rbac' && this.roles().length === 0) this.loadRoles();
+    if (tab === 'attendance' && this.offices().length === 0) this.loadOffices();
+    if (tab === 'automation' && this.auditLogs().length === 0) this.loadAuditLogs();
   }
 
-  private loadRoles(): void {
-    this.http.get<ApiResponse<RolePermissionsDto[]>>(`${this.baseUrl}/roles`).subscribe({
+  loadAllSettings(): void {
+    this.loading.set(true);
+    this.adminSettingsService.getAllSettings().subscribe({
       next: (res) => {
-        if (res.success && res.data.length > 0) {
-          this.roles.set(res.data);
-          this.onRoleSelect();
+        this.loading.set(false);
+        if (res.success && res.data) {
+          for (const item of res.data) {
+            if (item.settingKey === 'Company.Profile') this.company = { ...this.company, ...(item.value as object) };
+            if (item.settingKey === 'Company.Smtp') this.smtp = { ...this.smtp, ...(item.value as object) };
+            if (item.settingKey === 'Attendance.Rules') this.attendance = { ...this.attendance, ...(item.value as object) };
+            if (item.settingKey === 'Approval.WorkflowRules') this.approval = { ...this.approval, ...(item.value as object) };
+            if (item.settingKey === 'Payroll.Rules') this.payroll = { ...this.payroll, ...(item.value as object) };
+            if (item.settingKey === 'Automation.Rules') {
+              this.automation = { ...this.automation, ...(item.value as object) };
+              this.contractAlertDaysText = (this.automation.contractExpiryAlertDays || []).join(', ');
+            }
+          }
+          this.hasUnsavedChanges.set(false);
         }
+      },
+      error: () => this.loading.set(false)
+    });
+  }
+
+  saveCurrentTab(): void {
+    const tab = this.activeTab();
+    if (tab === 'ai') {
+      this.saving.set(true);
+      this.aiAgentService.updateGeneralSettings(this.aiGeneralDraft).subscribe({
+        next: (res) => {
+          this.saving.set(false);
+          this.hasUnsavedChanges.set(false);
+          if (res.success && res.data) this.aiSettings.set(res.data);
+          this.toastService.show('Thành công', res.message, 'success');
+        },
+        error: () => this.saving.set(false)
+      });
+      return;
+    }
+
+    if (tab === 'company') {
+      this.saving.set(true);
+      this.adminSettingsService.updateSetting('Company.Profile', this.company).subscribe({
+        next: () => {
+          this.adminSettingsService.updateSetting('Company.Smtp', this.smtp).subscribe({
+            next: (res) => {
+              this.saving.set(false);
+              this.hasUnsavedChanges.set(false);
+              this.toastService.show('Thành công', res.message, 'success');
+            },
+            error: () => this.saving.set(false)
+          });
+        },
+        error: () => this.saving.set(false)
+      });
+      return;
+    }
+
+    let key = 'Attendance.Rules';
+    let payload: unknown = this.attendance;
+    if (tab === 'approval') { key = 'Approval.WorkflowRules'; payload = this.approval; }
+    else if (tab === 'payroll') { key = 'Payroll.Rules'; payload = this.payroll; }
+    else if (tab === 'automation') {
+      key = 'Automation.Rules';
+      this.automation.contractExpiryAlertDays = this.contractAlertDaysText
+        .split(',').map((x) => Number(x.trim())).filter((n) => !Number.isNaN(n) && n > 0);
+      payload = this.automation;
+    }
+
+    this.saving.set(true);
+    this.adminSettingsService.updateSetting(key, payload).subscribe({
+      next: (res) => {
+        this.saving.set(false);
+        this.hasUnsavedChanges.set(false);
+        this.toastService.show('Thành công', res.message, 'success');
+      },
+      error: () => this.saving.set(false)
+    });
+  }
+
+  onLogoSelected(e: Event): void {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      this.company.logoUrl = String(reader.result || '');
+      this.markDirty();
+    };
+    reader.readAsDataURL(file);
+  }
+
+  sendTestSmtp(): void {
+    if (!this.testSmtpEmail.trim()) return;
+    this.testingSmtp.set(true);
+    this.adminSettingsService.testSmtp(this.testSmtpEmail.trim()).subscribe({
+      next: (res) => {
+        this.testingSmtp.set(false);
+        this.toastService.show('Gửi email thành công', res.message, 'success');
+      },
+      error: () => this.testingSmtp.set(false)
+    });
+  }
+
+  // RBAC
+  loadRoles(): void {
+    this.adminSettingsService.getRoles().subscribe((res) => {
+      if (res.success && res.data.length > 0) {
+        this.roles.set(res.data);
+        if (!this.selectedRole()) this.selectRole(res.data[0]);
       }
     });
   }
 
-  onRoleSelect(): void {
-    const role = this.roles().find((r) => r.roleCode === this.selectedRoleCode);
-    this.selectedRolePerms = new Set(role?.permissions ?? []);
+  selectRole(r: AdminRoleItem): void {
+    this.selectedRole.set(r);
+    this.roleDraft = { permissions: [...r.permissions], dataScope: r.dataScope };
   }
 
-  hasRolePerm(perm: string): boolean {
-    return this.selectedRolePerms.has(perm);
+  hasDraftPerm(perm: string): boolean {
+    return this.roleDraft.permissions.includes(perm);
   }
 
-  toggleRolePerm(perm: string): void {
-    if (this.selectedRolePerms.has(perm)) this.selectedRolePerms.delete(perm);
-    else this.selectedRolePerms.add(perm);
+  toggleDraftPerm(perm: string): void {
+    if (this.hasDraftPerm(perm)) {
+      this.roleDraft.permissions = this.roleDraft.permissions.filter((p) => p !== perm);
+    } else {
+      this.roleDraft.permissions = [...this.roleDraft.permissions, perm];
+    }
   }
 
-  saveRolePermissions(): void {
-    this.http.put<ApiResponse<RolePermissionsDto>>(`${this.baseUrl}/roles/${this.selectedRoleCode}/permissions`, {
-      permissions: Array.from(this.selectedRolePerms)
+  saveSelectedRole(): void {
+    const r = this.selectedRole();
+    if (!r) return;
+    this.saving.set(true);
+    this.adminSettingsService.updateRole(r.id, {
+      roleCode: r.roleCode,
+      roleName: r.roleName,
+      description: r.description,
+      permissions: this.roleDraft.permissions,
+      dataScope: this.roleDraft.dataScope
     }).subscribe({
       next: (res) => {
+        this.saving.set(false);
         if (res.success) {
           this.toastService.show('Thành công', res.message, 'success');
           this.loadRoles();
         }
       },
-      error: (err) => this.toastService.show('Lỗi', err?.error?.message || 'Không thể lưu phân quyền.', 'danger')
+      error: () => this.saving.set(false)
     });
   }
 
-  private loadSettings(): void {
-    this.http.get<ApiResponse<SystemSettingsDto>>(`${this.baseUrl}/settings`).subscribe({
-      next: (res) => {
-        if (res.success && res.data) this.settings = res.data;
+  createNewRole(): void {
+    if (!this.newRoleForm.roleCode.trim() || !this.newRoleForm.roleName.trim()) return;
+    this.adminSettingsService.createRole({
+      roleCode: this.newRoleForm.roleCode.trim(),
+      roleName: this.newRoleForm.roleName.trim(),
+      permissions: ['attendance.view', 'approvals.view', 'approvals.submit', 'payroll.view_self'],
+      dataScope: this.newRoleForm.dataScope
+    }).subscribe((res) => {
+      if (res.success) {
+        this.showNewRoleModal.set(false);
+        this.newRoleForm = { roleCode: '', roleName: '', dataScope: 'Self' };
+        this.toastService.show('Thành công', res.message, 'success');
+        this.loadRoles();
       }
     });
   }
 
-  saveSettings(): void {
-    this.http.put<ApiResponse<SystemSettingsDto>>(`${this.baseUrl}/settings`, this.settings).subscribe({
-      next: (res) => {
-        if (res.success) this.toastService.show('Thành công', res.message, 'success');
-      },
-      error: (err) => this.toastService.show('Lỗi', err?.error?.message || 'Không thể lưu cấu hình.', 'danger')
+  // Offices & Holidays
+  loadOffices(): void {
+    this.attendanceService.getOfficeLocations().subscribe((res) => {
+      if (res.success) this.offices.set(res.data);
     });
   }
 
-  loadAuditLogs(): void {
-    this.loadingAudit.set(true);
-    let params = new HttpParams().set('page', '1').set('pageSize', '50');
-    if (this.filterEntity) params = params.set('entityName', this.filterEntity);
-    if (this.filterUser.trim()) params = params.set('userEmail', this.filterUser.trim());
-    if (this.filterFromDate) params = params.set('fromDate', this.filterFromDate);
-    if (this.filterToDate) params = params.set('toDate', this.filterToDate);
-
-    this.http.get<ApiResponse<{ items: AuditLogItem[] }>>(`${this.baseUrl}/audit-logs`, { params }).subscribe({
-      next: (res) => {
-        this.loadingAudit.set(false);
-        if (res.success) this.auditLogs.set(res.data.items);
-      },
-      error: () => this.loadingAudit.set(false)
+  addQuickOffice(): void {
+    this.attendanceService.getCurrentIp().subscribe((ipRes) => {
+      const ip = ipRes.data?.ip || '127.0.0.1';
+      this.attendanceService.createOfficeLocation({
+        name: 'Văn phòng mới',
+        wifiLabel: 'Office_WiFi',
+        allowedIps: [ip],
+        requireFaceMatch: this.attendance.requireFaceMatch,
+        faceMatchThreshold: this.attendance.faceMatchThreshold,
+        isActive: true
+      }).subscribe((res) => {
+        if (res.success) {
+          this.toastService.show('Đã thêm', res.message, 'success');
+          this.loadOffices();
+        }
+      });
     });
+  }
+
+  appendMyIpToOffice(o: OfficeLocationItem): void {
+    this.attendanceService.getCurrentIp().subscribe((ipRes) => {
+      const ip = ipRes.data?.ip;
+      if (!ip) return;
+      const ips = o.allowedIps.includes(ip) ? o.allowedIps : [...o.allowedIps, ip];
+      this.attendanceService.updateOfficeLocation(o.id, { ...o, allowedIps: ips }).subscribe((res) => {
+        if (res.success) {
+          this.toastService.show('Đã cập nhật IP', `Đã thêm IP ${ip}`, 'success');
+          this.loadOffices();
+        }
+      });
+    });
+  }
+
+  deleteOffice(id: number): void {
+    this.attendanceService.deleteOfficeLocation(id).subscribe(() => this.loadOffices());
+  }
+
+  addHolidayRow(): void {
+    this.attendance.holidays = [...this.attendance.holidays, { date: new Date().toISOString().slice(0, 10), name: '' }];
+    this.markDirty();
+  }
+
+  removeHolidayRow(idx: number): void {
+    this.attendance.holidays = this.attendance.holidays.filter((_, i) => i !== idx);
+    this.markDirty();
+  }
+
+  // Approval Finance Tiers
+  addFinanceTier(): void {
+    this.approval.financeTiers = [...this.approval.financeTiers, { maxAmount: null, roles: ['DirectManager', 'CB'] }];
+    this.markDirty();
+  }
+
+  removeFinanceTier(idx: number): void {
+    this.approval.financeTiers = this.approval.financeTiers.filter((_, i) => i !== idx);
+    this.markDirty();
+  }
+
+  toggleTierRole(tier: { roles: string[] }, role: string): void {
+    if (tier.roles.includes(role)) {
+      tier.roles = tier.roles.filter((r) => r !== role);
+    } else {
+      tier.roles = [...tier.roles, role];
+    }
+    this.markDirty();
+  }
+
+  // Allowance templates
+  addAllowanceRow(): void {
+    this.payroll.allowanceTemplates = [...this.payroll.allowanceTemplates, { code: 'NEW', name: '', defaultAmount: 0, isTaxExempt: false }];
+    this.markDirty();
+  }
+
+  removeAllowanceRow(idx: number): void {
+    this.payroll.allowanceTemplates = this.payroll.allowanceTemplates.filter((_, i) => i !== idx);
+    this.markDirty();
+  }
+
+  // Audit Logs
+  loadAuditLogs(): void {
+    let params = new HttpParams().set('pageSize', '50');
+    if (this.auditFilter.userEmail) params = params.set('userEmail', this.auditFilter.userEmail.trim());
+    if (this.auditFilter.entityName) params = params.set('entityName', this.auditFilter.entityName);
+    if (this.auditFilter.fromDate) params = params.set('fromDate', this.auditFilter.fromDate);
+    if (this.auditFilter.toDate) params = params.set('toDate', this.auditFilter.toDate);
+
+    this.http.get<ApiResponse<{ items: AuditLogItem[] }>>(`${environment.apiUrl}/system/audit-logs`, { params })
+      .subscribe((res) => {
+        if (res.success && res.data) this.auditLogs.set(res.data.items);
+      });
   }
 
   formatJson(raw?: string): string {
     if (!raw) return '(Trống)';
-    try {
-      return JSON.stringify(JSON.parse(raw), null, 2);
-    } catch {
-      return raw;
+    try { return JSON.stringify(JSON.parse(raw), null, 2); }
+    catch { return raw; }
+  }
+
+  loadAiSettings(): void {
+    this.aiAgentService.getAdminAiSettings().subscribe((res) => {
+      if (res.success && res.data) {
+        this.aiSettings.set(res.data);
+        this.aiGeneralDraft = {
+          executionMode: res.data.executionMode,
+          enableAutoFailover: res.data.enableAutoFailover,
+          enabledSkills: [...res.data.enabledSkills],
+          dailyLimitPerUser: res.data.dailyLimitPerUser
+        };
+      }
+    });
+  }
+
+  isAiSkillEnabled(code: string): boolean {
+    return this.aiGeneralDraft.enabledSkills.includes(code);
+  }
+
+  toggleAiSkill(code: string): void {
+    if (this.isAiSkillEnabled(code)) {
+      this.aiGeneralDraft.enabledSkills = this.aiGeneralDraft.enabledSkills.filter((x) => x !== code);
+    } else {
+      this.aiGeneralDraft.enabledSkills = [...this.aiGeneralDraft.enabledSkills, code];
     }
+    this.markDirty();
+  }
+
+  openAiKeyDrawer(provider: AiProviderItem | null): void {
+    this.showAiApiKeyText.set(false);
+    if (provider) {
+      this.editingAiProviderId.set(provider.id);
+      this.aiKeyForm = {
+        name: provider.name,
+        providerType: provider.providerType,
+        baseUrl: provider.baseUrl || '',
+        apiKey: '',
+        chatModel: provider.chatModel,
+        agentModel: provider.agentModel,
+        fallbackModel: provider.fallbackModel,
+        thinkingLevel: provider.thinkingLevel,
+        priority: provider.priority,
+        isActive: provider.isActive
+      };
+    } else {
+      this.editingAiProviderId.set(null);
+      this.aiKeyForm = {
+        name: '',
+        providerType: 'Gemini',
+        baseUrl: '',
+        apiKey: '',
+        chatModel: 'gemini-3.5-flash-lite',
+        agentModel: 'gemini-4-hydrogen',
+        fallbackModel: 'gemini-3.8-flash',
+        thinkingLevel: 'Low',
+        priority: (this.aiSettings().providers.length || 0) + 1,
+        isActive: true
+      };
+    }
+    this.showAiKeyDrawer.set(true);
+  }
+
+  saveAiProvider(): void {
+    const id = this.editingAiProviderId();
+    this.saving.set(true);
+    const req$ = id
+      ? this.aiAgentService.updateProvider(id, this.aiKeyForm)
+      : this.aiAgentService.addProvider(this.aiKeyForm);
+
+    req$.subscribe({
+      next: (res) => {
+        this.saving.set(false);
+        if (res.success) {
+          this.showAiKeyDrawer.set(false);
+          this.loadAiSettings();
+          this.toastService.show('Thành công', res.message, 'success');
+        }
+      },
+      error: () => this.saving.set(false)
+    });
+  }
+
+  deleteAiProvider(id: string): void {
+    this.aiAgentService.deleteProvider(id).subscribe((res) => {
+      if (res.success) {
+        this.loadAiSettings();
+        this.toastService.show('Đã xóa', res.message, 'info');
+      }
+    });
+  }
+
+  testAiProvider(p: AiProviderItem): void {
+    this.testingProviderId.set(p.id);
+    this.aiAgentService.testProvider(p.id).subscribe({
+      next: (res) => {
+        this.testingProviderId.set(null);
+        this.loadAiSettings();
+        if (res.data) {
+          this.toastService.show(
+            res.data.status === 'Healthy' ? 'Kết nối thành công' : 'Cảnh báo API Key',
+            `${res.data.message} (${res.data.latencyMs}ms)`,
+            res.data.status === 'Healthy' ? 'success' : 'warning'
+          );
+        }
+      },
+      error: () => this.testingProviderId.set(null)
+    });
+  }
+
+  toggleProviderActive(p: AiProviderItem): void {
+    this.aiAgentService.updateProvider(p.id, {
+      name: p.name,
+      providerType: p.providerType,
+      baseUrl: p.baseUrl,
+      apiKey: '',
+      chatModel: p.chatModel,
+      agentModel: p.agentModel,
+      fallbackModel: p.fallbackModel,
+      thinkingLevel: p.thinkingLevel,
+      priority: p.priority,
+      isActive: !p.isActive
+    }).subscribe(() => this.loadAiSettings());
+  }
+
+  changeProviderPriority(p: AiProviderItem, delta: number): void {
+    const nextPriority = Math.max(1, p.priority + delta);
+    this.aiAgentService.updateProvider(p.id, {
+      name: p.name,
+      providerType: p.providerType,
+      baseUrl: p.baseUrl,
+      apiKey: '',
+      chatModel: p.chatModel,
+      agentModel: p.agentModel,
+      fallbackModel: p.fallbackModel,
+      thinkingLevel: p.thinkingLevel,
+      priority: nextPriority,
+      isActive: p.isActive
+    }).subscribe(() => this.loadAiSettings());
   }
 }

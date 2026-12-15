@@ -85,6 +85,37 @@ export interface EmployeeDirectReport {
   status: string;
 }
 
+export interface EmployeeHistoryItem {
+  id: number;
+  employeeId: number;
+  eventType: string;
+  effectiveDate: string;
+  oldValueJson?: string;
+  newValueJson?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface ProvisionedAccountItem {
+  userId: number;
+  email: string;
+  temporaryPassword: string;
+  mustChangePassword: boolean;
+}
+
+export interface EmployeeAssetItem {
+  id: number;
+  employeeId: number;
+  assetCode: string;
+  assetName: string;
+  category: string;
+  serialNumber?: string;
+  assignedDate: string;
+  returnedDate?: string;
+  status: 'Assigned' | 'Returned' | 'Lost' | string;
+  note?: string;
+}
+
 export interface Employee360 {
   id: number;
   employeeCode: string;
@@ -94,6 +125,14 @@ export interface Employee360 {
   dateOfBirth?: string;
   gender?: string;
   identityCardNumber?: string;
+  identityNumber?: string;
+  identityIssueDate?: string;
+  identityIssuePlace?: string;
+  emergencyContactJson?: string;
+  dependentsJson?: string;
+  onboardingChecklistJson?: string;
+  facePhotoUrl?: string;
+  hasRegisteredFace?: boolean;
   taxCode?: string;
   socialInsuranceNo?: string;
   dependentCount: number;
@@ -112,11 +151,23 @@ export interface Employee360 {
   terminationDate?: string;
   status: string;
   baseSalary?: number | null;
+  employmentType?: string;
+  salaryType?: string;
+  insuranceSalary?: number | null;
+  probationRate?: number;
+  hourlyRate?: number | null;
+  hasTaxCommitment08?: boolean;
   bankAccountNo?: string;
   bankName?: string;
+  userId?: number;
+  userIsActive?: boolean;
   directReports: EmployeeDirectReport[];
   contracts: EmployeeContractSummary[];
   leaveBalances: EmployeeLeaveBalance[];
+  histories?: EmployeeHistoryItem[];
+  provisionedAccount?: ProvisionedAccountItem | null;
+  assets?: EmployeeAssetItem[];
+  unreturnedAssetWarnings?: EmployeeAssetItem[];
 }
 
 export interface ContractItem {

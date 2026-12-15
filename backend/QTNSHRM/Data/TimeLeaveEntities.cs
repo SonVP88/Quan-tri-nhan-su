@@ -10,6 +10,11 @@ public class AttendanceLog
     public DateTime? CheckOutTime { get; set; }
     public string? CheckInSource { get; set; }
     public string? CheckOutSource { get; set; }
+    public string? CheckInPhotoUrl { get; set; }
+    public string? CheckOutPhotoUrl { get; set; }
+    public decimal? FaceMatchScore { get; set; }
+    public string? CheckInIp { get; set; }
+    public int? OfficeLocationId { get; set; }
     public int LateMinutes { get; set; } = 0;
     public int EarlyLeaveMins { get; set; } = 0;
     public decimal WorkHours { get; set; } = 0.00m;
@@ -21,6 +26,25 @@ public class AttendanceLog
 
     public Employee Employee { get; set; } = null!;
     public WorkShift WorkShift { get; set; } = null!;
+    public OfficeLocation? OfficeLocation { get; set; }
+}
+
+public class OfficeLocation
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string AllowedIpsJson { get; set; } = "[]";
+    public string? WifiLabel { get; set; }
+    public decimal? Latitude { get; set; }
+    public decimal? Longitude { get; set; }
+    public int RadiusMeters { get; set; } = 200;
+    public bool RequireFaceMatch { get; set; } = true;
+    public decimal FaceMatchThreshold { get; set; } = 80.00m;
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? UpdatedAt { get; set; }
+
+    public ICollection<AttendanceLog> AttendanceLogs { get; set; } = new List<AttendanceLog>();
 }
 
 public class LeaveType
@@ -45,6 +69,8 @@ public class LeaveBalance
     public int LeaveTypeId { get; set; }
     public int Year { get; set; }
     public decimal TotalDays { get; set; } = 0.00m;
+    public decimal CarriedOverDays { get; set; } = 0.00m;
+    public DateOnly? CarriedOverExpireDate { get; set; }
     public decimal UsedDays { get; set; } = 0.00m;
     public decimal PendingDays { get; set; } = 0.00m;
     public decimal RemainingDays { get; private set; }

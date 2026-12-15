@@ -79,13 +79,27 @@ public static class TestDbFactory
                 Id = 3, EmployeeCode = "NV003", FullName = "Dev Employee", Email = "dev@qtnshrm.vn",
                 DepartmentId = 1, PositionId = 1, ManagerId = 2, DefaultShiftId = 1, HireDate = new DateOnly(2024, 1, 1),
                 Status = "Official", BaseSalary = 32_000_000m, DependentCount = 0
+            },
+            new Employee
+            {
+                Id = 4, EmployeeCode = "NV004", FullName = "CB Accountant", Email = "cb@qtnshrm.vn",
+                DepartmentId = 1, PositionId = 1, DefaultShiftId = 1, HireDate = new DateOnly(2023, 1, 1),
+                Status = "Official", BaseSalary = 25_000_000m, DependentCount = 0
+            },
+            new Employee
+            {
+                Id = 5, EmployeeCode = "NV005", FullName = "Super Director", Email = "admin@qtnshrm.vn",
+                DepartmentId = 1, PositionId = 1, DefaultShiftId = 1, HireDate = new DateOnly(2022, 1, 1),
+                Status = "Official", BaseSalary = 60_000_000m, DependentCount = 0
             }
         );
 
         ctx.Users.AddRange(
             new User { Id = 1, EmployeeId = 1, RoleId = 2, Email = "hr@qtnshrm.vn", PasswordHash = "x" },
             new User { Id = 2, EmployeeId = 2, RoleId = 4, Email = "mgr@qtnshrm.vn", PasswordHash = "x" },
-            new User { Id = 3, EmployeeId = 3, RoleId = 5, Email = "dev@qtnshrm.vn", PasswordHash = "x" }
+            new User { Id = 3, EmployeeId = 3, RoleId = 5, Email = "dev@qtnshrm.vn", PasswordHash = "x" },
+            new User { Id = 4, EmployeeId = 4, RoleId = 3, Email = "cb@qtnshrm.vn", PasswordHash = "x" },
+            new User { Id = 5, EmployeeId = 5, RoleId = 1, Email = "admin@qtnshrm.vn", PasswordHash = "x" }
         );
 
         ctx.LeaveBalances.Add(new LeaveBalance

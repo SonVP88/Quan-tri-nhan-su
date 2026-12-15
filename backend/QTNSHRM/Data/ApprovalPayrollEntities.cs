@@ -6,17 +6,26 @@ public class ApprovalRequest
     public string RequestCode { get; set; } = string.Empty;
     public int RequesterId { get; set; }
     public string RequestType { get; set; } = string.Empty;
+    public string Category { get; set; } = "Attendance";
     public string Title { get; set; } = string.Empty;
     public string? Reason { get; set; }
     public string PayloadJson { get; set; } = "{}";
+    public decimal? TotalAmount { get; set; }
+    public string? AttachmentsJson { get; set; }
+    public string? CcUserIdsJson { get; set; }
     public int CurrentStep { get; set; } = 1;
     public string Status { get; set; } = "Pending";
+    public string PaymentStatus { get; set; } = "None";
+    public int? PaidBy { get; set; }
+    public DateTime? PaidAt { get; set; }
+    public string? PaymentProofUrl { get; set; }
     public DateTime SubmittedAt { get; set; } = DateTime.UtcNow;
     public DateTime? CompletedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedAt { get; set; }
 
     public Employee Requester { get; set; } = null!;
+    public User? PaidByUser { get; set; }
     public ICollection<ApprovalStep> Steps { get; set; } = new List<ApprovalStep>();
 }
 
@@ -36,21 +45,43 @@ public class ApprovalStep
     public Employee Approver { get; set; } = null!;
 }
 
+public class ApprovalDelegation
+{
+    public int Id { get; set; }
+    public int FromUserId { get; set; }
+    public int ToUserId { get; set; }
+    public DateOnly StartDate { get; set; }
+    public DateOnly EndDate { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public User FromUser { get; set; } = null!;
+    public User ToUser { get; set; } = null!;
+}
+
 public class PayrollPeriod
 {
     public int Id { get; set; }
     public string PeriodCode { get; set; } = string.Empty;
+    public string PeriodType { get; set; } = "Monthly"; // Monthly, Bonus
     public int Year { get; set; }
     public int Month { get; set; }
     public DateOnly StartDate { get; set; }
     public DateOnly EndDate { get; set; }
     public decimal StandardWorkDays { get; set; } = 22.00m;
-    public string Status { get; set; } = "Open";
+    public string Status { get; set; } = "Draft";
+    public int? SubmittedBy { get; set; }
+    public DateTime? SubmittedAt { get; set; }
+    public int? ApprovedBy { get; set; }
+    public DateTime? ApprovedAt { get; set; }
+    public string? ApprovalComment { get; set; }
     public int? ClosedBy { get; set; }
     public DateTime? ClosedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedAt { get; set; }
 
+    public User? SubmittedByUser { get; set; }
+    public User? ApprovedByUser { get; set; }
     public User? ClosedByUser { get; set; }
     public ICollection<Payslip> Payslips { get; set; } = new List<Payslip>();
 }
@@ -87,6 +118,13 @@ public class Payslip
     public decimal OtherDeductions { get; set; } = 0.00m;
 
     public decimal NetSalary { get; set; } = 0.00m;
+    public string? EmploymentTypeSnapshot { get; set; }
+    public string? SalaryTypeSnapshot { get; set; }
+    public decimal InsuranceSalaryBase { get; set; } = 0.00m;
+    public string? TaxCalculationMethod { get; set; }
+    public string? CalculationBreakdownJson { get; set; }
+    public string? FeedbackJson { get; set; }
+    public bool HasOpenFeedback { get; set; }
     public string Status { get; set; } = "Draft";
     public string? Notes { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

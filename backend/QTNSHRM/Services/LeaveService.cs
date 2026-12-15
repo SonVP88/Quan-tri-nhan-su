@@ -16,17 +16,23 @@ public interface ILeaveService
     Task<IReadOnlyList<LeaveBalanceDto>> GetBalancesAsync(int? employeeId, int? year, bool all = false, CancellationToken cancellationToken = default);
     Task<LeaveBalanceDto> AdjustBalanceAsync(AdjustLeaveBalanceRequest request, CancellationToken cancellationToken = default);
     Task<ValidateLeaveBalanceResponse> ValidateBalanceAsync(int employeeId, int leaveTypeId, decimal requestedDays, int? year, CancellationToken cancellationToken = default);
+    Task<LeaveRolloverResultDto> RolloverLeaveBalancesAsync(int fromYear, int toYear, CancellationToken cancellationToken = default);
 }
 
 public class LeaveService : ILeaveService
 {
     private readonly QTNSHRMDbContext _dbContext;
     private readonly ICurrentUserProvider _currentUser;
+    private readonly ISystemSettingService? _settingService;
 
-    public LeaveService(QTNSHRMDbContext dbContext, ICurrentUserProvider currentUser)
+    public LeaveService(
+        QTNSHRMDbContext dbContext,
+        ICurrentUserProvider currentUser,
+        ISystemSettingService? settingService = null)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
+        _settingService = settingService;
     }
 
     public async Task<IReadOnlyList<LeaveTypeDto>> GetLeaveTypesAsync(CancellationToken cancellationToken = default)
@@ -118,7 +124,9 @@ public class LeaveService : ILeaveService
             lb.TotalDays,
             lb.UsedDays,
             lb.PendingDays,
-            lb.TotalDays - lb.UsedDays - lb.PendingDays
+            lb.TotalDays + lb.CarriedOverDays - lb.UsedDays - lb.PendingDays,
+            lb.CarriedOverDays,
+            lb.CarriedOverExpireDate
         )).ToList();
     }
 
@@ -173,7 +181,9 @@ public class LeaveService : ILeaveService
             entity.TotalDays,
             entity.UsedDays,
             entity.PendingDays,
-            entity.TotalDays - entity.UsedDays - entity.PendingDays
+            entity.TotalDays + entity.CarriedOverDays - entity.UsedDays - entity.PendingDays,
+            entity.CarriedOverDays,
+            entity.CarriedOverExpireDate
         );
     }
 
@@ -206,8 +216,16 @@ public class LeaveService : ILeaveService
                 lb.LeaveTypeId == leaveTypeId &&
                 lb.Year == targetYear, cancellationToken);
 
+        decimal carried = 0m;
+        if (balance is not null && balance.CarriedOverDays > 0m)
+        {
+            var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
+            if (!balance.CarriedOverExpireDate.HasValue || today <= balance.CarriedOverExpireDate.Value)
+                carried = balance.CarriedOverDays;
+        }
+
         decimal remaining = balance is not null
-            ? balance.TotalDays - balance.UsedDays - balance.PendingDays
+            ? balance.TotalDays + carried - balance.UsedDays - balance.PendingDays
             : 0m;
 
         if (requestedDays > remaining)
@@ -220,6 +238,87 @@ public class LeaveService : ILeaveService
         }
 
         return new ValidateLeaveBalanceResponse(true, $"Hợp lệ (còn {remaining} ngày phép).", remaining);
+    }
+
+    public async Task<LeaveRolloverResultDto> RolloverLeaveBalancesAsync(
+        int fromYear,
+        int toYear,
+        CancellationToken cancellationToken = default)
+    {
+        if (toYear != fromYear + 1)
+            throw new AppException("Năm đích phải liền kề sau năm nguồn (ví dụ từ 2026 sang 2027).");
+
+        var rules = _settingService is not null
+            ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
+            : new AttendanceRulesSettings();
+
+        var maxCarry = Math.Max(0m, rules.MaxLeaveCarryOverDays);
+        var expireMonth = 3;
+        var expireDay = 31;
+        if (!string.IsNullOrWhiteSpace(rules.CarryOverExpireMonthDay))
+        {
+            var parts = rules.CarryOverExpireMonthDay.Split('-');
+            if (parts.Length == 2 && int.TryParse(parts[0], out var m) && int.TryParse(parts[1], out var d)
+                && m >= 1 && m <= 12 && d >= 1 && d <= 31)
+            {
+                expireMonth = m;
+                expireDay = Math.Min(d, DateTime.DaysInMonth(toYear, m));
+            }
+        }
+        var expireDate = new DateOnly(toYear, expireMonth, expireDay);
+
+        var annualType = await _dbContext.LeaveTypes
+            .AsNoTracking()
+            .FirstOrDefaultAsync(lt => lt.LeaveTypeCode == "ANNUAL", cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy loại phép năm (ANNUAL).");
+
+        var sourceBalances = await _dbContext.LeaveBalances
+            .Include(lb => lb.Employee)
+            .Where(lb => lb.LeaveTypeId == annualType.Id && lb.Year == fromYear && lb.Employee.Status != "Resigned")
+            .ToListAsync(cancellationToken);
+
+        var targetBalances = await _dbContext.LeaveBalances
+            .Where(lb => lb.LeaveTypeId == annualType.Id && lb.Year == toYear)
+            .ToDictionaryAsync(lb => lb.EmployeeId, cancellationToken);
+
+        int processed = 0;
+        decimal totalCarried = 0m;
+
+        foreach (var src in sourceBalances)
+        {
+            var unused = Math.Max(0m, src.TotalDays - src.UsedDays - src.PendingDays);
+            var carry = Math.Min(unused, maxCarry);
+
+            if (!targetBalances.TryGetValue(src.EmployeeId, out var target))
+            {
+                target = new LeaveBalance
+                {
+                    EmployeeId = src.EmployeeId,
+                    LeaveTypeId = annualType.Id,
+                    Year = toYear,
+                    TotalDays = annualType.DefaultDaysPerYear,
+                    CarriedOverDays = carry,
+                    CarriedOverExpireDate = carry > 0 ? expireDate : null,
+                    UsedDays = 0m,
+                    PendingDays = 0m,
+                    UpdatedAt = DateTime.UtcNow
+                };
+                _dbContext.LeaveBalances.Add(target);
+            }
+            else
+            {
+                target.CarriedOverDays = carry;
+                target.CarriedOverExpireDate = carry > 0 ? expireDate : null;
+                target.UpdatedAt = DateTime.UtcNow;
+            }
+
+            processed++;
+            totalCarried += carry;
+        }
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return new LeaveRolloverResultDto(fromYear, toYear, maxCarry, expireDate, processed, totalCarried);
     }
 }
 

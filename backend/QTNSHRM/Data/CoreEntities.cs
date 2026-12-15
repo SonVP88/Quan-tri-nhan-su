@@ -6,6 +6,8 @@ public class Role
     public string RoleCode { get; set; } = string.Empty;
     public string RoleName { get; set; } = string.Empty;
     public string? Description { get; set; }
+    public string? PermissionsJson { get; set; }
+    public string DataScope { get; set; } = "Self";
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedAt { get; set; }
@@ -41,6 +43,8 @@ public class Position
     public int? DepartmentId { get; set; }
     public int JobLevel { get; set; } = 1;
     public string? Description { get; set; }
+    public string? PermissionsJson { get; set; }
+    public string DataScope { get; set; } = "Self";
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedAt { get; set; }
@@ -79,6 +83,14 @@ public class Employee
     public DateOnly? DateOfBirth { get; set; }
     public string? Gender { get; set; }
     public string? IdentityCardNumber { get; set; }
+    public string? IdentityNumber { get; set; }
+    public DateOnly? IdentityIssueDate { get; set; }
+    public string? IdentityIssuePlace { get; set; }
+    public string? EmergencyContactJson { get; set; }
+    public string? DependentsJson { get; set; }
+    public string? OnboardingChecklistJson { get; set; }
+    public string? FacePhotoUrl { get; set; }
+    public string? FaceDescriptorJson { get; set; }
     public string? TaxCode { get; set; }
     public string? SocialInsuranceNo { get; set; }
     public int DependentCount { get; set; } = 0;
@@ -95,6 +107,12 @@ public class Employee
     public DateOnly? TerminationDate { get; set; }
     public string Status { get; set; } = "Probation";
     public decimal BaseSalary { get; set; } = 0.00m;
+    public string EmploymentType { get; set; } = "Official"; // Probation, Official, PartTime, Intern
+    public string SalaryType { get; set; } = "Gross"; // Gross, Net
+    public decimal? InsuranceSalary { get; set; }
+    public decimal ProbationRate { get; set; } = 85.00m;
+    public decimal? HourlyRate { get; set; }
+    public bool HasTaxCommitment08 { get; set; } = false;
     public string? BankAccountNo { get; set; }
     public string? BankName { get; set; }
 
@@ -115,6 +133,23 @@ public class Employee
     public ICollection<ApprovalRequest> ApprovalRequests { get; set; } = new List<ApprovalRequest>();
     public ICollection<ApprovalStep> ApprovalSteps { get; set; } = new List<ApprovalStep>();
     public ICollection<Payslip> Payslips { get; set; } = new List<Payslip>();
+    public ICollection<EmployeeHistory> Histories { get; set; } = new List<EmployeeHistory>();
+}
+
+public class EmployeeHistory
+{
+    public int Id { get; set; }
+    public int EmployeeId { get; set; }
+    public string EventType { get; set; } = string.Empty;
+    public DateOnly EffectiveDate { get; set; }
+    public string? OldValueJson { get; set; }
+    public string? NewValueJson { get; set; }
+    public string? Note { get; set; }
+    public int? CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public Employee Employee { get; set; } = null!;
+    public User? CreatedByUser { get; set; }
 }
 
 public class User
@@ -125,6 +160,9 @@ public class User
     public string Email { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
+    public bool MustChangePassword { get; set; } = false;
+    public string? PasswordResetToken { get; set; }
+    public DateTime? PasswordResetExpiry { get; set; }
     public DateTime? LastLoginAt { get; set; }
     public string? RefreshToken { get; set; }
     public DateTime? RefreshTokenExpiry { get; set; }
@@ -174,6 +212,19 @@ public class Notification
     public User User { get; set; } = null!;
 }
 
+public class SystemSetting
+{
+    public int Id { get; set; }
+    public string SettingKey { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
+    public string ValueJson { get; set; } = "{}";
+    public string? Description { get; set; }
+    public int? UpdatedBy { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    public User? UpdatedByUser { get; set; }
+}
+
 public class AuditLog
 {
     public int Id { get; set; }
@@ -188,5 +239,39 @@ public class AuditLog
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public User? User { get; set; }
+}
+
+public class EmployeeAsset
+{
+    public int Id { get; set; }
+    public int EmployeeId { get; set; }
+    public string AssetCode { get; set; } = string.Empty;
+    public string AssetName { get; set; } = string.Empty;
+    public string Category { get; set; } = "Laptop";
+    public string? SerialNumber { get; set; }
+    public DateOnly AssignedDate { get; set; }
+    public DateOnly? ReturnedDate { get; set; }
+    public string Status { get; set; } = "Assigned"; // Assigned, Returned, Lost
+    public string? Note { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? UpdatedAt { get; set; }
+
+    public Employee Employee { get; set; } = null!;
+}
+
+public class CompanyAnnouncement
+{
+    public int Id { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Content { get; set; } = string.Empty;
+    public string? AttachmentUrl { get; set; }
+    public bool IsPinned { get; set; }
+    public int? TargetDepartmentId { get; set; }
+    public int CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? ExpiresAt { get; set; }
+
+    public Department? TargetDepartment { get; set; }
+    public User CreatedByUser { get; set; } = null!;
 }
 

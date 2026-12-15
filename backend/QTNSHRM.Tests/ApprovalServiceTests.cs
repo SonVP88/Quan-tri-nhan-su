@@ -25,8 +25,8 @@ public class ApprovalServiceTests
             Title: "Nghỉ phép 2 ngày",
             Reason: "Việc gia đình",
             LeaveTypeId: 1,
-            StartDate: new DateOnly(2026, 12, 20),
-            EndDate: new DateOnly(2026, 12, 21),
+            StartDate: new DateOnly(2026, 12, 21),
+            EndDate: new DateOnly(2026, 12, 22),
             TotalDays: 2m
         ));
 
@@ -138,8 +138,8 @@ public class ApprovalServiceTests
             Title: "Nghỉ 2 ngày",
             Reason: "Cá nhân",
             LeaveTypeId: 1,
-            StartDate: new DateOnly(2026, 12, 20),
-            EndDate: new DateOnly(2026, 12, 21),
+            StartDate: new DateOnly(2026, 12, 21),
+            EndDate: new DateOnly(2026, 12, 22),
             TotalDays: 2m
         ));
 
@@ -193,6 +193,57 @@ public class ApprovalServiceTests
         await ctx.SaveChangesAsync();
 
         await Assert.ThrowsAsync<AppException>(() => devService.CancelAsync(created.Id, "Muốn hủy sau khi chốt lương"));
+    }
+
+    [Theory]
+    [InlineData(3_000_000, new[] { "DirectManager", "CB" })]
+    [InlineData(12_000_000, new[] { "DirectManager", "CB", "HR" })]
+    [InlineData(25_000_000, new[] { "DirectManager", "CB", "SuperAdmin" })]
+    public async Task CreateFinanceRequest_RoutesByAmountThreshold(decimal amount, string[] expectedRoles)
+    {
+        using var ctx = TestDbFactory.CreateInMemoryContext();
+        var devService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 3, EmployeeId = 3, Role = "Employee" });
+
+        var created = await devService.CreateAsync(new CreateApprovalRequestDto(
+            RequestType: "Payment",
+            Title: $"Thanh toán {amount:N0}",
+            Reason: "Chi phí dự án",
+            TotalAmount: amount
+        ));
+
+        Assert.Equal("Finance", created.Category);
+        Assert.Equal("Unpaid", created.PaymentStatus);
+        Assert.Equal(expectedRoles, created.Steps.Select(s => s.StepRole).ToArray());
+    }
+
+    [Fact]
+    public async Task ApproveFinanceRequest_AndMarkPaid_TransitionsPaymentStatus()
+    {
+        using var ctx = TestDbFactory.CreateInMemoryContext();
+        var devService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 3, EmployeeId = 3, Role = "Employee" });
+        var mgrService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 2, EmployeeId = 2, Role = "Manager" });
+        var cbService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 4, EmployeeId = 4, Role = "CB" });
+
+        var created = await devService.CreateAsync(new CreateApprovalRequestDto(
+            RequestType: "Reimbursement",
+            Title: "Hoàn ứng tiếp khách",
+            Reason: "Tiếp khách hàng",
+            Items: new[] { new ExpenseLineItemDto("Ăn trưa", 2, 1_500_000m, 3_000_000m) }
+        ));
+
+        Assert.Equal(3_000_000m, created.TotalAmount);
+        Assert.Equal("Unpaid", created.PaymentStatus);
+
+        await mgrService.ApproveAsync(created.Id, "Duyệt");
+        var approved = await cbService.ApproveAsync(created.Id, "Hợp lệ");
+
+        Assert.Equal("Approved", approved.Status);
+        Assert.Equal("Unpaid", approved.PaymentStatus);
+
+        var paid = await cbService.MarkPaidAsync(created.Id, new MarkPaidRequest("/uploads/unc.png", "FT26349001"));
+        Assert.Equal("Paid", paid.PaymentStatus);
+        Assert.Equal("/uploads/unc.png", paid.PaymentProofUrl);
+        Assert.NotNull(paid.PaidAt);
     }
 }
 

@@ -12,10 +12,12 @@ namespace QTNSHRM.Controllers;
 public class ApprovalsController : ControllerBase
 {
     private readonly IApprovalService _approvalService;
+    private readonly IWebHostEnvironment _env;
 
-    public ApprovalsController(IApprovalService approvalService)
+    public ApprovalsController(IApprovalService approvalService, IWebHostEnvironment env)
     {
         _approvalService = approvalService;
+        _env = env;
     }
 
     [HttpGet("center")]
@@ -32,6 +34,114 @@ public class ApprovalsController : ControllerBase
     {
         var data = await _approvalService.GetByIdAsync(id, cancellationToken);
         return Ok(ApiResponse<ApprovalRequestDto>.Ok(data));
+    }
+
+    [HttpPost("preview-flow")]
+    [RequirePermission(Permissions.ApprovalsSubmit)]
+    public async Task<ActionResult<ApiResponse<PreviewApprovalFlowResponse>>> PreviewFlow(
+        [FromBody] PreviewApprovalFlowRequest request,
+        CancellationToken cancellationToken)
+    {
+        var data = await _approvalService.PreviewFlowAsync(request, cancellationToken);
+        return Ok(ApiResponse<PreviewApprovalFlowResponse>.Ok(data));
+    }
+
+    [HttpPost("upload")]
+    [RequirePermission(Permissions.ApprovalsSubmit)]
+    [RequestSizeLimit(10 * 1024 * 1024)]
+    public async Task<ActionResult<ApiResponse<AttachmentItemDto>>> UploadAttachment(
+        IFormFile file,
+        CancellationToken cancellationToken)
+    {
+        if (file is null || file.Length == 0)
+            throw new AppException("Vui lòng chọn tệp đính kèm.");
+
+        if (file.Length > 10 * 1024 * 1024)
+            throw new AppException("Dung lượng tệp không được vượt quá 10MB.");
+
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".pdf", ".jpg", ".jpeg", ".png", ".xlsx", ".docx" };
+        var ext = Path.GetExtension(file.FileName);
+        if (!allowed.Contains(ext))
+            throw new AppException("Chỉ chấp nhận tệp định dạng .pdf, .jpg, .jpeg, .png, .xlsx, .docx.");
+
+        var monthFolder = VietnamTimeHelper.Now().ToString("yyyyMM");
+        var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
+        var uploadDir = Path.Combine(webRoot, "uploads", "approvals", monthFolder);
+        Directory.CreateDirectory(uploadDir);
+
+        var safeFileName = $"{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}{ext.ToLowerInvariant()}";
+        var filePath = Path.Combine(uploadDir, safeFileName);
+        await using (var stream = new FileStream(filePath, FileMode.Create))
+        {
+            await file.CopyToAsync(stream, cancellationToken);
+        }
+
+        var dto = new AttachmentItemDto(
+            file.FileName,
+            $"/uploads/approvals/{monthFolder}/{safeFileName}",
+            file.Length,
+            file.ContentType ?? "application/octet-stream"
+        );
+        return Ok(ApiResponse<AttachmentItemDto>.Ok(dto, "Tải tệp đính kèm thành công."));
+    }
+
+    [HttpPost("{id:int}/mark-paid")]
+    [Authorize(Roles = "CB,SuperAdmin")]
+    public async Task<ActionResult<ApiResponse<ApprovalRequestDto>>> MarkPaid(
+        int id,
+        [FromBody] MarkPaidRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _approvalService.MarkPaidAsync(id, request ?? new MarkPaidRequest(null, null), cancellationToken);
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã xác nhận chi tiền thành công."));
+    }
+
+    [HttpGet("finance-summary")]
+    [Authorize(Roles = "CB,SuperAdmin,HR")]
+    public async Task<ActionResult<ApiResponse<FinanceSummaryResponse>>> GetFinanceSummary(
+        [FromQuery] int? month,
+        [FromQuery] int? year,
+        CancellationToken cancellationToken)
+    {
+        var data = await _approvalService.GetFinanceSummaryAsync(month, year, cancellationToken);
+        return Ok(ApiResponse<FinanceSummaryResponse>.Ok(data));
+    }
+
+    [HttpGet("{id:int}/export-pdf")]
+    [RequirePermission(Permissions.ApprovalsView)]
+    public async Task<IActionResult> ExportPdf(
+        int id,
+        [FromServices] IExcelPdfService excelPdfService,
+        CancellationToken cancellationToken)
+    {
+        var bytes = await excelPdfService.ExportApprovalPdfAsync(id, cancellationToken);
+        return File(bytes, "application/pdf", $"PhieuPheDuyet_{id}.pdf");
+    }
+
+    [HttpGet("delegations")]
+    [RequirePermission(Permissions.ApprovalsView)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<ApprovalDelegationDto>>>> GetDelegations(CancellationToken cancellationToken)
+    {
+        var data = await _approvalService.GetMyDelegationsAsync(cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<ApprovalDelegationDto>>.Ok(data));
+    }
+
+    [HttpPost("delegations")]
+    [RequirePermission(Permissions.ApprovalsApprove)]
+    public async Task<ActionResult<ApiResponse<ApprovalDelegationDto>>> CreateDelegation(
+        [FromBody] UpsertDelegationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var created = await _approvalService.CreateDelegationAsync(request, cancellationToken);
+        return Ok(ApiResponse<ApprovalDelegationDto>.Ok(created, "Thiết lập ủy quyền duyệt thành công."));
+    }
+
+    [HttpDelete("delegations/{id:int}")]
+    [RequirePermission(Permissions.ApprovalsApprove)]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteDelegation(int id, CancellationToken cancellationToken)
+    {
+        await _approvalService.DeleteDelegationAsync(id, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { }, "Đã hủy ủy quyền duyệt."));
     }
 
     [HttpPost]
@@ -66,6 +176,17 @@ public class ApprovalsController : ControllerBase
         return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã từ chối đơn."));
     }
 
+    [HttpPost("{id:int}/withdraw")]
+    [RequirePermission(Permissions.ApprovalsSubmit)]
+    public async Task<ActionResult<ApiResponse<ApprovalRequestDto>>> Withdraw(
+        int id,
+        [FromBody] ApprovalActionRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _approvalService.WithdrawAsync(id, request?.Comment, cancellationToken);
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã thu hồi đơn thành công."));
+    }
+
     [HttpPost("{id:int}/cancel")]
     [RequirePermission(Permissions.ApprovalsSubmit)]
     public async Task<ActionResult<ApiResponse<ApprovalRequestDto>>> Cancel(
@@ -74,7 +195,18 @@ public class ApprovalsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _approvalService.CancelAsync(id, request?.Comment, cancellationToken);
-        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã thu hồi/hủy đơn thành công."));
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã hủy đơn thành công."));
+    }
+
+    [HttpPost("batch-action")]
+    [RequirePermission(Permissions.ApprovalsApprove)]
+    public async Task<ActionResult<ApiResponse<BatchApprovalActionResponse>>> BatchAction(
+        [FromBody] BatchApprovalActionRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _approvalService.BatchActionAsync(request, cancellationToken);
+        return Ok(ApiResponse<BatchApprovalActionResponse>.Ok(result,
+            $"Đã xử lý {result.SuccessCount}/{result.TotalRequested} đơn thành công."));
     }
 }
 

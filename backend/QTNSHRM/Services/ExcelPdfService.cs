@@ -20,7 +20,9 @@ public interface IExcelPdfService
     Task<EmployeeImportResultDto> ImportEmployeesAsync(Stream fileStream, CancellationToken cancellationToken = default);
     Task<byte[]> ExportAttendanceMatrixAsync(int month, int year, int? departmentId, CancellationToken cancellationToken = default);
     Task<byte[]> ExportPayrollExcelAsync(int periodId, CancellationToken cancellationToken = default);
+    Task<byte[]> ExportBankTransferExcelAsync(int periodId, CancellationToken cancellationToken = default);
     Task<byte[]> ExportPayslipPdfAsync(int payslipId, CancellationToken cancellationToken = default);
+    Task<byte[]> ExportApprovalPdfAsync(int approvalId, CancellationToken cancellationToken = default);
 }
 
 public class ExcelPdfService : IExcelPdfService
@@ -29,17 +31,20 @@ public class ExcelPdfService : IExcelPdfService
     private readonly IAttendanceService _attendanceService;
     private readonly IPayrollService _payrollService;
     private readonly ICurrentUserProvider _currentUser;
+    private readonly ISystemSettingService? _settingService;
 
     public ExcelPdfService(
         QTNSHRMDbContext dbContext,
         IAttendanceService attendanceService,
         IPayrollService payrollService,
-        ICurrentUserProvider currentUser)
+        ICurrentUserProvider currentUser,
+        ISystemSettingService? settingService = null)
     {
         _dbContext = dbContext;
         _attendanceService = attendanceService;
         _payrollService = payrollService;
         _currentUser = currentUser;
+        _settingService = settingService;
     }
 
     public byte[] GenerateEmployeeImportTemplate()
@@ -329,6 +334,9 @@ public class ExcelPdfService : IExcelPdfService
     public async Task<byte[]> ExportPayslipPdfAsync(int payslipId, CancellationToken cancellationToken = default)
     {
         var ps = await _payrollService.GetPayslipByIdAsync(payslipId, cancellationToken);
+        var company = _settingService is not null
+            ? await _settingService.GetAsync<Models.CompanyProfileSettings>(SettingKeys.CompanyProfile, cancellationToken)
+            : new Models.CompanyProfileSettings();
 
         var document = Document.Create(container =>
         {
@@ -340,7 +348,8 @@ public class ExcelPdfService : IExcelPdfService
 
                 page.Header().Column(col =>
                 {
-                    col.Item().Text("CÔNG TY CỔ PHẦN CÔNG NGHỆ QTNSHRM").Bold().FontSize(13).FontColor("#3370FF");
+                    col.Item().Text(company.CompanyName).Bold().FontSize(13).FontColor("#3370FF");
+                    col.Item().Text($"MST: {company.TaxCode} · {company.Address}").FontSize(8.5f).FontColor("#646A73");
                     col.Item().Text($"PHIẾU LƯƠNG CÁ NHÂN - THÁNG {ps.Month:00}/{ps.Year}").Bold().FontSize(16);
                     col.Item().PaddingTop(4).LineHorizontal(1).LineColor("#DEE0E3");
                 });
@@ -403,6 +412,131 @@ public class ExcelPdfService : IExcelPdfService
         });
 
         return document.GeneratePdf();
+    }
+
+    public async Task<byte[]> ExportApprovalPdfAsync(int approvalId, CancellationToken cancellationToken = default)
+    {
+        var req = await _dbContext.ApprovalRequests
+            .AsNoTracking()
+            .Include(r => r.Requester).ThenInclude(e => e.Department)
+            .Include(r => r.Steps).ThenInclude(s => s.Approver)
+            .FirstOrDefaultAsync(r => r.Id == approvalId, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy đơn phê duyệt Id = {approvalId}.");
+
+        var company = _settingService is not null
+            ? await _settingService.GetAsync<Models.CompanyProfileSettings>(SettingKeys.CompanyProfile, cancellationToken)
+            : new Models.CompanyProfileSettings();
+
+        var doc = Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.Margin(28);
+                page.DefaultTextStyle(x => x.FontSize(10.5f).FontFamily("Arial"));
+
+                page.Header().Column(col =>
+                {
+                    col.Item().Text(company.CompanyName).Bold().FontSize(13).FontColor("#3370FF");
+                    col.Item().Text($"MST: {company.TaxCode} · {company.Address}").FontSize(8.5f).FontColor("#646A73");
+                    col.Item().Text($"PHIẾU ĐỀ NGHỊ & PHÊ DUYỆT (#{req.RequestCode})").Bold().FontSize(15).FontColor("#1F2329");
+                    col.Item().PaddingBottom(8).LineHorizontal(1).LineColor("#DEE0E3");
+                });
+
+                page.Content().PaddingVertical(10).Column(col =>
+                {
+                    col.Spacing(8);
+                    col.Item().Text($"Tiêu đề: {req.Title}").Bold().FontSize(12);
+                    col.Item().Text($"Người đề nghị: {req.Requester.FullName} ({req.Requester.EmployeeCode}) · Phòng ban: {req.Requester.Department.DepartmentName}");
+                    col.Item().Text($"Nhóm / Loại đơn: {req.Category} / {req.RequestType} · Trạng thái: {req.Status} · Ngày gửi: {req.SubmittedAt:dd/MM/yyyy HH:mm}");
+                    if (req.TotalAmount.HasValue && req.TotalAmount.Value > 0)
+                        col.Item().Text($"Tổng số tiền: {req.TotalAmount.Value:N0} VNĐ (Thanh toán: {req.PaymentStatus})").Bold().FontColor("#3370FF");
+                    if (!string.IsNullOrWhiteSpace(req.Reason))
+                        col.Item().Text($"Lý do / Diễn giải: {req.Reason}");
+
+                    col.Item().PaddingTop(8).Text("LỊCH SỬ XÁC NHẬN & CHỮ KÝ CÁC CẤP").Bold().FontSize(11);
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(cols =>
+                        {
+                            cols.ConstantColumn(45);
+                            cols.RelativeColumn(2);
+                            cols.RelativeColumn(1.5f);
+                            cols.RelativeColumn(1.2f);
+                            cols.RelativeColumn(2);
+                        });
+
+                        table.Header(h =>
+                        {
+                            h.Cell().Background("#F5F6F7").Padding(5).Text("Bước").Bold();
+                            h.Cell().Background("#F5F6F7").Padding(5).Text("Người duyệt").Bold();
+                            h.Cell().Background("#F5F6F7").Padding(5).Text("Vai trò").Bold();
+                            h.Cell().Background("#F5F6F7").Padding(5).Text("Trạng thái").Bold();
+                            h.Cell().Background("#F5F6F7").Padding(5).Text("Ghi chú / Thời gian").Bold();
+                        });
+
+                        foreach (var s in req.Steps.OrderBy(x => x.StepOrder))
+                        {
+                            table.Cell().BorderBottom(0.5f).BorderColor("#DEE0E3").Padding(5).Text($"#{s.StepOrder}");
+                            table.Cell().BorderBottom(0.5f).BorderColor("#DEE0E3").Padding(5).Text(s.Approver.FullName);
+                            table.Cell().BorderBottom(0.5f).BorderColor("#DEE0E3").Padding(5).Text(s.StepRole ?? "");
+                            table.Cell().BorderBottom(0.5f).BorderColor("#DEE0E3").Padding(5).Text(s.Status);
+                            table.Cell().BorderBottom(0.5f).BorderColor("#DEE0E3").Padding(5).Text($"{s.Comment ?? "—"} ({(s.ActionAt.HasValue ? s.ActionAt.Value.ToString("dd/MM/yyyy HH:mm") : "Chờ xử lý")})");
+                        }
+                    });
+                });
+
+                page.Footer().AlignCenter().Text("Phiếu phê duyệt được xuất tự động từ hệ thống QTNSHRM").FontSize(9).FontColor("#8F959E");
+            });
+        });
+
+        return doc.GeneratePdf();
+    }
+
+    public async Task<byte[]> ExportBankTransferExcelAsync(int periodId, CancellationToken cancellationToken = default)
+    {
+        var period = await _dbContext.PayrollPeriods.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy kỳ lương Id = {periodId}.");
+
+        var slips = await _dbContext.Payslips.AsNoTracking()
+            .Include(p => p.Employee)
+            .Where(p => p.PayrollPeriodId == periodId && p.NetSalary > 0)
+            .OrderBy(p => p.Employee.EmployeeCode)
+            .ToListAsync(cancellationToken);
+
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("ChuyenKhoan_NH");
+
+        var headers = new[] { "STT", "Họ tên", "Số tài khoản", "Ngân hàng", "Số tiền thực lĩnh", "Nội dung CK" };
+        for (int i = 0; i < headers.Length; i++)
+        {
+            var cell = ws.Cell(1, i + 1);
+            cell.Value = headers[i];
+            cell.Style.Font.Bold = true;
+            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#3370FF");
+            cell.Style.Font.FontColor = XLColor.White;
+        }
+
+        var label = period.PeriodType == "Bonus" ? $"Thuong T{period.Month:00}/{period.Year}" : $"Luong T{period.Month:00}/{period.Year}";
+        int row = 2;
+        int idx = 1;
+        foreach (var s in slips)
+        {
+            ws.Cell(row, 1).Value = idx++;
+            ws.Cell(row, 2).Value = s.Employee.FullName;
+            ws.Cell(row, 3).Value = s.Employee.BankAccountNo ?? "";
+            ws.Cell(row, 4).Value = s.Employee.BankName ?? "";
+            ws.Cell(row, 5).Value = s.NetSalary;
+            ws.Cell(row, 5).Style.NumberFormat.Format = "#,##0";
+            ws.Cell(row, 6).Value = $"Thanh toan {label} - {s.Employee.EmployeeCode}";
+            row++;
+        }
+
+        ws.Columns().AdjustToContents();
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
     }
 }
 

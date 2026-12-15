@@ -84,5 +84,68 @@ public class AttendanceController : ControllerBase
         var updated = await _attendanceService.UpsertManualLogAsync(request, cancellationToken);
         return Ok(ApiResponse<AttendanceLogDto>.Ok(updated, "Cập nhật log công thành công."));
     }
+
+    [HttpGet("current-ip")]
+    public ActionResult<ApiResponse<object>> GetCurrentIp([FromServices] QTNSHRM.Provider.ICurrentUserProvider currentUser)
+    {
+        return Ok(ApiResponse<object>.Ok(new { ip = currentUser.IpAddress ?? "127.0.0.1" }));
+    }
+
+    [HttpGet("network-status")]
+    [RequirePermission(Permissions.AttendanceView)]
+    public async Task<ActionResult<ApiResponse<NetworkCheckDto>>> GetNetworkStatus(CancellationToken cancellationToken)
+    {
+        var data = await _attendanceService.GetNetworkStatusAsync(cancellationToken);
+        return Ok(ApiResponse<NetworkCheckDto>.Ok(data));
+    }
+
+    [HttpGet("office-locations")]
+    [RequirePermission(Permissions.AttendanceView)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<OfficeLocationDto>>>> GetOfficeLocations(CancellationToken cancellationToken)
+    {
+        var data = await _attendanceService.GetOfficeLocationsAsync(cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<OfficeLocationDto>>.Ok(data));
+    }
+
+    [HttpPost("office-locations")]
+    [Authorize(Roles = "SuperAdmin,HR")]
+    public async Task<ActionResult<ApiResponse<OfficeLocationDto>>> CreateOfficeLocation(
+        [FromBody] UpsertOfficeLocationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var created = await _attendanceService.CreateOfficeLocationAsync(request, cancellationToken);
+        return Ok(ApiResponse<OfficeLocationDto>.Ok(created, "Thêm cấu hình văn phòng / Wi-Fi thành công."));
+    }
+
+    [HttpPut("office-locations/{id:int}")]
+    [Authorize(Roles = "SuperAdmin,HR")]
+    public async Task<ActionResult<ApiResponse<OfficeLocationDto>>> UpdateOfficeLocation(
+        int id,
+        [FromBody] UpsertOfficeLocationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _attendanceService.UpdateOfficeLocationAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<OfficeLocationDto>.Ok(updated, "Cập nhật cấu hình văn phòng / Wi-Fi thành công."));
+    }
+
+    [HttpDelete("office-locations/{id:int}")]
+    [Authorize(Roles = "SuperAdmin,HR")]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteOfficeLocation(int id, CancellationToken cancellationToken)
+    {
+        await _attendanceService.DeleteOfficeLocationAsync(id, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { }, "Đã xóa cấu hình văn phòng."));
+    }
+
+    [HttpPost("leave-balances/rollover")]
+    [Authorize(Roles = "SuperAdmin,HR")]
+    public async Task<ActionResult<ApiResponse<LeaveRolloverResultDto>>> RolloverLeaveBalances(
+        [FromQuery] int fromYear,
+        [FromQuery] int toYear,
+        [FromServices] ILeaveService leaveService,
+        CancellationToken cancellationToken)
+    {
+        var result = await leaveService.RolloverLeaveBalancesAsync(fromYear, toYear, cancellationToken);
+        return Ok(ApiResponse<LeaveRolloverResultDto>.Ok(result, $"Đã chuyển phép tồn từ năm {fromYear} sang {toYear} cho {result.ProcessedEmployees} nhân viên."));
+    }
 }
 

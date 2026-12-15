@@ -127,9 +127,12 @@ public class PayrollServiceTests
     public async Task LockPeriod_BlocksSubsequentCalculationAndAdjustment()
     {
         using var ctx = TestDbFactory.CreateInMemoryContext();
-        var service = CreateService(ctx, new FakeCurrentUserProvider { Role = "CB" });
+        var service = CreateService(ctx, new FakeCurrentUserProvider { UserId = 1, Role = "CB" });
+        var hrService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 4, Role = "HR" });
         var period = await service.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 6, 22m));
         var payslips = await service.CalculatePeriodAsync(period.Id);
+        await service.SubmitPeriodAsync(period.Id);
+        await hrService.ApprovePeriodAsync(period.Id, "OK");
         await service.LockPeriodAsync(period.Id);
 
         await Assert.ThrowsAsync<AppException>(() => service.CalculatePeriodAsync(period.Id));
@@ -148,6 +151,75 @@ public class PayrollServiceTests
 
         var devService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 3, EmployeeId = 3, Role = "Employee" });
         await Assert.ThrowsAsync<ForbiddenException>(() => devService.GetPayslipByIdAsync(managerSlip.Id));
+    }
+
+    [Fact]
+    public async Task CalculatePeriod_MultiTierModes_ProbationNetAndPartTime()
+    {
+        using var ctx = TestDbFactory.CreateInMemoryContext();
+
+        // Emp 6: Probation 85% of 20M = 17M, no Commitment 08 -> 10% flat tax = 1.7M, Net = 15.3M
+        ctx.Employees.Add(new Employee
+        {
+            Id = 6, EmployeeCode = "NV006", FullName = "Probation Emp", Email = "prob@qtnshrm.vn",
+            DepartmentId = 1, PositionId = 1, DefaultShiftId = 1, HireDate = new DateOnly(2026, 4, 1),
+            Status = "Probation", EmploymentType = "Probation", SalaryType = "Gross", ProbationRate = 85m,
+            HasTaxCommitment08 = false, BaseSalary = 20_000_000m
+        });
+
+        // Emp 7: Official Net = 20M (0 dependents, InsuranceSalary = 10M)
+        ctx.Employees.Add(new Employee
+        {
+            Id = 7, EmployeeCode = "NV007", FullName = "Net Emp", Email = "net@qtnshrm.vn",
+            DepartmentId = 1, PositionId = 1, DefaultShiftId = 1, HireDate = new DateOnly(2025, 1, 1),
+            Status = "Official", EmploymentType = "Official", SalaryType = "Net",
+            BaseSalary = 20_000_000m, InsuranceSalary = 10_000_000m, DependentCount = 0
+        });
+
+        // Emp 8: PartTime 100k/h for 80 hours = 8M, Commitment 08 = true -> 0 tax, Net = 8M
+        ctx.Employees.Add(new Employee
+        {
+            Id = 8, EmployeeCode = "NV008", FullName = "PartTime Emp", Email = "pt@qtnshrm.vn",
+            DepartmentId = 1, PositionId = 1, DefaultShiftId = 1, HireDate = new DateOnly(2026, 1, 1),
+            Status = "Official", EmploymentType = "PartTime", SalaryType = "Gross",
+            HourlyRate = 100_000m, HasTaxCommitment08 = true, BaseSalary = 0m
+        });
+
+        for (int day = 1; day <= 10; day++)
+        {
+            ctx.AttendanceLogs.Add(new AttendanceLog
+            {
+                EmployeeId = 8, WorkShiftId = 1, WorkDate = new DateOnly(2026, 4, day),
+                WorkHours = 8m, Status = "Present"
+            });
+        }
+        await ctx.SaveChangesAsync();
+
+        var service = CreateService(ctx, new FakeCurrentUserProvider { UserId = 1, Role = "CB" });
+        var period = await service.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 4, 22m));
+        var payslips = await service.CalculatePeriodAsync(period.Id);
+
+        var probSlip = payslips.Single(p => p.EmployeeId == 6);
+        Assert.Equal("Probation", probSlip.EmploymentTypeSnapshot);
+        Assert.Equal("Flat10Percent", probSlip.TaxCalculationMethod);
+        Assert.Equal(17_000_000m, probSlip.GrossSalary);
+        Assert.Equal(1_700_000m, probSlip.PIT_Tax);
+        Assert.Equal(15_300_000m, probSlip.NetSalary);
+        Assert.Equal(0m, probSlip.BHXH_Employee);
+
+        var netSlip = payslips.Single(p => p.EmployeeId == 7);
+        Assert.Equal("Net", netSlip.SalaryTypeSnapshot);
+        Assert.Equal("Progressive", netSlip.TaxCalculationMethod);
+        Assert.Equal(20_000_000m, netSlip.NetSalary);
+        Assert.Equal(1_050_000m, netSlip.BHXH_Employee + netSlip.BHYT_Employee + netSlip.BHTN_Employee);
+        Assert.True(netSlip.GrossSalary > 21_050_000m);
+
+        var ptSlip = payslips.Single(p => p.EmployeeId == 8);
+        Assert.Equal("PartTime", ptSlip.EmploymentTypeSnapshot);
+        Assert.Equal("Exempt", ptSlip.TaxCalculationMethod);
+        Assert.Equal(8_000_000m, ptSlip.GrossSalary);
+        Assert.Equal(0m, ptSlip.PIT_Tax);
+        Assert.Equal(8_000_000m, ptSlip.NetSalary);
     }
 }
 

@@ -60,7 +60,10 @@ public class EmployeesController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _employeeService.UpdateAsync(id, request, cancellationToken);
-        return Ok(ApiResponse<Employee360Dto>.Ok(updated, "Cập nhật hồ sơ nhân viên thành công."));
+        var msg = updated.UnreturnedAssetWarnings is { Count: > 0 }
+            ? $"Cập nhật hồ sơ thành công. CẢNH BÁO: Nhân viên còn {updated.UnreturnedAssetWarnings.Count} tài sản chưa thu hồi!"
+            : "Cập nhật hồ sơ nhân viên thành công.";
+        return Ok(ApiResponse<Employee360Dto>.Ok(updated, msg));
     }
 
     [HttpDelete("{id:int}")]
@@ -69,6 +72,28 @@ public class EmployeesController : ControllerBase
     {
         await _employeeService.DeleteAsync(id, cancellationToken);
         return Ok(ApiResponse<object>.Ok(new { }, "Đã chuyển trạng thái nhân viên sang Nghỉ việc."));
+    }
+
+    [HttpPost("{id:int}/register-face")]
+    [Authorize]
+    public async Task<ActionResult<ApiResponse<Employee360Dto>>> RegisterFace(
+        int id,
+        [FromBody] RegisterFaceRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _employeeService.RegisterFaceAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<Employee360Dto>.Ok(updated, "Đăng ký khuôn mặt chấm công thành công."));
+    }
+
+    [HttpPut("{id:int}/checklist")]
+    [RequirePermission(Permissions.EmployeesManage)]
+    public async Task<ActionResult<ApiResponse<Employee360Dto>>> UpdateChecklist(
+        int id,
+        [FromBody] UpdateChecklistRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _employeeService.UpdateChecklistAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<Employee360Dto>.Ok(updated, "Đã cập nhật checklist."));
     }
 
     [HttpGet("import-template")]
@@ -89,6 +114,48 @@ public class EmployeesController : ControllerBase
         await using var stream = file.OpenReadStream();
         var result = await _excelPdfService.ImportEmployeesAsync(stream, cancellationToken);
         return Ok(ApiResponse<EmployeeImportResultDto>.Ok(result, $"Đã import {result.ImportedCount} nhân viên, lỗi {result.FailedCount} dòng."));
+    }
+
+    [HttpGet("{id:int}/assets")]
+    [Authorize]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<EmployeeAssetDto>>>> GetAssets(int id, CancellationToken cancellationToken)
+    {
+        var data = await _employeeService.GetAssetsAsync(id, cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<EmployeeAssetDto>>.Ok(data));
+    }
+
+    [HttpPost("{id:int}/assets")]
+    [RequirePermission(Permissions.EmployeesManage)]
+    public async Task<ActionResult<ApiResponse<EmployeeAssetDto>>> CreateAsset(
+        int id,
+        [FromBody] UpsertEmployeeAssetRequest request,
+        CancellationToken cancellationToken)
+    {
+        var created = await _employeeService.CreateAssetAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<EmployeeAssetDto>.Ok(created, "Cấp phát tài sản thành công."));
+    }
+
+    [HttpPut("{id:int}/assets/{assetId:int}")]
+    [RequirePermission(Permissions.EmployeesManage)]
+    public async Task<ActionResult<ApiResponse<EmployeeAssetDto>>> UpdateAsset(
+        int id,
+        int assetId,
+        [FromBody] UpsertEmployeeAssetRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _employeeService.UpdateAssetAsync(id, assetId, request, cancellationToken);
+        return Ok(ApiResponse<EmployeeAssetDto>.Ok(updated, "Cập nhật trạng thái tài sản thành công."));
+    }
+
+    [HttpDelete("{id:int}/assets/{assetId:int}")]
+    [RequirePermission(Permissions.EmployeesManage)]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteAsset(
+        int id,
+        int assetId,
+        CancellationToken cancellationToken)
+    {
+        await _employeeService.DeleteAssetAsync(id, assetId, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { }, "Đã xóa bản ghi tài sản."));
     }
 }
 

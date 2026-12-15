@@ -52,6 +52,8 @@ public class ReminderBackgroundService : BackgroundService
         var dbContext = scope.ServiceProvider.GetRequiredService<QTNSHRMDbContext>();
         var hubContext = scope.ServiceProvider.GetRequiredService<IHubContext<NotificationHub>>();
         var emailService = scope.ServiceProvider.GetRequiredService<IEmailService>();
+        var settingService = scope.ServiceProvider.GetRequiredService<ISystemSettingService>();
+        var autoRules = await settingService.GetAsync<Models.AutomationRulesSettings>(SettingKeys.AutomationRules, cancellationToken);
 
         var nowVn = VietnamTimeHelper.Now();
         var today = DateOnly.FromDateTime(nowVn);
@@ -69,8 +71,10 @@ public class ReminderBackgroundService : BackgroundService
             .Where(u => u.EmployeeId != null && u.IsActive)
             .ToDictionaryAsync(u => u.EmployeeId!.Value, u => u.Id, cancellationToken);
 
-        // 1. Scan Contracts expiring in 30, 15, or 7 days (or <= 30 days)
-        var threshold30 = today.AddDays(30);
+        // 1. Scan Contracts expiring using dynamic Automation.Rules
+        var alertDays = autoRules.ContractExpiryAlertDays.Count > 0 ? autoRules.ContractExpiryAlertDays : new List<int> { 30, 15, 7 };
+        var maxAlertDays = alertDays.Max();
+        var threshold30 = today.AddDays(maxAlertDays);
         var expiringContracts = await dbContext.Contracts
             .AsNoTracking()
             .Include(c => c.Employee)
@@ -82,7 +86,7 @@ public class ReminderBackgroundService : BackgroundService
         foreach (var c in expiringContracts)
         {
             int daysLeft = c.EndDate!.Value.DayNumber - today.DayNumber;
-            if (daysLeft is not (30 or 15 or 7 or <= 7))
+            if (!alertDays.Contains(daysLeft) && daysLeft > alertDays.Min())
                 continue;
 
             var targetUserIds = new HashSet<int>(hrUserIds);

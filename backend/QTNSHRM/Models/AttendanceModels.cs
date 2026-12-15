@@ -4,13 +4,17 @@ public record CheckInRequest(
     bool IsWfh = false,
     double? Latitude = null,
     double? Longitude = null,
-    string? Notes = null
+    string? Notes = null,
+    string? PhotoBase64 = null,
+    double[]? FaceDescriptor = null
 );
 
 public record CheckOutRequest(
     double? Latitude = null,
     double? Longitude = null,
-    string? Notes = null
+    string? Notes = null,
+    string? PhotoBase64 = null,
+    double[]? FaceDescriptor = null
 );
 
 public record AttendanceLogDto(
@@ -25,6 +29,13 @@ public record AttendanceLogDto(
     DateTime? CheckOutTime,
     string? CheckInSource,
     string? CheckOutSource,
+    string? CheckInPhotoUrl,
+    string? CheckOutPhotoUrl,
+    decimal? FaceMatchScore,
+    string? CheckInIp,
+    int? OfficeLocationId,
+    string? OfficeLocationName,
+    string? WifiLabel,
     int LateMinutes,
     int EarlyLeaveMins,
     decimal WorkHours,
@@ -51,7 +62,49 @@ public record AttendanceDayCellDto(
     decimal WorkHours,
     int LateMinutes,
     DateTime? CheckInTime,
-    DateTime? CheckOutTime
+    DateTime? CheckOutTime,
+    string? CheckInPhotoUrl = null,
+    string? CheckOutPhotoUrl = null,
+    decimal? FaceMatchScore = null,
+    string? CheckInIp = null,
+    string? WifiLabel = null
+);
+
+public record OfficeLocationDto(
+    int Id,
+    string Name,
+    IReadOnlyList<string> AllowedIps,
+    string? WifiLabel,
+    decimal? Latitude,
+    decimal? Longitude,
+    int RadiusMeters,
+    bool RequireFaceMatch,
+    decimal FaceMatchThreshold,
+    bool IsActive
+);
+
+public record UpsertOfficeLocationRequest(
+    string Name,
+    IReadOnlyList<string> AllowedIps,
+    string? WifiLabel,
+    decimal? Latitude = null,
+    decimal? Longitude = null,
+    int RadiusMeters = 200,
+    bool RequireFaceMatch = true,
+    decimal FaceMatchThreshold = 80.00m,
+    bool IsActive = true
+);
+
+public record NetworkCheckDto(
+    string ClientIp,
+    bool IsOfficeWifi,
+    bool HasApprovedRemoteToday,
+    int? OfficeLocationId,
+    string? OfficeName,
+    string? WifiLabel,
+    bool RequireFaceMatch,
+    decimal FaceMatchThreshold,
+    bool HasRegisteredFace
 );
 
 public record EmployeeAttendanceSummaryDto(

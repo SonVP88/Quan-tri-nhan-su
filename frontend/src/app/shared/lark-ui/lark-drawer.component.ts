@@ -45,7 +45,7 @@ export class LarkDrawerComponent {
   @Input() open = false;
   @Input() title = '';
   @Input() subtitle = '';
-  @Input() size: '520px' | '720px' = '520px';
+  @Input() size: '520px' | '640px' | '720px' = '520px';
   @Output() closed = new EventEmitter<void>();
 }
 

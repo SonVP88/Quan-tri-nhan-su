@@ -18,6 +18,8 @@ USE LarkHRM;
 GO
 
 SET NOCOUNT ON;
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_NULLS ON;
 GO
 
 /* ============================================================================
@@ -29,15 +31,23 @@ BEGIN
 END
 GO
 
+DROP TABLE IF EXISTS dbo.AiMessages;
+DROP TABLE IF EXISTS dbo.AiConversations;
+DROP TABLE IF EXISTS dbo.CompanyAnnouncements;
+DROP TABLE IF EXISTS dbo.EmployeeAssets;
+DROP TABLE IF EXISTS dbo.SystemSettings;
 DROP TABLE IF EXISTS dbo.AuditLogs;
 DROP TABLE IF EXISTS dbo.Notifications;
 DROP TABLE IF EXISTS dbo.Payslips;
 DROP TABLE IF EXISTS dbo.PayrollPeriods;
+DROP TABLE IF EXISTS dbo.ApprovalDelegations;
 DROP TABLE IF EXISTS dbo.ApprovalSteps;
 DROP TABLE IF EXISTS dbo.ApprovalRequests;
 DROP TABLE IF EXISTS dbo.LeaveBalances;
 DROP TABLE IF EXISTS dbo.LeaveTypes;
 DROP TABLE IF EXISTS dbo.AttendanceLogs;
+DROP TABLE IF EXISTS dbo.OfficeLocations;
+DROP TABLE IF EXISTS dbo.EmployeeHistories;
 DROP TABLE IF EXISTS dbo.Contracts;
 DROP TABLE IF EXISTS dbo.Users;
 DROP TABLE IF EXISTS dbo.Employees;
@@ -56,8 +66,10 @@ CREATE TABLE dbo.Roles (
     Id          INT IDENTITY(1,1) NOT NULL,
     RoleCode    NVARCHAR(50)      NOT NULL,
     RoleName    NVARCHAR(100)     NOT NULL,
-    Description NVARCHAR(255)     NULL,
-    IsActive    BIT               NOT NULL CONSTRAINT DF_Roles_IsActive DEFAULT (1),
+    Description     NVARCHAR(255)     NULL,
+    PermissionsJson NVARCHAR(MAX)     NULL,
+    DataScope       NVARCHAR(30)      NOT NULL CONSTRAINT DF_Roles_DataScope DEFAULT (N'Self'), -- All, DepartmentSubtree, Self
+    IsActive        BIT               NOT NULL CONSTRAINT DF_Roles_IsActive DEFAULT (1),
     CreatedAt   DATETIME2         NOT NULL CONSTRAINT DF_Roles_CreatedAt DEFAULT (SYSUTCDATETIME()),
     UpdatedAt   DATETIME2         NULL,
 
@@ -133,8 +145,16 @@ CREATE TABLE dbo.Employees (
     PhoneNumber         NVARCHAR(20)      NULL,
     DateOfBirth         DATE              NULL,
     Gender              NVARCHAR(20)      NULL, -- Nam / Nữ / Khác
-    IdentityCardNumber  NVARCHAR(30)      NULL, -- CCCD/CMND
-    TaxCode             NVARCHAR(30)      NULL, -- Mã số thuế TNCN
+    IdentityCardNumber      NVARCHAR(30)      NULL, -- CCCD/CMND
+    IdentityNumber          NVARCHAR(30)      NULL,
+    IdentityIssueDate       DATE              NULL,
+    IdentityIssuePlace      NVARCHAR(200)     NULL,
+    EmergencyContactJson    NVARCHAR(MAX)     NULL,
+    DependentsJson          NVARCHAR(MAX)     NULL,
+    OnboardingChecklistJson NVARCHAR(MAX)     NULL,
+    FacePhotoUrl            NVARCHAR(500)     NULL,
+    FaceDescriptorJson      NVARCHAR(MAX)     NULL,
+    TaxCode                 NVARCHAR(30)      NULL, -- Mã số thuế TNCN
     SocialInsuranceNo   NVARCHAR(30)      NULL, -- Số sổ BHXH
     DependentCount      INT               NOT NULL CONSTRAINT DF_Employees_DependentCount DEFAULT (0),
     Address             NVARCHAR(300)     NULL,
@@ -150,6 +170,12 @@ CREATE TABLE dbo.Employees (
     TerminationDate     DATE              NULL,
     Status              NVARCHAR(30)      NOT NULL CONSTRAINT DF_Employees_Status DEFAULT (N'Probation'), -- Probation, Official, Resigned, OnLeave
     BaseSalary          DECIMAL(18,2)     NOT NULL CONSTRAINT DF_Employees_BaseSalary DEFAULT (0.00),
+    EmploymentType      NVARCHAR(30)      NOT NULL CONSTRAINT DF_Employees_EmploymentType DEFAULT (N'Official'), -- Probation, Official, PartTime, Intern
+    SalaryType          NVARCHAR(20)      NOT NULL CONSTRAINT DF_Employees_SalaryType DEFAULT (N'Gross'), -- Gross, Net
+    InsuranceSalary     DECIMAL(18,2)     NULL,
+    ProbationRate       DECIMAL(5,2)      NOT NULL CONSTRAINT DF_Employees_ProbationRate DEFAULT (85.00),
+    HourlyRate          DECIMAL(18,2)     NULL,
+    HasTaxCommitment08  BIT               NOT NULL CONSTRAINT DF_Employees_TaxCommitment08 DEFAULT (0),
     BankAccountNo       NVARCHAR(50)      NULL,
     BankName            NVARCHAR(100)     NULL,
 
@@ -180,6 +206,9 @@ CREATE TABLE dbo.Users (
     Email               NVARCHAR(150)     NOT NULL,
     PasswordHash        NVARCHAR(255)     NOT NULL,
     IsActive            BIT               NOT NULL CONSTRAINT DF_Users_IsActive DEFAULT (1),
+    MustChangePassword  BIT               NOT NULL CONSTRAINT DF_Users_MustChangePassword DEFAULT (0),
+    PasswordResetToken  NVARCHAR(255)     NULL,
+    PasswordResetExpiry DATETIME2         NULL,
     LastLoginAt         DATETIME2         NULL,
     RefreshToken        NVARCHAR(500)     NULL,
     RefreshTokenExpiry  DATETIME2         NULL,
@@ -255,9 +284,138 @@ CREATE TABLE dbo.AuditLogs (
 );
 GO
 
+-- 1.8 EmployeeHistories
+CREATE TABLE dbo.EmployeeHistories (
+    Id              INT IDENTITY(1,1) NOT NULL,
+    EmployeeId      INT               NOT NULL,
+    EventType       NVARCHAR(50)      NOT NULL, -- Hired, ProbationPassed, Promoted, Transferred, SalaryChanged, Resigned
+    EffectiveDate   DATE              NOT NULL,
+    OldValueJson    NVARCHAR(MAX)     NULL,
+    NewValueJson    NVARCHAR(MAX)     NULL,
+    Note            NVARCHAR(500)     NULL,
+    CreatedBy       INT               NULL,
+    CreatedAt       DATETIME2         NOT NULL CONSTRAINT DF_EmployeeHistories_CreatedAt DEFAULT (SYSUTCDATETIME()),
+
+    CONSTRAINT PK_EmployeeHistories PRIMARY KEY CLUSTERED (Id),
+    CONSTRAINT FK_EmployeeHistories_Employee FOREIGN KEY (EmployeeId) REFERENCES dbo.Employees(Id) ON DELETE NO ACTION,
+    CONSTRAINT FK_EmployeeHistories_CreatedBy FOREIGN KEY (CreatedBy) REFERENCES dbo.Users(Id) ON DELETE NO ACTION
+);
+GO
+
+-- 1.9 SystemSettings (Dynamic Settings Engine)
+CREATE TABLE dbo.SystemSettings (
+    Id          INT IDENTITY(1,1) NOT NULL,
+    SettingKey  NVARCHAR(100)     NOT NULL,
+    Category    NVARCHAR(50)      NOT NULL, -- Company, Security, Attendance, Approval, Payroll, Automation
+    ValueJson   NVARCHAR(MAX)     NOT NULL,
+    Description NVARCHAR(500)     NULL,
+    UpdatedBy   INT               NULL,
+    UpdatedAt   DATETIME2         NOT NULL CONSTRAINT DF_SystemSettings_UpdatedAt DEFAULT (SYSUTCDATETIME()),
+
+    CONSTRAINT PK_SystemSettings PRIMARY KEY CLUSTERED (Id),
+    CONSTRAINT UQ_SystemSettings_Key UNIQUE (SettingKey),
+    CONSTRAINT FK_SystemSettings_UpdatedBy FOREIGN KEY (UpdatedBy) REFERENCES dbo.Users(Id) ON DELETE NO ACTION,
+    CONSTRAINT CK_SystemSettings_ValueJson CHECK (ISJSON(ValueJson) = 1)
+);
+GO
+
+-- 1.10 EmployeeAssets (Cấp phát & thu hồi tài sản nhân viên)
+CREATE TABLE dbo.EmployeeAssets (
+    Id              INT IDENTITY(1,1) NOT NULL,
+    EmployeeId      INT               NOT NULL,
+    AssetCode       NVARCHAR(50)      NOT NULL,
+    AssetName       NVARCHAR(200)     NOT NULL,
+    Category        NVARCHAR(50)      NOT NULL, -- Laptop, Monitor, Phone, AccessCard, Other
+    SerialNumber    NVARCHAR(100)     NULL,
+    AssignedDate    DATE              NOT NULL,
+    ReturnedDate    DATE              NULL,
+    Status          NVARCHAR(20)      NOT NULL CONSTRAINT DF_EmployeeAssets_Status DEFAULT (N'Assigned'), -- Assigned, Returned, Lost
+    Note            NVARCHAR(500)     NULL,
+    CreatedAt       DATETIME2         NOT NULL CONSTRAINT DF_EmployeeAssets_CreatedAt DEFAULT (SYSUTCDATETIME()),
+    UpdatedAt       DATETIME2         NULL,
+
+    CONSTRAINT PK_EmployeeAssets PRIMARY KEY CLUSTERED (Id),
+    CONSTRAINT FK_EmployeeAssets_Employee FOREIGN KEY (EmployeeId) REFERENCES dbo.Employees(Id) ON DELETE NO ACTION,
+    CONSTRAINT CK_EmployeeAssets_Status CHECK (Status IN (N'Assigned', N'Returned', N'Lost'))
+);
+GO
+
+-- 1.11 CompanyAnnouncements (Bảng tin & Quy chế nội bộ)
+CREATE TABLE dbo.CompanyAnnouncements (
+    Id                  INT IDENTITY(1,1) NOT NULL,
+    Title               NVARCHAR(255)     NOT NULL,
+    Content             NVARCHAR(MAX)     NOT NULL,
+    AttachmentUrl       NVARCHAR(500)     NULL,
+    IsPinned            BIT               NOT NULL CONSTRAINT DF_CompanyAnnouncements_IsPinned DEFAULT (0),
+    TargetDepartmentId  INT               NULL,
+    CreatedBy           INT               NOT NULL,
+    CreatedAt           DATETIME2         NOT NULL CONSTRAINT DF_CompanyAnnouncements_CreatedAt DEFAULT (SYSUTCDATETIME()),
+    ExpiresAt           DATETIME2         NULL,
+
+    CONSTRAINT PK_CompanyAnnouncements PRIMARY KEY CLUSTERED (Id),
+    CONSTRAINT FK_CompanyAnnouncements_Department FOREIGN KEY (TargetDepartmentId) REFERENCES dbo.Departments(Id) ON DELETE NO ACTION,
+    CONSTRAINT FK_CompanyAnnouncements_CreatedBy FOREIGN KEY (CreatedBy) REFERENCES dbo.Users(Id) ON DELETE NO ACTION
+);
+GO
+
+-- 1.12 AiConversations & AiMessages (HRM AI Agent)
+CREATE TABLE dbo.AiConversations (
+    Id          INT IDENTITY(1,1) NOT NULL,
+    UserId      INT               NOT NULL,
+    Title       NVARCHAR(255)     NOT NULL,
+    CreatedAt   DATETIME2         NOT NULL CONSTRAINT DF_AiConversations_CreatedAt DEFAULT (SYSUTCDATETIME()),
+    UpdatedAt   DATETIME2         NOT NULL CONSTRAINT DF_AiConversations_UpdatedAt DEFAULT (SYSUTCDATETIME()),
+
+    CONSTRAINT PK_AiConversations PRIMARY KEY CLUSTERED (Id),
+    CONSTRAINT FK_AiConversations_User FOREIGN KEY (UserId) REFERENCES dbo.Users(Id) ON DELETE NO ACTION
+);
+GO
+
+CREATE TABLE dbo.AiMessages (
+    Id                  INT IDENTITY(1,1) NOT NULL,
+    ConversationId      INT               NOT NULL,
+    [Role]              NVARCHAR(20)      NOT NULL, -- user, assistant
+    Content             NVARCHAR(MAX)     NOT NULL,
+    AttachmentsJson     NVARCHAR(MAX)     NULL,
+    ThinkingStepsJson   NVARCHAR(MAX)     NULL,
+    ActionCardJson      NVARCHAR(MAX)     NULL,
+    ActionStatus        NVARCHAR(20)      NULL, -- Pending, Confirmed, Cancelled
+    DurationMs          INT               NULL,
+    CreatedAt           DATETIME2         NOT NULL CONSTRAINT DF_AiMessages_CreatedAt DEFAULT (SYSUTCDATETIME()),
+
+    CONSTRAINT PK_AiMessages PRIMARY KEY CLUSTERED (Id),
+    CONSTRAINT FK_AiMessages_Conversation FOREIGN KEY (ConversationId) REFERENCES dbo.AiConversations(Id) ON DELETE CASCADE,
+    CONSTRAINT CK_AiMessages_Role CHECK ([Role] IN (N'user', N'assistant')),
+    CONSTRAINT CK_AiMessages_ActionStatus CHECK (ActionStatus IS NULL OR ActionStatus IN (N'Pending', N'Confirmed', N'Cancelled'))
+);
+GO
+
+CREATE NONCLUSTERED INDEX IX_AiConversations_UserId ON dbo.AiConversations(UserId, UpdatedAt DESC);
+CREATE NONCLUSTERED INDEX IX_AiMessages_ConversationId ON dbo.AiMessages(ConversationId, Id);
+GO
+
 /* ============================================================================
- * 2. TIMEKEEPING & LEAVE (AttendanceLogs, LeaveTypes, LeaveBalances)
+ * 2. TIMEKEEPING & LEAVE (OfficeLocations, AttendanceLogs, LeaveTypes, LeaveBalances)
  * ============================================================================ */
+
+-- 2.0 OfficeLocations
+CREATE TABLE dbo.OfficeLocations (
+    Id                  INT IDENTITY(1,1) NOT NULL,
+    Name                NVARCHAR(150)     NOT NULL,
+    AllowedIpsJson      NVARCHAR(MAX)     NOT NULL CONSTRAINT DF_OfficeLocations_Ips DEFAULT (N'[]'),
+    WifiLabel           NVARCHAR(100)     NULL,
+    Latitude            DECIMAL(10,7)     NULL,
+    Longitude           DECIMAL(10,7)     NULL,
+    RadiusMeters        INT               NOT NULL CONSTRAINT DF_OfficeLocations_Radius DEFAULT (200),
+    RequireFaceMatch    BIT               NOT NULL CONSTRAINT DF_OfficeLocations_ReqFace DEFAULT (1),
+    FaceMatchThreshold  DECIMAL(5,2)      NOT NULL CONSTRAINT DF_OfficeLocations_Threshold DEFAULT (80.00),
+    IsActive            BIT               NOT NULL CONSTRAINT DF_OfficeLocations_IsActive DEFAULT (1),
+    CreatedAt           DATETIME2         NOT NULL CONSTRAINT DF_OfficeLocations_CreatedAt DEFAULT (SYSUTCDATETIME()),
+    UpdatedAt           DATETIME2         NULL,
+
+    CONSTRAINT PK_OfficeLocations PRIMARY KEY CLUSTERED (Id)
+);
+GO
 
 -- 2.1 AttendanceLogs
 CREATE TABLE dbo.AttendanceLogs (
@@ -269,6 +427,11 @@ CREATE TABLE dbo.AttendanceLogs (
     CheckOutTime    DATETIME2         NULL,
     CheckInSource   NVARCHAR(50)      NULL, -- MobileGPS, WiFi, FaceID, ManualExplanation
     CheckOutSource  NVARCHAR(50)      NULL,
+    CheckInPhotoUrl NVARCHAR(500)     NULL,
+    CheckOutPhotoUrl NVARCHAR(500)    NULL,
+    FaceMatchScore  DECIMAL(5,2)      NULL,
+    CheckInIp       NVARCHAR(50)      NULL,
+    OfficeLocationId INT              NULL,
     LateMinutes     INT               NOT NULL CONSTRAINT DF_AttendanceLogs_LateMinutes DEFAULT (0),
     EarlyLeaveMins  INT               NOT NULL CONSTRAINT DF_AttendanceLogs_EarlyLeaveMins DEFAULT (0),
     WorkHours       DECIMAL(5,2)      NOT NULL CONSTRAINT DF_AttendanceLogs_WorkHours DEFAULT (0.00),
@@ -282,6 +445,7 @@ CREATE TABLE dbo.AttendanceLogs (
     CONSTRAINT UQ_AttendanceLogs_Employee_WorkDate UNIQUE (EmployeeId, WorkDate),
     CONSTRAINT FK_AttendanceLogs_Employee FOREIGN KEY (EmployeeId) REFERENCES dbo.Employees(Id) ON DELETE NO ACTION,
     CONSTRAINT FK_AttendanceLogs_WorkShift FOREIGN KEY (WorkShiftId) REFERENCES dbo.WorkShifts(Id) ON DELETE NO ACTION,
+    CONSTRAINT FK_AttendanceLogs_OfficeLocation FOREIGN KEY (OfficeLocationId) REFERENCES dbo.OfficeLocations(Id) ON DELETE NO ACTION,
     CONSTRAINT CK_AttendanceLogs_Status CHECK (Status IN (N'Present', N'Late', N'EarlyLeave', N'WFH', N'Absent', N'OnLeave', N'Holiday'))
 );
 GO
@@ -309,10 +473,12 @@ CREATE TABLE dbo.LeaveBalances (
     EmployeeId      INT               NOT NULL,
     LeaveTypeId     INT               NOT NULL,
     [Year]          INT               NOT NULL,
-    TotalDays       DECIMAL(5,2)      NOT NULL CONSTRAINT DF_LeaveBalances_TotalDays DEFAULT (0.00),
-    UsedDays        DECIMAL(5,2)      NOT NULL CONSTRAINT DF_LeaveBalances_UsedDays DEFAULT (0.00),
-    PendingDays     DECIMAL(5,2)      NOT NULL CONSTRAINT DF_LeaveBalances_PendingDays DEFAULT (0.00),
-    RemainingDays   AS (TotalDays - UsedDays - PendingDays) PERSISTED,
+    TotalDays               DECIMAL(5,2)      NOT NULL CONSTRAINT DF_LeaveBalances_TotalDays DEFAULT (0.00),
+    CarriedOverDays         DECIMAL(5,2)      NOT NULL CONSTRAINT DF_LeaveBalances_CarriedOver DEFAULT (0.00),
+    CarriedOverExpireDate   DATE              NULL,
+    UsedDays                DECIMAL(5,2)      NOT NULL CONSTRAINT DF_LeaveBalances_UsedDays DEFAULT (0.00),
+    PendingDays             DECIMAL(5,2)      NOT NULL CONSTRAINT DF_LeaveBalances_PendingDays DEFAULT (0.00),
+    RemainingDays           AS (TotalDays + CarriedOverDays - UsedDays - PendingDays) PERSISTED,
     UpdatedAt       DATETIME2         NULL,
 
     CONSTRAINT PK_LeaveBalances PRIMARY KEY CLUSTERED (Id),
@@ -331,12 +497,20 @@ CREATE TABLE dbo.ApprovalRequests (
     Id              INT IDENTITY(1,1) NOT NULL,
     RequestCode     NVARCHAR(50)      NOT NULL,
     RequesterId     INT               NOT NULL,
-    RequestType     NVARCHAR(50)      NOT NULL, -- LEAVE, OVERTIME, ATTENDANCE_EXPLANATION, BUSINESS_TRIP
-    Title           NVARCHAR(200)     NOT NULL,
+    RequestType     NVARCHAR(50)      NOT NULL, -- Leave, OT, LateEarly, AttendanceFix, BusinessTrip, WFH, Payment, Reimbursement, CashAdvance, Recruitment, Resignation, Purchase, General
+    Category        NVARCHAR(50)      NOT NULL CONSTRAINT DF_ApprovalRequests_Category DEFAULT (N'Attendance'), -- Attendance, Finance, HR, Admin
+    Title           NVARCHAR(255)     NOT NULL,
     Reason          NVARCHAR(500)     NULL,
     PayloadJson     NVARCHAR(MAX)     NOT NULL, -- Dynamic JSON payload per RequestType
+    TotalAmount     DECIMAL(18,2)     NULL,
+    AttachmentsJson NVARCHAR(MAX)     NULL,
+    CcUserIdsJson   NVARCHAR(MAX)     NULL,
     CurrentStep     INT               NOT NULL CONSTRAINT DF_ApprovalRequests_CurrentStep DEFAULT (1),
-    Status          NVARCHAR(30)      NOT NULL CONSTRAINT DF_ApprovalRequests_Status DEFAULT (N'Pending'), -- Pending, Approved, Rejected, Cancelled
+    Status          NVARCHAR(30)      NOT NULL CONSTRAINT DF_ApprovalRequests_Status DEFAULT (N'Pending'), -- Pending, Approved, Rejected, Withdrawn, Cancelled
+    PaymentStatus   NVARCHAR(20)      NOT NULL CONSTRAINT DF_ApprovalRequests_PaymentStatus DEFAULT (N'None'), -- None, Unpaid, Paid
+    PaidBy          INT               NULL,
+    PaidAt          DATETIME2         NULL,
+    PaymentProofUrl NVARCHAR(500)     NULL,
     SubmittedAt     DATETIME2         NOT NULL CONSTRAINT DF_ApprovalRequests_SubmittedAt DEFAULT (SYSUTCDATETIME()),
     CompletedAt     DATETIME2         NULL,
     CreatedAt       DATETIME2         NOT NULL CONSTRAINT DF_ApprovalRequests_CreatedAt DEFAULT (SYSUTCDATETIME()),
@@ -345,8 +519,11 @@ CREATE TABLE dbo.ApprovalRequests (
     CONSTRAINT PK_ApprovalRequests PRIMARY KEY CLUSTERED (Id),
     CONSTRAINT UQ_ApprovalRequests_Code UNIQUE (RequestCode),
     CONSTRAINT FK_ApprovalRequests_Requester FOREIGN KEY (RequesterId) REFERENCES dbo.Employees(Id) ON DELETE NO ACTION,
+    CONSTRAINT FK_ApprovalRequests_PaidBy FOREIGN KEY (PaidBy) REFERENCES dbo.Users(Id) ON DELETE NO ACTION,
     CONSTRAINT CK_ApprovalRequests_PayloadJson CHECK (ISJSON(PayloadJson) = 1),
-    CONSTRAINT CK_ApprovalRequests_Status CHECK (Status IN (N'Pending', N'Approved', N'Rejected', N'Cancelled'))
+    CONSTRAINT CK_ApprovalRequests_Category CHECK (Category IN (N'Attendance', N'Finance', N'HR', N'Admin')),
+    CONSTRAINT CK_ApprovalRequests_Status CHECK (Status IN (N'Pending', N'Approved', N'Rejected', N'Withdrawn', N'Cancelled')),
+    CONSTRAINT CK_ApprovalRequests_PaymentStatus CHECK (PaymentStatus IN (N'None', N'Unpaid', N'Paid'))
 );
 GO
 
@@ -370,6 +547,22 @@ CREATE TABLE dbo.ApprovalSteps (
 );
 GO
 
+-- 3.3 ApprovalDelegations
+CREATE TABLE dbo.ApprovalDelegations (
+    Id          INT IDENTITY(1,1) NOT NULL,
+    FromUserId  INT               NOT NULL,
+    ToUserId    INT               NOT NULL,
+    StartDate   DATE              NOT NULL,
+    EndDate     DATE              NOT NULL,
+    IsActive    BIT               NOT NULL CONSTRAINT DF_ApprovalDelegations_IsActive DEFAULT (1),
+    CreatedAt   DATETIME2         NOT NULL CONSTRAINT DF_ApprovalDelegations_CreatedAt DEFAULT (SYSUTCDATETIME()),
+
+    CONSTRAINT PK_ApprovalDelegations PRIMARY KEY CLUSTERED (Id),
+    CONSTRAINT FK_ApprovalDelegations_FromUser FOREIGN KEY (FromUserId) REFERENCES dbo.Users(Id) ON DELETE NO ACTION,
+    CONSTRAINT FK_ApprovalDelegations_ToUser FOREIGN KEY (ToUserId) REFERENCES dbo.Users(Id) ON DELETE NO ACTION
+);
+GO
+
 /* ============================================================================
  * 4. PAYROLL & COMPENSATION (PayrollPeriods, Payslips)
  * ============================================================================ */
@@ -378,12 +571,18 @@ GO
 CREATE TABLE dbo.PayrollPeriods (
     Id                  INT IDENTITY(1,1) NOT NULL,
     PeriodCode          NVARCHAR(30)      NOT NULL, -- e.g. PAY-2026-12
+    PeriodType          NVARCHAR(20)      NOT NULL CONSTRAINT DF_PayrollPeriods_PeriodType DEFAULT (N'Monthly'), -- Monthly, Bonus
     [Year]              INT               NOT NULL,
     [Month]             INT               NOT NULL,
     StartDate           DATE              NOT NULL,
     EndDate             DATE              NOT NULL,
     StandardWorkDays    DECIMAL(5,2)      NOT NULL CONSTRAINT DF_PayrollPeriods_StdDays DEFAULT (22.00),
-    Status              NVARCHAR(30)      NOT NULL CONSTRAINT DF_PayrollPeriods_Status DEFAULT (N'Open'), -- Open, Processing, Closed, Paid
+    Status              NVARCHAR(30)      NOT NULL CONSTRAINT DF_PayrollPeriods_Status DEFAULT (N'Draft'), -- Draft, Calculated, PendingApproval, Approved, Locked, Paid
+    SubmittedBy         INT               NULL,
+    SubmittedAt         DATETIME2         NULL,
+    ApprovedBy          INT               NULL,
+    ApprovedAt          DATETIME2         NULL,
+    ApprovalComment     NVARCHAR(500)     NULL,
     ClosedBy            INT               NULL,
     ClosedAt            DATETIME2         NULL,
     CreatedAt           DATETIME2         NOT NULL CONSTRAINT DF_PayrollPeriods_CreatedAt DEFAULT (SYSUTCDATETIME()),
@@ -391,10 +590,13 @@ CREATE TABLE dbo.PayrollPeriods (
 
     CONSTRAINT PK_PayrollPeriods PRIMARY KEY CLUSTERED (Id),
     CONSTRAINT UQ_PayrollPeriods_Code UNIQUE (PeriodCode),
-    CONSTRAINT UQ_PayrollPeriods_Year_Month UNIQUE ([Year], [Month]),
+    CONSTRAINT UQ_PayrollPeriods_Year_Month_Type UNIQUE ([Year], [Month], PeriodType),
+    CONSTRAINT FK_PayrollPeriods_SubmittedBy FOREIGN KEY (SubmittedBy) REFERENCES dbo.Users(Id) ON DELETE NO ACTION,
+    CONSTRAINT FK_PayrollPeriods_ApprovedBy FOREIGN KEY (ApprovedBy) REFERENCES dbo.Users(Id) ON DELETE NO ACTION,
     CONSTRAINT FK_PayrollPeriods_ClosedBy FOREIGN KEY (ClosedBy) REFERENCES dbo.Users(Id) ON DELETE NO ACTION,
     CONSTRAINT CK_PayrollPeriods_Month CHECK ([Month] BETWEEN 1 AND 12),
-    CONSTRAINT CK_PayrollPeriods_Status CHECK (Status IN (N'Open', N'Processing', N'Closed', N'Paid'))
+    CONSTRAINT CK_PayrollPeriods_PeriodType CHECK (PeriodType IN (N'Monthly', N'Bonus')),
+    CONSTRAINT CK_PayrollPeriods_Status CHECK (Status IN (N'Draft', N'Calculated', N'PendingApproval', N'Approved', N'Locked', N'Paid'))
 );
 GO
 
@@ -432,8 +634,15 @@ CREATE TABLE dbo.Payslips (
     PIT_Tax             DECIMAL(18,2)     NOT NULL CONSTRAINT DF_Payslips_PIT DEFAULT (0.00),
     OtherDeductions     DECIMAL(18,2)     NOT NULL CONSTRAINT DF_Payslips_OtherDed DEFAULT (0.00),
 
-    NetSalary           DECIMAL(18,2)     NOT NULL CONSTRAINT DF_Payslips_NetSalary DEFAULT (0.00),
-    Status              NVARCHAR(30)      NOT NULL CONSTRAINT DF_Payslips_Status DEFAULT (N'Draft'), -- Draft, Confirmed, Paid
+    NetSalary               DECIMAL(18,2)     NOT NULL CONSTRAINT DF_Payslips_NetSalary DEFAULT (0.00),
+    EmploymentTypeSnapshot  NVARCHAR(30)      NULL,
+    SalaryTypeSnapshot      NVARCHAR(20)      NULL,
+    InsuranceSalaryBase     DECIMAL(18,2)     NOT NULL CONSTRAINT DF_Payslips_InsSalaryBase DEFAULT (0.00),
+    TaxCalculationMethod    NVARCHAR(30)      NULL, -- Progressive, Flat10Percent, Exempt
+    CalculationBreakdownJson NVARCHAR(MAX)    NULL,
+    FeedbackJson            NVARCHAR(MAX)     NULL,
+    HasOpenFeedback         BIT               NOT NULL CONSTRAINT DF_Payslips_HasOpenFeedback DEFAULT (0),
+    Status                  NVARCHAR(30)      NOT NULL CONSTRAINT DF_Payslips_Status DEFAULT (N'Draft'), -- Draft, Confirmed, Paid
     Notes               NVARCHAR(500)     NULL,
     CreatedAt           DATETIME2         NOT NULL CONSTRAINT DF_Payslips_CreatedAt DEFAULT (SYSUTCDATETIME()),
     UpdatedAt           DATETIME2         NULL,
@@ -469,9 +678,11 @@ CREATE NONCLUSTERED INDEX IX_AttendanceLogs_WorkDate ON dbo.AttendanceLogs(WorkD
 CREATE NONCLUSTERED INDEX IX_AttendanceLogs_Status   ON dbo.AttendanceLogs(Status);
 
 -- ApprovalRequests & ApprovalSteps indexes
-CREATE NONCLUSTERED INDEX IX_ApprovalRequests_Status      ON dbo.ApprovalRequests(Status);
-CREATE NONCLUSTERED INDEX IX_ApprovalRequests_RequesterId ON dbo.ApprovalRequests(RequesterId, Status);
-CREATE NONCLUSTERED INDEX IX_ApprovalSteps_ApproverId     ON dbo.ApprovalSteps(ApproverId, Status);
+CREATE NONCLUSTERED INDEX IX_ApprovalRequests_Status          ON dbo.ApprovalRequests(Status);
+CREATE NONCLUSTERED INDEX IX_ApprovalRequests_RequesterId     ON dbo.ApprovalRequests(RequesterId, Status);
+CREATE NONCLUSTERED INDEX IX_ApprovalRequests_Category_Status ON dbo.ApprovalRequests(Category, Status);
+CREATE NONCLUSTERED INDEX IX_ApprovalRequests_PaymentStatus   ON dbo.ApprovalRequests(PaymentStatus);
+CREATE NONCLUSTERED INDEX IX_ApprovalSteps_ApproverId         ON dbo.ApprovalSteps(ApproverId, Status);
 
 -- Payslips & PayrollPeriods indexes
 CREATE NONCLUSTERED INDEX IX_PayrollPeriods_Status ON dbo.PayrollPeriods(Status);
@@ -620,9 +831,10 @@ SET IDENTITY_INSERT dbo.Contracts OFF;
 SET IDENTITY_INSERT dbo.LeaveTypes ON;
 INSERT INTO dbo.LeaveTypes (Id, LeaveTypeCode, LeaveTypeName, DefaultDaysPerYear, IsPaid, RequiresAttachment, Description)
 VALUES
-    (1, N'ANNUAL', N'Phép năm',         12.00, 1, 0, N'Nghỉ phép năm hưởng nguyên lương (12 ngày/năm)'),
-    (2, N'SICK',   N'Nghỉ ốm',          30.00, 1, 1, N'Nghỉ ốm hưởng chế độ BHXH, cần giấy xác nhận y tế'),
-    (3, N'UNPAID', N'Nghỉ không lương',  0.00, 0, 0, N'Nghỉ việc riêng không hưởng lương');
+    (1, N'ANNUAL',   N'Phép năm',         12.00, 1, 0, N'Nghỉ phép năm hưởng nguyên lương (12 ngày/năm)'),
+    (2, N'SICK',     N'Nghỉ ốm',          30.00, 1, 1, N'Nghỉ ốm hưởng chế độ BHXH, cần giấy xác nhận y tế'),
+    (3, N'UNPAID',   N'Nghỉ không lương',  0.00, 0, 0, N'Nghỉ việc riêng không hưởng lương'),
+    (4, N'COMP_OFF', N'Nghỉ bù',           0.00, 1, 0, N'Nghỉ bù quy đổi từ giờ làm thêm (OT)');
 SET IDENTITY_INSERT dbo.LeaveTypes OFF;
 
 INSERT INTO dbo.LeaveBalances (EmployeeId, LeaveTypeId, [Year], TotalDays, UsedDays, PendingDays)
@@ -662,25 +874,40 @@ BEGIN
     SET @DayOffset = @DayOffset - 1;
 END
 
--- 6.10 Seed 3 ApprovalRequests (Leave, Overtime, Attendance Explanation) + ApprovalSteps
+-- 6.10 Seed 6 ApprovalRequests (Attendance + Finance + Admin) + ApprovalSteps
 SET IDENTITY_INSERT dbo.ApprovalRequests ON;
-INSERT INTO dbo.ApprovalRequests (Id, RequestCode, RequesterId, RequestType, Title, Reason, PayloadJson, CurrentStep, Status)
+INSERT INTO dbo.ApprovalRequests (Id, RequestCode, RequesterId, RequestType, Category, Title, Reason, PayloadJson, TotalAmount, CurrentStep, Status, PaymentStatus)
 VALUES
-    (1, N'REQ-LEAVE-2026-001', 7, N'LEAVE',
+    (1, N'REQ-LEAVE-2026-001', 7, N'LEAVE', N'Attendance',
         N'Đơn xin nghỉ phép năm - Đặng Hoàng Nam',
         N'Giải quyết việc gia đình',
         N'{"leaveTypeCode":"ANNUAL","startDate":"2026-12-21","endDate":"2026-12-21","totalDays":1,"isHalfDay":false}',
-        1, N'Pending'),
-    (2, N'REQ-OT-2026-002', 7, N'OVERTIME',
+        NULL, 1, N'Pending', N'None'),
+    (2, N'REQ-OT-2026-002', 7, N'OVERTIME', N'Attendance',
         N'Đơn đăng ký làm thêm giờ (OT) - Đặng Hoàng Nam',
         N'Triển khai release hệ thống HRM sprint cuối',
         N'{"workDate":"2026-12-13","startTime":"18:30","endTime":"20:30","otHours":2.0,"otMultiplier":1.5}',
-        2, N'Approved'),
-    (3, N'REQ-EXP-2026-003', 8, N'ATTENDANCE_EXPLANATION',
+        NULL, 2, N'Approved', N'None'),
+    (3, N'REQ-EXP-2026-003', 8, N'ATTENDANCE_EXPLANATION', N'Attendance',
         N'Đơn giải trình chấm công đi muộn - Bùi Quang Huy',
         N'Kẹt xe do mưa lớn tại ngã tư Hàng Xanh',
         N'{"workDate":"2026-12-14","recordedCheckIn":"09:25","expectedCheckIn":"09:00","lateMinutes":25}',
-        1, N'Pending');
+        NULL, 1, N'Pending', N'None'),
+    (4, N'REQ-REIMB-2026-004', 7, N'Reimbursement', N'Finance',
+        N'Hoàn ứng chi phí công tác Hà Nội - Đặng Hoàng Nam',
+        N'Công tác triển khai khách hàng tại Hà Nội 2 ngày',
+        N'{"bankName":"Techcombank","bankAccountNo":"19036888999001","accountHolder":"DANG HOANG NAM","items":[{"description":"Vé máy bay khứ hồi SGN-HAN","quantity":1,"unitPrice":2450000,"amount":2450000},{"description":"Taxi & Di chuyển nội thành","quantity":4,"unitPrice":200000,"amount":800000}]}',
+        3250000.00, 2, N'Approved', N'Unpaid'),
+    (5, N'REQ-PAY-2026-005', 8, N'Payment', N'Finance',
+        N'Đề nghị thanh toán gia hạn bản quyền Cloud Server Q4',
+        N'Thanh toán hóa đơn AWS & Cloud hạ tầng quý IV/2026',
+        N'{"vendorName":"Amazon Web Services","invoiceNumber":"INV-AWS-2026-12","bankName":"Vietcombank","bankAccountNo":"0071001234567","accountHolder":"CONG TY TNHH CLOUD VN","dueDate":"2026-12-25"}',
+        25000000.00, 1, N'Pending', N'Unpaid'),
+    (6, N'REQ-PUR-2026-006', 7, N'Purchase', N'Admin',
+        N'Đề xuất mua màn hình Dell UltraSharp 27" cho team Dev',
+        N'Bổ sung màn hình cho nhân sự mới team Backend',
+        N'{"items":[{"description":"Màn hình Dell U2724D 27 inch","quantity":1,"unitPrice":12500000,"amount":12500000}],"expectedDate":"2026-12-28"}',
+        12500000.00, 1, N'Pending', N'None');
 SET IDENTITY_INSERT dbo.ApprovalRequests OFF;
 
 SET IDENTITY_INSERT dbo.ApprovalSteps ON;
@@ -693,7 +920,18 @@ VALUES
     (3, 2, 1, 6, N'DirectManager', N'Approved', N'Đồng ý OT để kịp tiến độ release', DATEADD(DAY, -1, SYSUTCDATETIME())),
     (4, 2, 2, 5, N'CB',            N'Approved', N'Đã ghi nhận 2h OT vào bảng công', DATEADD(HOUR, -12, SYSUTCDATETIME())),
     -- Request 3: Attendance Explanation (Pending Direct Manager)
-    (5, 3, 1, 6, N'DirectManager', N'Pending',  NULL, NULL);
+    (5, 3, 1, 6, N'DirectManager', N'Pending',  NULL, NULL),
+    -- Request 4: Reimbursement <= 5tr (Approved Manager -> Approved CB, waiting payment)
+    (6, 4, 1, 6, N'DirectManager', N'Approved', N'Xác nhận chi phí công tác hợp lệ', DATEADD(DAY, -2, SYSUTCDATETIME())),
+    (7, 4, 2, 5, N'CB',            N'Approved', N'Đã kiểm tra hóa đơn, chuyển chờ chi tiền', DATEADD(DAY, -1, SYSUTCDATETIME())),
+    -- Request 5: Payment > 20tr (Step 1 Manager -> Step 2 CB -> Step 3 SuperAdmin)
+    (8, 5, 1, 6, N'DirectManager', N'Pending',  NULL, NULL),
+    (9, 5, 2, 5, N'CB',            N'Waiting',  NULL, NULL),
+    (10, 5, 3, 1, N'SuperAdmin',   N'Waiting',  NULL, NULL),
+    -- Request 6: Purchase 5-20tr (Step 1 Manager -> Step 2 CB -> Step 3 HR)
+    (11, 6, 1, 6, N'DirectManager', N'Pending', NULL, NULL),
+    (12, 6, 2, 5, N'CB',            N'Waiting', NULL, NULL),
+    (13, 6, 3, 4, N'HR',            N'Waiting', NULL, NULL);
 SET IDENTITY_INSERT dbo.ApprovalSteps OFF;
 
 -- 6.11 Seed 1 PayrollPeriod & Sample Payslips (Demonstrates BHXH, BHYT, BHTN, PIT, NetSalary)
@@ -703,7 +941,7 @@ DECLARE @PeriodEnd   DATE = EOMONTH(@PeriodStart);
 SET IDENTITY_INSERT dbo.PayrollPeriods ON;
 INSERT INTO dbo.PayrollPeriods (Id, PeriodCode, [Year], [Month], StartDate, EndDate, StandardWorkDays, Status)
 VALUES
-    (1, CONCAT(N'PAY-', @CurrentYear, N'-', RIGHT(CONCAT(N'0', @CurrentMonth), 2)), @CurrentYear, @CurrentMonth, @PeriodStart, @PeriodEnd, 22.00, N'Open');
+    (1, CONCAT(N'PAY-', @CurrentYear, N'-', RIGHT(CONCAT(N'0', @CurrentMonth), 2)), @CurrentYear, @CurrentMonth, @PeriodStart, @PeriodEnd, 22.00, N'Draft');
 SET IDENTITY_INSERT dbo.PayrollPeriods OFF;
 
 INSERT INTO dbo.Payslips (
@@ -738,5 +976,50 @@ VALUES
     (1, N'SEED', N'Database', N'LarkHRM', N'{"message":"Initialized LarkHRM database with 16 tables and seed data"}', N'127.0.0.1');
 GO
 
-PRINT N'=== LarkHRM database initialized successfully! ===';
+-- 6.13 Seed Default OfficeLocation
+INSERT INTO dbo.OfficeLocations (Name, AllowedIpsJson, WifiLabel, RadiusMeters, RequireFaceMatch, FaceMatchThreshold, IsActive)
+VALUES (N'Trụ sở chính - Văn phòng QTNSHRM', N'["127.0.0.1", "::1"]', N'QTNSHRM_Office_5G', 200, 1, 80.00, 1);
+GO
+
+-- 6.14 Seed 6 Dynamic SystemSettings Groups
+INSERT INTO dbo.SystemSettings (SettingKey, Category, ValueJson, Description)
+VALUES
+    (N'Company.Profile', N'Company',
+     N'{"companyName":"CÔNG TY CỔ PHẦN CÔNG NGHỆ QTNSHRM","taxCode":"0109998888","address":"Tầng 12, Tòa nhà TechHub, Cầu Giấy, Hà Nội","logoUrl":"","hotline":"1900 6868"}',
+     N'Thông tin doanh nghiệp hiển thị trên phiếu lương và chứng từ PDF'),
+    (N'Company.Smtp', N'Company',
+     N'{"host":"smtp.gmail.com","port":587,"enableSsl":true,"username":"","password":"","fromEmail":"no-reply@qtnshrm.vn","fromName":"QTNSHRM Enterprise","enableEmail":false,"notifyOnPayslip":true,"notifyOnContractExpiry":true,"notifyOnApproval":true}',
+     N'Cấu hình máy chủ SMTP gửi email tự động'),
+    (N'Attendance.Rules', N'Attendance',
+     N'{"requireFaceMatch":true,"requireLivenessCheck":true,"faceMatchThreshold":80,"requireOfficeWifi":true,"allowWfhBypassWifi":true,"standardHoursPerDay":8,"annualLeaveSeniorityYears":5,"maxLeaveCarryOverDays":5,"carryOverExpireMonthDay":"03-31","holidays":[{"date":"2026-01-01","name":"Tết Dương lịch"},{"date":"2026-04-30","name":"Ngày Giải phóng miền Nam"},{"date":"2026-05-01","name":"Ngày Quốc tế Lao động"},{"date":"2026-09-02","name":"Ngày Quốc khánh"}]}',
+     N'Quy tắc chấm công, xác thực khuôn mặt, Wi-Fi và ngày lễ'),
+    (N'Approval.WorkflowRules', N'Approval',
+     N'{"templates":[{"requestType":"Leave","isEnabled":true},{"requestType":"OT","isEnabled":true},{"requestType":"LateEarly","isEnabled":true},{"requestType":"AttendanceFix","isEnabled":true},{"requestType":"WFH","isEnabled":true},{"requestType":"BusinessTrip","isEnabled":true},{"requestType":"Payment","isEnabled":true},{"requestType":"Reimbursement","isEnabled":true},{"requestType":"CashAdvance","isEnabled":true},{"requestType":"Recruitment","isEnabled":true},{"requestType":"Resignation","isEnabled":true},{"requestType":"Purchase","isEnabled":true},{"requestType":"General","isEnabled":true}],"leaveManagerMaxDays":2,"otManagerMaxHours":4,"businessTripAmountThreshold":5000000,"businessTripDaysThreshold":3,"financeTiers":[{"maxAmount":5000000,"roles":["DirectManager","CB"]},{"maxAmount":20000000,"roles":["DirectManager","CB","HR"]},{"maxAmount":null,"roles":["DirectManager","CB","SuperAdmin"]}],"allowDelegation":true,"autoMergeDuplicateApprover":true}',
+     N'Cấu hình luồng duyệt động theo mẫu đơn và hạn mức tài chính'),
+    (N'Payroll.Rules', N'Payroll',
+     N'{"socialInsuranceRate":8,"healthInsuranceRate":1.5,"unemploymentInsuranceRate":1,"socialInsuranceEmployerRate":17.5,"healthInsuranceEmployerRate":3,"unemploymentInsuranceEmployerRate":1,"socialInsuranceCap":46800000,"unemploymentInsuranceCap":99200000,"personalDeduction":11000000,"dependentDeduction":4400000,"probationDefaultRate":85,"flatTaxThreshold":2000000,"flatTaxRate":10,"otWeekdayRate":150,"otWeekendRate":200,"otHolidayRate":300,"requireMultiLevelApproval":true,"taxBrackets":[{"from":0,"to":5000000,"rate":5},{"from":5000000,"to":10000000,"rate":10},{"from":10000000,"to":18000000,"rate":15},{"from":18000000,"to":32000000,"rate":20},{"from":32000000,"to":52000000,"rate":25},{"from":52000000,"to":80000000,"rate":30},{"from":80000000,"to":null,"rate":35}],"allowanceTemplates":[{"code":"LUNCH","name":"Phụ cấp ăn trưa","defaultAmount":730000,"isTaxExempt":true},{"code":"PHONE","name":"Phụ cấp điện thoại","defaultAmount":300000,"isTaxExempt":true},{"code":"TRANSPORT","name":"Phụ cấp xăng xe","defaultAmount":500000,"isTaxExempt":false}]}',
+     N'Cấu hình tính lương, bảo hiểm, biểu thuế TNCN 7 bậc và phụ cấp mẫu'),
+    (N'Automation.Rules', N'Automation',
+     N'{"contractExpiryAlertDays":[30,15,7],"probationReviewAlertDaysBefore":7,"dailyJobHour":8,"autoDisableAccountOnResign":true,"forceChangePasswordFirstLogin":true}',
+     N'Cấu hình job nhắc việc tự động và tự động hóa tài khoản'),
+    (N'AI.Settings', N'AI',
+     N'{"providers":[],"executionMode":"AskBeforeWrite","enableAutoFailover":true,"enabledSkills":["nghi-phep","hoan-ung","tra-luong","duyet-don","soat-luong","nhac-viec","hoi-quy-che"],"dailyLimitPerUser":50}',
+     N'Cấu hình AI Agent, Pool API Key đa nhà cung cấp và chế độ thực thi');
+GO
+
+-- 6.15 Seed Sample EmployeeAssets & CompanyAnnouncements
+DECLARE @SeedToday DATE = CAST(GETDATE() AS DATE);
+INSERT INTO dbo.EmployeeAssets (EmployeeId, AssetCode, AssetName, Category, SerialNumber, AssignedDate, Status, Note)
+VALUES
+    (7, N'AST-LAP-007', N'MacBook Pro 14 M3', N'Laptop', N'C02ZN123456', DATEADD(MONTH, -6, @SeedToday), N'Assigned', N'Cấp phát khi nhận việc'),
+    (7, N'AST-MON-007', N'Dell UltraSharp U2723QE', N'Monitor', N'DL27-99881', DATEADD(MONTH, -5, @SeedToday), N'Assigned', N'Màn hình làm việc tại VP'),
+    (8, N'AST-LAP-008', N'ThinkPad X1 Carbon Gen 11', N'Laptop', N'PF445566', DATEADD(DAY, -25, @SeedToday), N'Assigned', N'Máy thử việc');
+
+INSERT INTO dbo.CompanyAnnouncements (Title, Content, IsPinned, TargetDepartmentId, CreatedBy)
+VALUES
+    (N'Quy chế làm việc & Chấm công năm 2026', N'Toàn thể CBNV vui lòng thực hiện chấm công bằng khuôn mặt kết nối Wi-Fi văn phòng trước 08:30 hàng ngày. Trường hợp đi công tác hoặc làm việc tại nhà (WFH), vui lòng tạo đơn trên Trung tâm Phê duyệt trước giờ làm việc.', 1, NULL, 1),
+    (N'Thông báo lịch nghỉ lễ & Chuyển phép tồn cuối năm', N'Phép năm còn dư sẽ được chuyển tối đa 05 ngày sang năm mới và sử dụng hết trước ngày 31/03. CBNV có thể theo dõi số phép chuyển trong mục Quỹ phép.', 1, NULL, 4);
+GO
+
+PRINT N'=== Database initialized successfully! ===';
 GO

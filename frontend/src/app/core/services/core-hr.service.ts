@@ -8,6 +8,7 @@ import {
   Department,
   DepartmentTree,
   Employee360,
+  EmployeeAssetItem,
   EmployeeListItem,
   PagedResult,
   PositionLookup,
@@ -69,6 +70,35 @@ export class CoreHrService {
 
   deleteEmployee(id: number): Observable<ApiResponse<unknown>> {
     return this.http.delete<ApiResponse<unknown>>(`${this.baseUrl}/employees/${id}`);
+  }
+
+  registerFace(id: number, photoBase64: string, faceDescriptor: number[]): Observable<ApiResponse<Employee360>> {
+    return this.http.post<ApiResponse<Employee360>>(`${this.baseUrl}/employees/${id}/register-face`, {
+      photoBase64,
+      faceDescriptor
+    });
+  }
+
+  updateChecklist(id: number, onboardingChecklistJson: string): Observable<ApiResponse<Employee360>> {
+    return this.http.put<ApiResponse<Employee360>>(`${this.baseUrl}/employees/${id}/checklist`, {
+      onboardingChecklistJson
+    });
+  }
+
+  getEmployeeAssets(employeeId: number): Observable<ApiResponse<EmployeeAssetItem[]>> {
+    return this.http.get<ApiResponse<EmployeeAssetItem[]>>(`${this.baseUrl}/employees/${employeeId}/assets`);
+  }
+
+  createEmployeeAsset(employeeId: number, payload: Record<string, unknown>): Observable<ApiResponse<EmployeeAssetItem>> {
+    return this.http.post<ApiResponse<EmployeeAssetItem>>(`${this.baseUrl}/employees/${employeeId}/assets`, payload);
+  }
+
+  updateEmployeeAsset(employeeId: number, assetId: number, payload: Record<string, unknown>): Observable<ApiResponse<EmployeeAssetItem>> {
+    return this.http.put<ApiResponse<EmployeeAssetItem>>(`${this.baseUrl}/employees/${employeeId}/assets/${assetId}`, payload);
+  }
+
+  deleteEmployeeAsset(employeeId: number, assetId: number): Observable<ApiResponse<unknown>> {
+    return this.http.delete<ApiResponse<unknown>>(`${this.baseUrl}/employees/${employeeId}/assets/${assetId}`);
   }
 
   downloadEmployeeTemplate(): Observable<Blob> {

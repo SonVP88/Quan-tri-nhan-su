@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { Observable, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
+  AdminResetPasswordResponse,
   ApiResponse,
   AuthResponse,
   ChangePasswordRequest,
@@ -61,7 +62,19 @@ export class AuthService {
   }
 
   changePassword(payload: ChangePasswordRequest): Observable<ApiResponse<unknown>> {
-    return this.http.post<ApiResponse<unknown>>(`${this.apiUrl}/change-password`, payload);
+    return this.http.post<ApiResponse<unknown>>(`${this.apiUrl}/change-password`, payload).pipe(
+      tap((res) => {
+        if (res.success && this._currentUser()) {
+          const updated = { ...this._currentUser()!, mustChangePassword: false };
+          this._currentUser.set(updated);
+          localStorage.setItem(USER_KEY, JSON.stringify(updated));
+        }
+      })
+    );
+  }
+
+  adminResetPassword(userId: number): Observable<ApiResponse<AdminResetPasswordResponse>> {
+    return this.http.post<ApiResponse<AdminResetPasswordResponse>>(`${this.apiUrl}/admin-reset-password/${userId}`, {});
   }
 
   logout(): void {

@@ -16,7 +16,15 @@ export interface UserProfile {
   roleName: string;
   departmentName?: string;
   positionName?: string;
+  mustChangePassword?: boolean;
   permissions: string[];
+}
+
+export interface AdminResetPasswordResponse {
+  userId: number;
+  email: string;
+  temporaryPassword: string;
+  mustChangePassword: boolean;
 }
 
 export interface AuthResponse {

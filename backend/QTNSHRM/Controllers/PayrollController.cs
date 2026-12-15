@@ -21,7 +21,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpGet("periods")]
-    [RequirePermission(Permissions.PayrollManage)]
+    [Authorize(Roles = "SuperAdmin,CB,HR")]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<PayrollPeriodDto>>>> GetPeriods(CancellationToken cancellationToken)
     {
         var data = await _payrollService.GetPeriodsAsync(cancellationToken);
@@ -39,7 +39,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpGet("periods/{periodId:int}/payslips")]
-    [RequirePermission(Permissions.PayrollManage)]
+    [Authorize(Roles = "SuperAdmin,CB,HR")]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<PayslipDto>>>> GetPayslipsByPeriod(
         int periodId,
         CancellationToken cancellationToken)
@@ -79,6 +79,38 @@ public class PayrollController : ControllerBase
         return Ok(ApiResponse<PayslipDto>.Ok(updated, "Cập nhật và tính lại phiếu lương thành công."));
     }
 
+    [HttpPost("{periodId:int}/submit")]
+    [Authorize(Roles = "CB,SuperAdmin")]
+    public async Task<ActionResult<ApiResponse<PayrollPeriodDto>>> Submit(
+        int periodId,
+        CancellationToken cancellationToken)
+    {
+        var period = await _payrollService.SubmitPeriodAsync(periodId, cancellationToken);
+        return Ok(ApiResponse<PayrollPeriodDto>.Ok(period, "Đã trình duyệt bảng lương thành công."));
+    }
+
+    [HttpPost("{periodId:int}/approve")]
+    [Authorize(Roles = "SuperAdmin,HR")]
+    public async Task<ActionResult<ApiResponse<PayrollPeriodDto>>> Approve(
+        int periodId,
+        [FromBody] PayrollActionRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var period = await _payrollService.ApprovePeriodAsync(periodId, request?.Comment, cancellationToken);
+        return Ok(ApiResponse<PayrollPeriodDto>.Ok(period, "Đã phê duyệt bảng lương."));
+    }
+
+    [HttpPost("{periodId:int}/reject")]
+    [Authorize(Roles = "SuperAdmin,HR")]
+    public async Task<ActionResult<ApiResponse<PayrollPeriodDto>>> Reject(
+        int periodId,
+        [FromBody] PayrollActionRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var period = await _payrollService.RejectPeriodAsync(periodId, request?.Comment, cancellationToken);
+        return Ok(ApiResponse<PayrollPeriodDto>.Ok(period, "Đã trả lại bảng lương để chỉnh sửa."));
+    }
+
     [HttpPost("{periodId:int}/lock")]
     [RequirePermission(Permissions.PayrollManage)]
     public async Task<ActionResult<ApiResponse<PayrollPeriodDto>>> Lock(
@@ -113,6 +145,26 @@ public class PayrollController : ControllerBase
     {
         var bytes = await _excelPdfService.ExportPayrollExcelAsync(periodId, cancellationToken);
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"BangLuong_Period_{periodId}.xlsx");
+    }
+
+    [HttpGet("{periodId:int}/export-bank-transfer")]
+    [HttpGet("periods/{periodId:int}/export-bank-transfer")]
+    [RequirePermission(Permissions.PayrollManage)]
+    public async Task<IActionResult> ExportBankTransfer(int periodId, CancellationToken cancellationToken)
+    {
+        var bytes = await _excelPdfService.ExportBankTransferExcelAsync(periodId, cancellationToken);
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"ChuyenKhoan_NH_Ky_{periodId}.xlsx");
+    }
+
+    [HttpPost("payslips/{payslipId:int}/feedback")]
+    [RequirePermission(Permissions.PayrollViewSelf)]
+    public async Task<ActionResult<ApiResponse<PayslipDto>>> SubmitPayslipFeedback(
+        int payslipId,
+        [FromBody] PayslipFeedbackRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _payrollService.SubmitPayslipFeedbackAsync(payslipId, request, cancellationToken);
+        return Ok(ApiResponse<PayslipDto>.Ok(updated, "Đã gửi phản hồi phiếu lương."));
     }
 
     [HttpGet("payslips/{payslipId:int}/export-pdf")]

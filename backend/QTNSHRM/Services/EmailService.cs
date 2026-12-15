@@ -24,20 +24,39 @@ public interface IEmailService
 
 public class EmailService : IEmailService
 {
-    private readonly EmailSettings _settings;
+    private readonly EmailSettings _fallbackSettings;
     private readonly ILogger<EmailService> _logger;
+    private readonly ISystemSettingService? _settingService;
 
-    public EmailService(IOptions<EmailSettings> settings, ILogger<EmailService> logger)
+    public EmailService(
+        IOptions<EmailSettings> settings,
+        ILogger<EmailService> logger,
+        ISystemSettingService? settingService = null)
     {
-        _settings = settings.Value;
+        _fallbackSettings = settings.Value;
         _logger = logger;
+        _settingService = settingService;
     }
 
     public async Task SendEmailAsync(string toEmail, string subject, string htmlBody, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(toEmail)) return;
 
-        if (!_settings.EnableEmail)
+        var smtp = _settingService is not null
+            ? await _settingService.GetSmtpDecryptedAsync(cancellationToken)
+            : new Models.CompanySmtpSettings
+            {
+                Host = _fallbackSettings.SmtpHost,
+                Port = _fallbackSettings.SmtpPort,
+                EnableSsl = _fallbackSettings.EnableSsl,
+                Username = _fallbackSettings.SmtpUser,
+                Password = _fallbackSettings.SmtpPassword,
+                FromEmail = _fallbackSettings.FromEmail,
+                FromName = _fallbackSettings.FromName,
+                EnableEmail = _fallbackSettings.EnableEmail
+            };
+
+        if (!smtp.EnableEmail)
         {
             _logger.LogInformation("[DEV EMAIL SKIPPED] To: {To} | Subject: {Subject}", toEmail, subject);
             return;
@@ -45,15 +64,15 @@ public class EmailService : IEmailService
 
         try
         {
-            using var client = new SmtpClient(_settings.SmtpHost, _settings.SmtpPort)
+            using var client = new SmtpClient(smtp.Host, smtp.Port)
             {
-                EnableSsl = _settings.EnableSsl,
-                Credentials = new NetworkCredential(_settings.SmtpUser, _settings.SmtpPassword)
+                EnableSsl = smtp.EnableSsl,
+                Credentials = new NetworkCredential(smtp.Username, smtp.Password)
             };
 
             using var message = new MailMessage
             {
-                From = new MailAddress(_settings.FromEmail, _settings.FromName),
+                From = new MailAddress(smtp.FromEmail, smtp.FromName),
                 Subject = subject,
                 Body = htmlBody,
                 IsBodyHtml = true
@@ -66,6 +85,7 @@ public class EmailService : IEmailService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to send email to {To} | Subject: {Subject}", toEmail, subject);
+            throw;
         }
     }
 }

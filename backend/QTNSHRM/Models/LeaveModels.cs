@@ -42,7 +42,9 @@ public record LeaveBalanceDto(
     decimal TotalDays,
     decimal UsedDays,
     decimal PendingDays,
-    decimal RemainingDays
+    decimal RemainingDays,
+    decimal CarriedOverDays = 0m,
+    DateOnly? CarriedOverExpireDate = null
 );
 
 public record AdjustLeaveBalanceRequest(
@@ -62,5 +64,14 @@ public record ValidateLeaveBalanceResponse(
     bool IsValid,
     string Message,
     decimal RemainingDays
+);
+
+public record LeaveRolloverResultDto(
+    int FromYear,
+    int ToYear,
+    decimal MaxCarryOverDays,
+    DateOnly ExpireDate,
+    int ProcessedEmployees,
+    decimal TotalDaysCarriedOver
 );
 

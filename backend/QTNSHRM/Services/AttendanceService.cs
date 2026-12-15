@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using QTNSHRM.Common;
 using QTNSHRM.Context;
@@ -14,17 +16,30 @@ public interface IAttendanceService
     Task<MyTimesheetResponse> GetMyTimesheetAsync(int month, int year, CancellationToken cancellationToken = default);
     Task<AttendanceSummaryResponse> GetSummaryAsync(int month, int year, int? departmentId, CancellationToken cancellationToken = default);
     Task<AttendanceLogDto> UpsertManualLogAsync(ManualAttendanceLogRequest request, CancellationToken cancellationToken = default);
+    Task<NetworkCheckDto> GetNetworkStatusAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<OfficeLocationDto>> GetOfficeLocationsAsync(CancellationToken cancellationToken = default);
+    Task<OfficeLocationDto> CreateOfficeLocationAsync(UpsertOfficeLocationRequest request, CancellationToken cancellationToken = default);
+    Task<OfficeLocationDto> UpdateOfficeLocationAsync(int id, UpsertOfficeLocationRequest request, CancellationToken cancellationToken = default);
+    Task DeleteOfficeLocationAsync(int id, CancellationToken cancellationToken = default);
 }
 
 public class AttendanceService : IAttendanceService
 {
     private readonly QTNSHRMDbContext _dbContext;
     private readonly ICurrentUserProvider _currentUser;
+    private readonly IWebHostEnvironment? _env;
+    private readonly ISystemSettingService? _settingService;
 
-    public AttendanceService(QTNSHRMDbContext dbContext, ICurrentUserProvider currentUser)
+    public AttendanceService(
+        QTNSHRMDbContext dbContext,
+        ICurrentUserProvider currentUser,
+        IWebHostEnvironment? env = null,
+        ISystemSettingService? settingService = null)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
+        _env = env;
+        _settingService = settingService;
     }
 
     public async Task<AttendanceLogDto> CheckInAsync(CheckInRequest request, CancellationToken cancellationToken = default)
@@ -58,22 +73,27 @@ public class AttendanceService : IAttendanceService
         if (existing is not null)
             throw new AppException($"Bạn đã check-in hôm nay lúc {existing.CheckInTime:HH:mm}.", 400);
 
+        var (clientIp, matchedOffice, hasRemoteApproval) = await ValidateOfficeWifiAndGetMatchAsync(empId, today, request.IsWfh, cancellationToken);
+        var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(employee, matchedOffice, request.FaceDescriptor, request.PhotoBase64, "in", cancellationToken);
+
         var shiftStartDt = today.ToDateTime(shift.StartTime);
         var graceDeadline = shiftStartDt.AddMinutes(shift.GraceMinutes);
 
         int lateMinutes = 0;
-        if (!request.IsWfh && nowLocal > graceDeadline)
+        if (!request.IsWfh && !hasRemoteApproval && nowLocal > graceDeadline)
         {
             lateMinutes = (int)Math.Ceiling((nowLocal - shiftStartDt).TotalMinutes);
         }
 
-        string source = request.IsWfh
+        string source = (request.IsWfh || hasRemoteApproval)
             ? "WFH"
-            : (request.Latitude.HasValue && request.Longitude.HasValue
-                ? $"GPS({request.Latitude:F4},{request.Longitude:F4})"
-                : $"IP({_currentUser.IpAddress ?? "Web"})");
+            : (matchedOffice is not null
+                ? $"WiFi:{matchedOffice.WifiLabel ?? matchedOffice.Name}"
+                : (request.Latitude.HasValue && request.Longitude.HasValue
+                    ? $"GPS({request.Latitude:F4},{request.Longitude:F4})"
+                    : $"IP({clientIp})"));
 
-        string status = request.IsWfh
+        string status = (request.IsWfh || hasRemoteApproval)
             ? "WFH"
             : (lateMinutes > 0 ? "Late" : "Present");
 
@@ -84,6 +104,10 @@ public class AttendanceService : IAttendanceService
             WorkDate = today,
             CheckInTime = nowLocal,
             CheckInSource = source,
+            CheckInPhotoUrl = photoUrl,
+            FaceMatchScore = faceScore,
+            CheckInIp = clientIp,
+            OfficeLocationId = matchedOffice?.Id,
             LateMinutes = lateMinutes,
             Status = status,
             Notes = request.Notes?.Trim(),
@@ -93,6 +117,7 @@ public class AttendanceService : IAttendanceService
         _dbContext.AttendanceLogs.Add(log);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
+        log.OfficeLocation = matchedOffice;
         return MapDto(log, employee, shift);
     }
 
@@ -115,11 +140,15 @@ public class AttendanceService : IAttendanceService
         var log = await _dbContext.AttendanceLogs
             .Include(a => a.Employee)
             .Include(a => a.WorkShift)
+            .Include(a => a.OfficeLocation)
             .FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == today, cancellationToken)
             ?? throw new AppException("Bạn chưa check-in hôm nay nên không thể check-out.", 400);
 
         if (log.CheckOutTime.HasValue)
             throw new AppException($"Bạn đã check-out hôm nay lúc {log.CheckOutTime:HH:mm}.", 400);
+
+        var (_, matchedOffice, _) = await ValidateOfficeWifiAndGetMatchAsync(empId, today, log.Status == "WFH", cancellationToken);
+        var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(log.Employee, matchedOffice ?? log.OfficeLocation, request.FaceDescriptor, request.PhotoBase64, "out", cancellationToken);
 
         var shift = log.WorkShift;
         var shiftEndDt = today.ToDateTime(shift.EndTime);
@@ -159,6 +188,10 @@ public class AttendanceService : IAttendanceService
 
         log.CheckOutTime = nowLocal;
         log.CheckOutSource = outSource;
+        if (!string.IsNullOrWhiteSpace(photoUrl))
+            log.CheckOutPhotoUrl = photoUrl;
+        if (faceScore.HasValue)
+            log.FaceMatchScore = faceScore;
         log.EarlyLeaveMins = earlyLeaveMins;
         log.WorkHours = workHours;
         log.OvertimeHours = otHours;
@@ -200,6 +233,7 @@ public class AttendanceService : IAttendanceService
             .AsNoTracking()
             .Include(a => a.Employee)
             .Include(a => a.WorkShift)
+            .Include(a => a.OfficeLocation)
             .Where(a => a.EmployeeId == empId && a.WorkDate >= startDate && a.WorkDate <= endDate)
             .OrderByDescending(a => a.WorkDate)
             .ToListAsync(cancellationToken);
@@ -209,6 +243,7 @@ public class AttendanceService : IAttendanceService
                 .AsNoTracking()
                 .Include(a => a.Employee)
                 .Include(a => a.WorkShift)
+                .Include(a => a.OfficeLocation)
                 .FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == today, cancellationToken);
 
         var dtoList = logs.Select(l => MapDto(l, l.Employee, l.WorkShift)).ToList();
@@ -245,7 +280,14 @@ public class AttendanceService : IAttendanceService
             .Include(e => e.Department)
             .Where(e => e.Status != "Resigned");
 
-        if (string.Equals(_currentUser.Role, "Manager", StringComparison.OrdinalIgnoreCase) && _currentUser.EmployeeId.HasValue)
+        if (string.Equals(_currentUser.Role, "Employee", StringComparison.OrdinalIgnoreCase))
+        {
+            var selfEmpId = _currentUser.EmployeeId;
+            empQuery = selfEmpId.HasValue
+                ? empQuery.Where(e => e.Id == selfEmpId.Value)
+                : empQuery.Where(e => false);
+        }
+        else if (string.Equals(_currentUser.Role, "Manager", StringComparison.OrdinalIgnoreCase) && _currentUser.EmployeeId.HasValue)
         {
             var managedDeptIds = await GetManagedDepartmentIdsAsync(_currentUser.EmployeeId.Value, cancellationToken);
             var mgrEmpId = _currentUser.EmployeeId.Value;
@@ -265,6 +307,7 @@ public class AttendanceService : IAttendanceService
 
         var logs = await _dbContext.AttendanceLogs
             .AsNoTracking()
+            .Include(a => a.OfficeLocation)
             .Where(a => empIds.Contains(a.EmployeeId) && a.WorkDate >= startDate && a.WorkDate <= endDate)
             .ToListAsync(cancellationToken);
 
@@ -279,7 +322,10 @@ public class AttendanceService : IAttendanceService
             {
                 if (logLookup.TryGetValue((emp.Id, day), out var log))
                 {
-                    days.Add(new AttendanceDayCellDto(day, log.Status, log.WorkHours, log.LateMinutes, log.CheckInTime, log.CheckOutTime));
+                    days.Add(new AttendanceDayCellDto(
+                        day, log.Status, log.WorkHours, log.LateMinutes, log.CheckInTime, log.CheckOutTime,
+                        log.CheckInPhotoUrl, log.CheckOutPhotoUrl, log.FaceMatchScore, log.CheckInIp,
+                        log.OfficeLocation?.WifiLabel ?? log.OfficeLocation?.Name));
                 }
                 else
                 {
@@ -402,6 +448,287 @@ public class AttendanceService : IAttendanceService
         return result;
     }
 
+    public async Task<NetworkCheckDto> GetNetworkStatusAsync(CancellationToken cancellationToken = default)
+    {
+        var empId = _currentUser.EmployeeId
+            ?? throw new ForbiddenException("Tài khoản chưa liên kết với hồ sơ nhân viên.");
+        var employee = await _dbContext.Employees.AsNoTracking().FirstAsync(e => e.Id == empId, cancellationToken);
+        var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
+        var clientIp = _currentUser.IpAddress ?? "127.0.0.1";
+        var offices = await _dbContext.OfficeLocations.AsNoTracking().Where(o => o.IsActive).ToListAsync(cancellationToken);
+        var attRules = _settingService is not null
+            ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
+            : new AttendanceRulesSettings();
+        var matched = offices.FirstOrDefault(o => IsIpAllowed(clientIp, ParseIps(o.AllowedIpsJson)));
+        var fallback = matched ?? offices.FirstOrDefault();
+        var hasRemote = await HasApprovedWfhOrTripTodayAsync(empId, today, cancellationToken);
+
+        return new NetworkCheckDto(
+            ClientIp: clientIp,
+            IsOfficeWifi: !attRules.RequireOfficeWifi || matched is not null || offices.Count == 0,
+            HasApprovedRemoteToday: hasRemote,
+            OfficeLocationId: matched?.Id,
+            OfficeName: matched?.Name ?? fallback?.Name,
+            WifiLabel: matched?.WifiLabel ?? fallback?.WifiLabel,
+            RequireFaceMatch: attRules.RequireFaceMatch && (fallback?.RequireFaceMatch ?? true),
+            FaceMatchThreshold: fallback?.FaceMatchThreshold ?? attRules.FaceMatchThreshold,
+            HasRegisteredFace: !string.IsNullOrWhiteSpace(employee.FaceDescriptorJson)
+        );
+    }
+
+    public async Task<IReadOnlyList<OfficeLocationDto>> GetOfficeLocationsAsync(CancellationToken cancellationToken = default)
+    {
+        var list = await _dbContext.OfficeLocations
+            .AsNoTracking()
+            .OrderBy(o => o.Id)
+            .ToListAsync(cancellationToken);
+        return list.Select(MapOfficeDto).ToList();
+    }
+
+    public async Task<OfficeLocationDto> CreateOfficeLocationAsync(UpsertOfficeLocationRequest request, CancellationToken cancellationToken = default)
+    {
+        var entity = new OfficeLocation
+        {
+            Name = request.Name.Trim(),
+            AllowedIpsJson = JsonSerializer.Serialize(request.AllowedIps ?? Array.Empty<string>()),
+            WifiLabel = request.WifiLabel?.Trim(),
+            Latitude = request.Latitude,
+            Longitude = request.Longitude,
+            RadiusMeters = request.RadiusMeters,
+            RequireFaceMatch = request.RequireFaceMatch,
+            FaceMatchThreshold = request.FaceMatchThreshold,
+            IsActive = request.IsActive,
+            CreatedAt = DateTime.UtcNow
+        };
+        _dbContext.OfficeLocations.Add(entity);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return MapOfficeDto(entity);
+    }
+
+    public async Task<OfficeLocationDto> UpdateOfficeLocationAsync(int id, UpsertOfficeLocationRequest request, CancellationToken cancellationToken = default)
+    {
+        var entity = await _dbContext.OfficeLocations.FirstOrDefaultAsync(o => o.Id == id, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy văn phòng Id = {id}.");
+
+        entity.Name = request.Name.Trim();
+        entity.AllowedIpsJson = JsonSerializer.Serialize(request.AllowedIps ?? Array.Empty<string>());
+        entity.WifiLabel = request.WifiLabel?.Trim();
+        entity.Latitude = request.Latitude;
+        entity.Longitude = request.Longitude;
+        entity.RadiusMeters = request.RadiusMeters;
+        entity.RequireFaceMatch = request.RequireFaceMatch;
+        entity.FaceMatchThreshold = request.FaceMatchThreshold;
+        entity.IsActive = request.IsActive;
+        entity.UpdatedAt = DateTime.UtcNow;
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return MapOfficeDto(entity);
+    }
+
+    public async Task DeleteOfficeLocationAsync(int id, CancellationToken cancellationToken = default)
+    {
+        var entity = await _dbContext.OfficeLocations.FirstOrDefaultAsync(o => o.Id == id, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy văn phòng Id = {id}.");
+        _dbContext.OfficeLocations.Remove(entity);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<(string ClientIp, OfficeLocation? MatchedOffice, bool HasRemoteApproval)> ValidateOfficeWifiAndGetMatchAsync(
+        int empId,
+        DateOnly today,
+        bool isWfhRequest,
+        CancellationToken cancellationToken)
+    {
+        var clientIp = _currentUser.IpAddress ?? "127.0.0.1";
+        var offices = await _dbContext.OfficeLocations
+            .AsNoTracking()
+            .Where(o => o.IsActive)
+            .ToListAsync(cancellationToken);
+
+        var attRules = _settingService is not null
+            ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
+            : new AttendanceRulesSettings();
+
+        var matched = offices.FirstOrDefault(o => IsIpAllowed(clientIp, ParseIps(o.AllowedIpsJson)));
+        var hasRemote = await HasApprovedWfhOrTripTodayAsync(empId, today, cancellationToken);
+
+        if (attRules.RequireOfficeWifi && offices.Count > 0 && matched is null && !hasRemote && !(attRules.AllowWfhBypassWifi && isWfhRequest))
+        {
+            throw new AppException(
+                $"IP hiện tại ({clientIp}) không thuộc mạng Wi-Fi văn phòng được phép chấm công. Vui lòng kết nối Wi-Fi công ty hoặc gửi đơn WFH/Công tác.",
+                400);
+        }
+
+        return (clientIp, matched ?? offices.FirstOrDefault(), hasRemote);
+    }
+
+    private async Task<(decimal? Score, string? PhotoUrl)> VerifyFaceAndSavePhotoAsync(
+        Employee employee,
+        OfficeLocation? office,
+        double[]? liveDescriptor,
+        string? photoBase64,
+        string tag,
+        CancellationToken cancellationToken)
+    {
+        var attRules = _settingService is not null
+            ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
+            : new AttendanceRulesSettings();
+
+        decimal? score = null;
+        var requireFace = attRules.RequireFaceMatch && (office?.RequireFaceMatch ?? true);
+        var threshold = office?.FaceMatchThreshold ?? attRules.FaceMatchThreshold;
+
+        if (requireFace && !string.IsNullOrWhiteSpace(employee.FaceDescriptorJson))
+        {
+            if (liveDescriptor is null || liveDescriptor.Length != 128)
+                throw new AppException("Vui lòng bật camera và chụp khuôn mặt để xác thực chấm công.", 400);
+
+            score = CalculateFaceMatchScore(liveDescriptor, employee.FaceDescriptorJson);
+            if (score < threshold)
+            {
+                throw new AppException(
+                    $"Xác thực khuôn mặt không đạt ({score:F1}% < {threshold:F0}%). Vui lòng giữ thẳng mặt và thử lại.",
+                    400);
+            }
+        }
+        else if (liveDescriptor is { Length: 128 } && !string.IsNullOrWhiteSpace(employee.FaceDescriptorJson))
+        {
+            score = CalculateFaceMatchScore(liveDescriptor, employee.FaceDescriptorJson);
+        }
+
+        var photoUrl = await SaveBase64PhotoAsync(photoBase64, employee.Id, tag, cancellationToken);
+        return (score, photoUrl);
+    }
+
+    private async Task<bool> HasApprovedWfhOrTripTodayAsync(int empId, DateOnly today, CancellationToken cancellationToken)
+    {
+        var approved = await _dbContext.ApprovalRequests
+            .AsNoTracking()
+            .Where(r => r.RequesterId == empId &&
+                        r.Status == "Approved" &&
+                        (r.RequestType == "WFH" || r.RequestType == "BusinessTrip" || r.RequestType == "BUSINESS_TRIP"))
+            .Select(r => r.PayloadJson)
+            .ToListAsync(cancellationToken);
+
+        foreach (var json in approved)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("startDate", out var sEl) && root.TryGetProperty("endDate", out var eEl))
+                {
+                    var s = DateOnly.Parse(sEl.GetString()!);
+                    var e = DateOnly.Parse(eEl.GetString()!);
+                    if (s <= today && today <= e) return true;
+                }
+            }
+            catch { /* ignore malformed payload */ }
+        }
+        return false;
+    }
+
+    private static decimal CalculateFaceMatchScore(double[] live, string storedJson)
+    {
+        var stored = JsonSerializer.Deserialize<double[]>(storedJson);
+        if (stored is null || stored.Length != live.Length)
+            return 0m;
+
+        double sumSq = 0;
+        for (int i = 0; i < live.Length; i++)
+        {
+            var diff = live[i] - stored[i];
+            sumSq += diff * diff;
+        }
+        var distance = Math.Sqrt(sumSq);
+        // face-api.js: distance <= 0.55 maps to >= 80% score
+        var score = Math.Clamp((1.0 - Math.Max(0.0, distance - 0.25) / 1.5) * 100.0, 0.0, 100.0);
+        return Math.Round((decimal)score, 2);
+    }
+
+    private async Task<string?> SaveBase64PhotoAsync(string? photoBase64, int empId, string tag, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(photoBase64) || _env is null) return null;
+        try
+        {
+            var raw = photoBase64.Contains(',') ? photoBase64.Split(',')[1] : photoBase64;
+            var bytes = Convert.FromBase64String(raw);
+            var monthFolder = VietnamTimeHelper.Now().ToString("yyyyMM");
+            var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
+            var dir = Path.Combine(webRoot, "uploads", "attendance", monthFolder);
+            Directory.CreateDirectory(dir);
+            var fileName = $"att_{tag}_{empId}_{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}.jpg";
+            await File.WriteAllBytesAsync(Path.Combine(dir, fileName), bytes, cancellationToken);
+            return $"/uploads/attendance/{monthFolder}/{fileName}";
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static List<string> ParseIps(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new List<string>();
+        try { return JsonSerializer.Deserialize<List<string>>(json) ?? new List<string>(); }
+        catch { return new List<string>(); }
+    }
+
+    private static bool IsIpAllowed(string clientIp, IReadOnlyList<string> allowedIps)
+    {
+        if (allowedIps.Count == 0) return false;
+        if (!IPAddress.TryParse(clientIp, out var clientAddr)) return false;
+
+        var normalizedClient = clientAddr.ToString();
+        var isLocal = IPAddress.IsLoopback(clientAddr);
+
+        foreach (var entry in allowedIps)
+        {
+            var trimmed = entry.Trim();
+            if (string.IsNullOrEmpty(trimmed)) continue;
+
+            if (trimmed.Contains('/'))
+            {
+                var parts = trimmed.Split('/');
+                if (parts.Length == 2 && IPAddress.TryParse(parts[0], out var baseIp) && int.TryParse(parts[1], out var prefix))
+                {
+                    if (IsInCidr(clientAddr, baseIp, prefix)) return true;
+                }
+            }
+            else if (IPAddress.TryParse(trimmed, out var allowedAddr))
+            {
+                if (allowedAddr.Equals(clientAddr) || allowedAddr.ToString() == normalizedClient) return true;
+                if (isLocal && IPAddress.IsLoopback(allowedAddr)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsInCidr(IPAddress address, IPAddress network, int prefixLength)
+    {
+        var addrBytes = address.GetAddressBytes();
+        var netBytes = network.GetAddressBytes();
+        if (addrBytes.Length != netBytes.Length) return false;
+
+        int fullBytes = prefixLength / 8;
+        int remainingBits = prefixLength % 8;
+
+        for (int i = 0; i < fullBytes && i < addrBytes.Length; i++)
+        {
+            if (addrBytes[i] != netBytes[i]) return false;
+        }
+        if (remainingBits > 0 && fullBytes < addrBytes.Length)
+        {
+            int mask = (byte)(0xFF << (8 - remainingBits));
+            if ((addrBytes[fullBytes] & mask) != (netBytes[fullBytes] & mask)) return false;
+        }
+        return true;
+    }
+
+    private static OfficeLocationDto MapOfficeDto(OfficeLocation o) => new(
+        o.Id, o.Name, ParseIps(o.AllowedIpsJson), o.WifiLabel, o.Latitude, o.Longitude,
+        o.RadiusMeters, o.RequireFaceMatch, o.FaceMatchThreshold, o.IsActive);
+
     private static AttendanceLogDto MapDto(AttendanceLog l, Employee emp, WorkShift shift) => new(
         l.Id,
         l.EmployeeId,
@@ -414,6 +741,13 @@ public class AttendanceService : IAttendanceService
         l.CheckOutTime,
         l.CheckInSource,
         l.CheckOutSource,
+        l.CheckInPhotoUrl,
+        l.CheckOutPhotoUrl,
+        l.FaceMatchScore,
+        l.CheckInIp,
+        l.OfficeLocationId,
+        l.OfficeLocation?.Name,
+        l.OfficeLocation?.WifiLabel,
         l.LateMinutes,
         l.EarlyLeaveMins,
         l.WorkHours,

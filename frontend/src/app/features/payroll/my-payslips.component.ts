@@ -1,15 +1,16 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Download, Eye, EyeOff, LucideAngularModule, Printer } from 'lucide-angular';
+import { Download, Eye, EyeOff, LucideAngularModule, MessageSquare, Printer } from 'lucide-angular';
 import { PayrollService } from '../../core/services/payroll.service';
-import { PayslipItem } from '../../core/models/payroll.model';
-import { LarkBadgeComponent, LarkButtonComponent, LarkEmptyStateComponent, LarkSkeletonComponent } from '../../shared/lark-ui';
+import { ToastService } from '../../core/services/toast.service';
+import { PayslipFeedbackMessage, PayslipItem } from '../../core/models/payroll.model';
+import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmptyStateComponent, LarkModalComponent, LarkSkeletonComponent } from '../../shared/lark-ui';
 
 @Component({
   selector: 'app-my-payslips',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkEmptyStateComponent, LarkSkeletonComponent],
+  imports: [CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkDrawerComponent, LarkEmptyStateComponent, LarkModalComponent, LarkSkeletonComponent],
   template: `
     <div class="space-y-5 max-w-4xl mx-auto">
       <!-- Header & Controls -->
@@ -43,6 +44,11 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkEmptyStateComponent, LarkS
               {{ showAmounts() ? 'Ẩn số tiền' : 'Hiện số tiền' }}
             </button>
 
+            <lark-button variant="secondary" (click)="showFeedbackDrawer.set(true)">
+              <lucide-icon [img]="ChatIcon" class="w-4 h-4"></lucide-icon>
+              Thắc mắc phiếu lương
+            </lark-button>
+
             <lark-button variant="primary" (click)="downloadPdf()">
               <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
               Tải phiếu lương PDF
@@ -68,9 +74,10 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkEmptyStateComponent, LarkS
           <!-- Highlighted Header -->
           <div class="p-6 bg-gradient-to-r from-[#3370FF]/5 to-transparent border-b border-lark-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
                 <span class="text-[12px] font-semibold uppercase tracking-wider text-lark-primary">QTNSHRM · PHIẾU LƯƠNG</span>
                 <lark-badge variant="success">{{ selectedPayslip()!.status }}</lark-badge>
+                <lark-badge variant="info">{{ salaryModeLabel(selectedPayslip()!) }}</lark-badge>
               </div>
               <h2 class="text-[20px] font-bold text-lark-text mt-1">
                 Kỳ lương tháng {{ selectedPayslip()!.month }}/{{ selectedPayslip()!.year }}
@@ -152,29 +159,143 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkEmptyStateComponent, LarkS
 
           <div class="px-6 py-3 bg-lark-canvas/50 border-t border-lark-border flex items-center justify-between text-[12px] text-lark-muted print:hidden">
             <span>Mẹo: Bấm nút "Hiện số tiền" để xem chi tiết con số lương của bạn.</span>
-            <button type="button" (click)="printPdf()" class="inline-flex items-center gap-1 text-lark-primary hover:underline font-medium">
-              <lucide-icon [img]="PrinterIcon" class="w-3.5 h-3.5"></lucide-icon>
-              In nhanh
-            </button>
+            <div class="flex items-center gap-4">
+              <button type="button" (click)="showBreakdown.set(true)" class="text-lark-primary hover:underline font-medium">
+                Chi tiết cách tính
+              </button>
+              <button type="button" (click)="printPdf()" class="inline-flex items-center gap-1 text-lark-primary hover:underline font-medium">
+                <lucide-icon [img]="PrinterIcon" class="w-3.5 h-3.5"></lucide-icon>
+                In nhanh
+              </button>
+            </div>
           </div>
         </div>
       }
+
+      <!-- Breakdown Modal -->
+      <lark-modal
+        [open]="showBreakdown()"
+        title="Chi tiết công thức tính lương"
+        maxWidth="540px"
+        (closed)="showBreakdown.set(false)"
+      >
+        <div class="space-y-2.5 text-[13px]">
+          @for (row of breakdownRows(); track $index) {
+            <div class="p-2.5 rounded-[6px] border border-lark-border bg-lark-canvas/30 flex items-center justify-between gap-3">
+              <div>
+                <div class="font-medium text-lark-text">{{ row.label }}</div>
+                <div class="text-[11.5px] text-lark-muted">{{ row.formula }}</div>
+              </div>
+              <div class="font-semibold tabular-nums" [ngClass]="row.amount < 0 ? 'text-lark-danger' : 'text-lark-text'">
+                {{ showAmounts() ? ((row.amount | number:'1.0-0') + ' ₫') : '********' }}
+              </div>
+            </div>
+          }
+        </div>
+      </lark-modal>
+
+      <!-- Feedback Drawer -->
+      <lark-drawer
+        [open]="showFeedbackDrawer()"
+        title="Thắc mắc phiếu lương với C&B"
+        [subtitle]="selectedPayslip() ? ('Tháng ' + selectedPayslip()!.month + '/' + selectedPayslip()!.year) : ''"
+        size="520px"
+        (closed)="showFeedbackDrawer.set(false)"
+      >
+        <div class="space-y-4 text-[13px]">
+          @if (feedbackMessages().length === 0) {
+            <div class="p-4 rounded-[8px] bg-lark-canvas text-lark-subtext text-center">
+              Chưa có trao đổi nào. Nhập câu hỏi bên dưới để gửi tới bộ phận C&amp;B.
+            </div>
+          } @else {
+            <div class="space-y-2.5 max-h-[380px] overflow-y-auto">
+              @for (msg of feedbackMessages(); track $index) {
+                <div class="p-3 rounded-[8px] border border-lark-border bg-lark-canvas/40">
+                  <div class="flex items-center justify-between text-[11.5px] text-lark-subtext mb-1">
+                    <strong>{{ msg.senderName }} ({{ msg.senderRole }})</strong>
+                    <span>{{ msg.createdAt | date:'dd/MM HH:mm' }}</span>
+                  </div>
+                  <div class="text-lark-text">{{ msg.message }}</div>
+                </div>
+              }
+            </div>
+          }
+
+          <div class="pt-3 border-t border-lark-border space-y-2.5">
+            <textarea
+              [(ngModel)]="feedbackText"
+              rows="3"
+              placeholder="Nhập thắc mắc về ngày công, OT, phụ cấp hoặc thuế TNCN..."
+              class="w-full p-2.5 border border-lark-border rounded-[6px]"
+            ></textarea>
+            <div class="flex justify-end">
+              <lark-button variant="primary" [loading]="sendingFeedback()" (click)="sendFeedback()">Gửi thắc mắc</lark-button>
+            </div>
+          </div>
+        </div>
+      </lark-drawer>
     </div>
   `
 })
 export class MyPayslipsComponent implements OnInit {
   private readonly payrollService = inject(PayrollService);
+  private readonly toastService = inject(ToastService);
 
   readonly PrinterIcon = Printer;
   readonly DownloadIcon = Download;
   readonly EyeIcon = Eye;
   readonly EyeOffIcon = EyeOff;
+  readonly ChatIcon = MessageSquare;
+
+  readonly showFeedbackDrawer = signal(false);
+  readonly sendingFeedback = signal(false);
+  feedbackText = '';
+
+  feedbackMessages(): PayslipFeedbackMessage[] {
+    const raw = this.selectedPayslip()?.feedbackJson;
+    if (!raw) return [];
+    try { return JSON.parse(raw); }
+    catch { return []; }
+  }
+
+  sendFeedback(): void {
+    const ps = this.selectedPayslip();
+    if (!ps || !this.feedbackText.trim()) return;
+    this.sendingFeedback.set(true);
+    this.payrollService.submitPayslipFeedback(ps.id, this.feedbackText.trim(), false).subscribe({
+      next: (res) => {
+        this.sendingFeedback.set(false);
+        if (res.success && res.data) {
+          this.feedbackText = '';
+          this.selectedPayslip.set(res.data);
+          this.payslips.update((list) => list.map((x) => (x.id === res.data.id ? res.data : x)));
+          this.toastService.show('Đã gửi', 'Thắc mắc của bạn đã được gửi tới bộ phận C&B.', 'success');
+        }
+      },
+      error: () => this.sendingFeedback.set(false)
+    });
+  }
 
   readonly loading = signal(true);
   readonly payslips = signal<PayslipItem[]>([]);
   readonly selectedPayslip = signal<PayslipItem | null>(null);
   readonly showAmounts = signal(false); // Masked ******** by default
+  readonly showBreakdown = signal(false);
   selectedPayslipId: number | null = null;
+
+  breakdownRows(): { label: string; formula: string; amount: number }[] {
+    const raw = this.selectedPayslip()?.calculationBreakdownJson;
+    if (!raw) return [];
+    try { return JSON.parse(raw); }
+    catch { return []; }
+  }
+
+  salaryModeLabel(ps: PayslipItem): string {
+    if (ps.employmentTypeSnapshot === 'Probation') return 'Thử việc';
+    if (ps.employmentTypeSnapshot === 'PartTime') return 'Part-time';
+    if (ps.employmentTypeSnapshot === 'Intern') return 'Thực tập';
+    return `Chính thức - ${ps.salaryTypeSnapshot || 'Gross'}`;
+  }
 
   ngOnInit(): void {
     this.payrollService.getMyPayslips().subscribe({
