@@ -121,7 +121,7 @@ import {
         </div>
       </div>
 
-      <!-- Lark Data Table -->
+      <!-- Data Table -->
       <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">

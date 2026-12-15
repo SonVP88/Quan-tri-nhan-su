@@ -38,6 +38,17 @@ export class AuthService {
     );
   }
 
+  refreshToken(): Observable<ApiResponse<AuthResponse>> {
+    const refreshToken = this.getRefreshToken() ?? '';
+    return this.http.post<ApiResponse<AuthResponse>>(`${this.apiUrl}/refresh`, { refreshToken }).pipe(
+      tap((res) => {
+        if (res.success && res.data) {
+          this.persistSession(res.data);
+        }
+      })
+    );
+  }
+
   fetchMe(): Observable<ApiResponse<UserProfile>> {
     return this.http.get<ApiResponse<UserProfile>>(`${this.apiUrl}/me`).pipe(
       tap((res) => {
@@ -63,6 +74,10 @@ export class AuthService {
 
   getAccessToken(): string | null {
     return localStorage.getItem(TOKEN_KEY);
+  }
+
+  getRefreshToken(): string | null {
+    return localStorage.getItem(REFRESH_TOKEN_KEY);
   }
 
   hasRole(roles: string[]): boolean {

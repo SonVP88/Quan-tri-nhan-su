@@ -24,3 +24,18 @@ export const guestGuard: CanActivateFn = () => {
   return router.createUrlTree(['/dashboard']);
 };
 
+export const roleGuard: CanActivateFn = (route) => {
+  const authService = inject(AuthService);
+  const router = inject(Router);
+  const allowedRoles = route.data?.['roles'] as string[] | undefined;
+
+  if (!allowedRoles || allowedRoles.length === 0) {
+    return true;
+  }
+
+  if (authService.hasRole(allowedRoles)) {
+    return true;
+  }
+
+  return router.createUrlTree(['/403']);
+};

@@ -355,7 +355,7 @@ type TypeFilter = 'ALL' | 'Leave' | 'OT' | 'Fix';
         </div>
       </div>
 
-      <!-- 3. LarkDrawer Tạo đơn mới (520px) -->
+      <!-- 3. Drawer Tạo đơn mới (520px) -->
       <lark-drawer
         [open]="showCreateDrawer()"
         [title]="'Tạo đơn: ' + typeLabel(form.requestType)"

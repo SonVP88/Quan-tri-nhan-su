@@ -128,7 +128,7 @@ interface CalendarDayCell {
         }
       </div>
 
-      <!-- LarkDrawer: Gửi giải trình công (AttendanceFix) -->
+      <!-- Drawer: Gửi giải trình công (AttendanceFix) -->
       <lark-drawer
         [open]="drawerOpen()"
         title="Gửi giải trình công (AttendanceFix)"

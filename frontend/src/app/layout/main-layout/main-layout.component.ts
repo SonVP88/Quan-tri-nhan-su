@@ -311,7 +311,7 @@ interface NotificationView {
                     <div class="text-[11px] text-lark-muted truncate">{{ currentUser()?.email }}</div>
                   </div>
                   <a
-                    [routerLink]="currentUser()?.employeeId ? ['/employees', currentUser()?.employeeId] : ['/dashboard']"
+                    routerLink="/profile"
                     (click)="showProfileMenu.set(false)"
                     class="flex items-center gap-2.5 px-3.5 py-2 text-[13px] text-lark-text hover:bg-lark-rowHover"
                   >
@@ -449,7 +449,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       items: [
         { label: 'Hồ sơ nhân viên', route: '/hr/employees', icon: Users, roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] },
         { label: 'Sơ đồ tổ chức', route: '/hr/org-chart', icon: Building2 },
-        { label: 'Quản lý hợp đồng', route: '/contracts', icon: FileText, roles: ['SuperAdmin', 'HR', 'CB'] }
+        { label: 'Quản lý hợp đồng', route: '/hr/contracts', icon: FileText, roles: ['SuperAdmin', 'HR', 'CB'] }
       ]
     },
     {
@@ -526,9 +526,11 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   }
 
   private updateBreadcrumb(url: string): void {
-    if (url.startsWith('/employees')) this.currentBreadcrumb.set('Hồ sơ nhân viên');
-    else if (url.startsWith('/org-chart')) this.currentBreadcrumb.set('Sơ đồ tổ chức');
-    else if (url.startsWith('/contracts')) this.currentBreadcrumb.set('Quản lý hợp đồng');
+    if (url.startsWith('/profile')) this.currentBreadcrumb.set('Hồ sơ cá nhân');
+    else if (url.startsWith('/hr/employees') || url.startsWith('/employees')) this.currentBreadcrumb.set('Hồ sơ nhân viên');
+    else if (url.startsWith('/hr/org-chart') || url.startsWith('/org-chart')) this.currentBreadcrumb.set('Sơ đồ tổ chức');
+    else if (url.startsWith('/hr/contracts') || url.startsWith('/contracts')) this.currentBreadcrumb.set('Quản lý hợp đồng');
+    else if (url.startsWith('/analytics')) this.currentBreadcrumb.set('HR Analytics');
     else if (url.startsWith('/attendance')) this.currentBreadcrumb.set('Bảng chấm công');
     else if (url.startsWith('/leaves')) this.currentBreadcrumb.set('Quỹ phép & Ca làm việc');
     else if (url.startsWith('/approvals')) this.currentBreadcrumb.set('Trung tâm phê duyệt');

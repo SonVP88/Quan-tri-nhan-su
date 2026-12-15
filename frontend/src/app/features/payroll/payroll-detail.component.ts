@@ -147,7 +147,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkSkele
         }
       </div>
 
-      <!-- LarkDrawer: Chỉnh sửa Phụ cấp / Thưởng / Khấu trừ -->
+      <!-- Drawer: Chỉnh sửa Phụ cấp / Thưởng / Khấu trừ -->
       <lark-drawer
         [open]="!!adjustingSlip()"
         title="Điều chỉnh phụ cấp, thưởng &amp; khấu trừ"

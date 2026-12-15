@@ -82,7 +82,7 @@ Chart.register(...registerables);
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <!-- CỘT TRÁI (8/12 ~ 66%) -->
         <div class="lg:col-span-8 space-y-5">
-          <!-- Card Chấm công nhanh (Lark Attendance Widget) -->
+          <!-- Card Chấm công nhanh -->
           <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-lark-border">
               <div class="flex items-center gap-3.5">
@@ -395,7 +395,7 @@ Chart.register(...registerables);
         </div>
       }
 
-      <!-- LarkDrawer tạo đơn nhanh từ Quick Actions -->
+      <!-- Drawer tạo đơn nhanh từ Quick Actions -->
       <lark-drawer
         [open]="drawerOpen()"
         [title]="drawerTitle()"

@@ -12,7 +12,7 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
   imports: [CommonModule, ReactiveFormsModule, LucideAngularModule, LarkButtonComponent],
   template: `
     <div class="min-h-screen flex bg-lark-canvas">
-      <!-- Left Split Panel (Lark Blue #3370FF) -->
+      <!-- Left Split Panel (#3370FF) -->
       <div class="hidden lg:flex lg:w-[46%] bg-lark-primary text-white p-12 flex-col justify-between relative overflow-hidden">
         <div class="relative z-10 flex items-center gap-3">
           <div class="w-10 h-10 rounded-[8px] bg-white text-lark-primary flex items-center justify-center font-bold text-base">
@@ -20,7 +20,7 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
           </div>
           <div>
             <div class="font-semibold text-base">QTNSHRM</div>
-            <div class="text-xs text-white/75">Lark People Enterprise Suite</div>
+            <div class="text-xs text-white/75">Hệ thống Quản trị Nhân sự</div>
           </div>
         </div>
 
@@ -49,7 +49,7 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
         </div>
 
         <div class="relative z-10 text-xs text-white/70">
-          © 2026 QTNSHRM · Designed in Lark Suite Style
+          © 2026 QTNSHRM · Enterprise HRM
         </div>
 
         <!-- Subtle geometric circles -->
@@ -84,7 +84,7 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
               <input
                 type="email"
                 formControlName="email"
-                placeholder="name@larkhrm.vn"
+                placeholder="name@company.vn"
                 class="w-full h-[36px] px-3 text-[14px] bg-white border border-lark-border rounded-[6px] focus:outline-none focus:border-lark-primary transition-colors"
               />
             </div>

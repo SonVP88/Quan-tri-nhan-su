@@ -13,7 +13,7 @@ import { ActivatedRoute } from '@angular/router';
       </div>
       <h2 class="text-base font-semibold text-lark-text">{{ title }}</h2>
       <p class="text-sm text-lark-subtext mt-1">
-        Phân hệ đã sẵn sàng kết nối API và hiển thị dữ liệu theo chuẩn Lark Suite.
+        Phân hệ đã sẵn sàng kết nối API và hiển thị dữ liệu.
       </p>
     </div>
   `

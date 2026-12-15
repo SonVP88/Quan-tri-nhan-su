@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, guestGuard } from './core/guards/auth.guard';
+import { authGuard, guestGuard, roleGuard } from './core/guards/auth.guard';
 import { MainLayoutComponent } from './layout/main-layout/main-layout.component';
 import { LoginComponent } from './features/auth/login/login.component';
 import { DashboardComponent } from './features/dashboard/dashboard.component';
@@ -19,9 +19,14 @@ import { PayrollDetailComponent } from './features/payroll/payroll-detail.compon
 import { MyPayslipsComponent } from './features/payroll/my-payslips.component';
 import { AnalyticsComponent } from './features/analytics/analytics.component';
 import { SystemSettingsComponent } from './features/system/system-settings.component';
+import { ProfileComponent } from './features/profile/profile.component';
+import { ForbiddenComponent } from './shared/components/error-pages/forbidden.component';
+import { NotFoundComponent } from './shared/components/error-pages/not-found.component';
 
 export const routes: Routes = [
   { path: 'login', component: LoginComponent, canActivate: [guestGuard] },
+  { path: '403', component: ForbiddenComponent },
+  { path: '404', component: NotFoundComponent },
   {
     path: '',
     component: MainLayoutComponent,
@@ -29,30 +34,119 @@ export const routes: Routes = [
     children: [
       { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
       { path: 'dashboard', component: DashboardComponent },
-      { path: 'employees', component: EmployeeListComponent },
-      { path: 'employees/:id', component: EmployeeDetailComponent },
-      { path: 'org-chart', component: OrgChartComponent },
-      { path: 'hr/employees', component: EmployeeListComponent },
-      { path: 'hr/employees/:id', component: EmployeeDetailComponent },
+      { path: 'profile', component: ProfileComponent },
+
+      // Core HR
+      {
+        path: 'hr/employees',
+        component: EmployeeListComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] }
+      },
+      {
+        path: 'hr/employees/:id',
+        component: EmployeeDetailComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] }
+      },
       { path: 'hr/org-chart', component: OrgChartComponent },
-      { path: 'contracts', component: ContractsComponent },
+      {
+        path: 'hr/contracts',
+        component: ContractsComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin', 'HR', 'CB'] }
+      },
+
+      // Legacy aliases
+      {
+        path: 'employees',
+        component: EmployeeListComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] }
+      },
+      {
+        path: 'employees/:id',
+        component: EmployeeDetailComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] }
+      },
+      { path: 'org-chart', component: OrgChartComponent },
+      {
+        path: 'contracts',
+        component: ContractsComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin', 'HR', 'CB'] }
+      },
+
+      // Attendance & Leave
       { path: 'attendance', component: AttendanceComponent },
       { path: 'attendance/my-timesheet', component: MyTimesheetComponent },
-      { path: 'attendance/summary', component: AttendanceSummaryComponent },
+      {
+        path: 'attendance/summary',
+        component: AttendanceSummaryComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] }
+      },
       { path: 'attendance/settings', component: AttendanceSettingsComponent },
       { path: 'leaves', component: LeavesComponent },
+
+      // Approvals
       { path: 'approvals', component: ApprovalsComponent },
+
+      // Payroll
       { path: 'my-payslips', component: MyPayslipsComponent },
-      { path: 'payroll', component: PayrollComponent },
-      { path: 'payroll/periods', component: PayrollPeriodsComponent },
-      { path: 'payroll/periods/:id', component: PayrollDetailComponent },
       { path: 'payroll/my-payslips', component: MyPayslipsComponent },
-      { path: 'analytics', component: AnalyticsComponent },
-      { path: 'admin/settings', component: SystemSettingsComponent },
-      { path: 'settings', component: SystemSettingsComponent },
-      { path: 'audit-logs', component: SystemSettingsComponent },
-      { path: 'roles', component: SystemSettingsComponent }
+      {
+        path: 'payroll',
+        component: PayrollComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin', 'CB'] }
+      },
+      {
+        path: 'payroll/periods',
+        component: PayrollPeriodsComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin', 'CB'] }
+      },
+      {
+        path: 'payroll/periods/:id',
+        component: PayrollDetailComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin', 'CB'] }
+      },
+
+      // Analytics & Admin
+      {
+        path: 'analytics',
+        component: AnalyticsComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] }
+      },
+      {
+        path: 'admin/settings',
+        component: SystemSettingsComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin', 'HR'] }
+      },
+      {
+        path: 'settings',
+        component: SystemSettingsComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin', 'HR'] }
+      },
+      {
+        path: 'audit-logs',
+        component: SystemSettingsComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin'] }
+      },
+      {
+        path: 'roles',
+        component: SystemSettingsComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['SuperAdmin'] }
+      }
     ]
   },
-  { path: '**', redirectTo: 'dashboard' }
+  { path: '**', redirectTo: '404' }
 ];
