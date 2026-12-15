@@ -24,6 +24,7 @@ import {
   ChevronRight,
   Clock,
   FileText,
+  FolderKanban,
   History,
   Home,
   KeyRound,
@@ -494,6 +495,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       groupTitle: 'Không gian cá nhân (ESS)',
       items: [
         { label: 'Trang chủ', route: '/dashboard', icon: Home },
+        { label: 'Công việc (Tasks)', route: '/work-hub', icon: FolderKanban },
         { label: 'Trợ lý AI', route: '/ai-assistant', icon: Sparkles },
         { label: 'Chấm công của tôi', route: '/attendance/my-timesheet', icon: Clock },
         { label: 'Phê duyệt', route: '/approvals', icon: CheckSquare, badgeType: 'approval' },
@@ -583,6 +585,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
 
   private updateBreadcrumb(url: string): void {
     if (url.startsWith('/profile')) this.currentBreadcrumb.set('Hồ sơ cá nhân');
+    else if (url.startsWith('/work-hub')) this.currentBreadcrumb.set('Quản lý công việc (Work Hub)');
     else if (url.startsWith('/hr/employees') || url.startsWith('/employees')) this.currentBreadcrumb.set('Hồ sơ nhân viên');
     else if (url.startsWith('/hr/org-chart') || url.startsWith('/org-chart')) this.currentBreadcrumb.set('Sơ đồ tổ chức');
     else if (url.startsWith('/hr/contracts') || url.startsWith('/contracts')) this.currentBreadcrumb.set('Quản lý hợp đồng');

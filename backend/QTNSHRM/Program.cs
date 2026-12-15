@@ -62,6 +62,7 @@ builder.Services.AddScoped<IApprovalService, ApprovalService>();
 builder.Services.AddScoped<IPayrollService, PayrollService>();
 builder.Services.AddScoped<IAnalyticsService, AnalyticsService>();
 builder.Services.AddScoped<IExcelPdfService, ExcelPdfService>();
+builder.Services.AddScoped<IWorkTaskService, WorkTaskService>();
 builder.Services.AddHostedService<ReminderBackgroundService>();
 
 builder.Services.AddControllers()
@@ -158,6 +159,22 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+// Ensure Work Hub tables, columns & indexes exist (idempotent auto-migration)
+using (var scope = app.Services.CreateScope())
+{
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    try
+    {
+        var workTaskService = scope.ServiceProvider.GetRequiredService<IWorkTaskService>();
+        await workTaskService.EnsureSchemaAsync();
+        logger.LogInformation("WorkHub schema verified and up to date.");
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "Could not auto-initialize WorkHub schema on startup.");
+    }
+}
 
 app.UseMiddleware<GlobalExceptionMiddleware>();
 

@@ -31,6 +31,14 @@ public class QTNSHRMDbContext : DbContext
     public DbSet<ApprovalDelegation> ApprovalDelegations => Set<ApprovalDelegation>();
     public DbSet<PayrollPeriod> PayrollPeriods => Set<PayrollPeriod>();
     public DbSet<Payslip> Payslips => Set<Payslip>();
+    public DbSet<WorkProject> WorkProjects => Set<WorkProject>();
+    public DbSet<WorkProjectMember> WorkProjectMembers => Set<WorkProjectMember>();
+    public DbSet<WorkProjectPhase> WorkProjectPhases => Set<WorkProjectPhase>();
+    public DbSet<WorkTask> WorkTasks => Set<WorkTask>();
+    public DbSet<WorkTaskAssignee> WorkTaskAssignees => Set<WorkTaskAssignee>();
+    public DbSet<WorkTaskComment> WorkTaskComments => Set<WorkTaskComment>();
+    public DbSet<WorkTaskChecklistItem> WorkTaskChecklistItems => Set<WorkTaskChecklistItem>();
+    public DbSet<WorkTaskHistory> WorkTaskHistories => Set<WorkTaskHistory>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -525,6 +533,95 @@ public class QTNSHRMDbContext : DbContext
                 .WithMany(c => c.Messages)
                 .HasForeignKey(x => x.ConversationId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<WorkProject>(e =>
+        {
+            e.ToTable("WorkProjects");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.ProjectCode).IsUnique();
+            e.Property(x => x.ProjectCode).HasMaxLength(50).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Status).HasMaxLength(30).IsRequired();
+            e.HasOne(x => x.ManagerUser).WithMany().HasForeignKey(x => x.ManagerUserId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.Department).WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.CreatedByUser).WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<WorkProjectMember>(e =>
+        {
+            e.ToTable("WorkProjectMembers");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.ProjectId, x.UserId }).IsUnique();
+            e.Property(x => x.Role).HasMaxLength(50).IsRequired();
+            e.HasOne(x => x.Project).WithMany(p => p.Members).HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<WorkProjectPhase>(e =>
+        {
+            e.ToTable("WorkProjectPhases");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(150).IsRequired();
+            e.Property(x => x.Status).HasMaxLength(30).IsRequired();
+            e.HasOne(x => x.Project).WithMany(p => p.Phases).HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<WorkTask>(e =>
+        {
+            e.ToTable("WorkTasks");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Status).HasMaxLength(30).IsRequired();
+            e.Property(x => x.TaskType).HasMaxLength(30).IsRequired();
+            e.Property(x => x.Priority).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Source).HasMaxLength(50).IsRequired();
+            e.Property(x => x.EstimatedHours).HasPrecision(6, 2);
+            e.Property(x => x.ActualHours).HasPrecision(6, 2);
+            e.HasOne(x => x.Assignee).WithMany().HasForeignKey(x => x.AssigneeId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.CreatedByUser).WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.ParentTask).WithMany(t => t.SubTasks).HasForeignKey(x => x.ParentTaskId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.Project).WithMany(p => p.Tasks).HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.Phase).WithMany().HasForeignKey(x => x.PhaseId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<WorkTaskAssignee>(e =>
+        {
+            e.ToTable("WorkTaskAssignees");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.TaskId, x.UserId, x.Kind }).IsUnique();
+            e.Property(x => x.Kind).HasMaxLength(10).IsRequired();
+            e.HasOne(x => x.Task).WithMany(t => t.TaskAssignees).HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<WorkTaskComment>(e =>
+        {
+            e.ToTable("WorkTaskComments");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Content).IsRequired();
+            e.HasOne(x => x.Task).WithMany(t => t.Comments).HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<WorkTaskChecklistItem>(e =>
+        {
+            e.ToTable("WorkTaskChecklistItems");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(300).IsRequired();
+            e.HasOne(x => x.Task).WithMany(t => t.ChecklistItems).HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.CreatedByUser).WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<WorkTaskHistory>(e =>
+        {
+            e.ToTable("WorkTaskHistories");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Action).HasMaxLength(50).IsRequired();
+            e.Property(x => x.OldValue).HasMaxLength(500);
+            e.Property(x => x.NewValue).HasMaxLength(500);
+            e.HasOne(x => x.Task).WithMany(t => t.Histories).HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.ChangedByUser).WithMany().HasForeignKey(x => x.ChangedBy).OnDelete(DeleteBehavior.NoAction);
         });
     }
 }
