@@ -1,0 +1,408 @@
+using System.ComponentModel.DataAnnotations;
+using ClosedXML.Excel;
+using Microsoft.EntityFrameworkCore;
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
+using QuestPDF.Infrastructure;
+using QTNSHRM.Common;
+using QTNSHRM.Context;
+using QTNSHRM.Data;
+using QTNSHRM.Provider;
+
+namespace QTNSHRM.Services;
+
+public record ImportRowErrorDto(int Row, string Message);
+public record EmployeeImportResultDto(int ImportedCount, int FailedCount, IReadOnlyList<ImportRowErrorDto> Errors);
+
+public interface IExcelPdfService
+{
+    byte[] GenerateEmployeeImportTemplate();
+    Task<EmployeeImportResultDto> ImportEmployeesAsync(Stream fileStream, CancellationToken cancellationToken = default);
+    Task<byte[]> ExportAttendanceMatrixAsync(int month, int year, int? departmentId, CancellationToken cancellationToken = default);
+    Task<byte[]> ExportPayrollExcelAsync(int periodId, CancellationToken cancellationToken = default);
+    Task<byte[]> ExportPayslipPdfAsync(int payslipId, CancellationToken cancellationToken = default);
+}
+
+public class ExcelPdfService : IExcelPdfService
+{
+    private readonly QTNSHRMDbContext _dbContext;
+    private readonly IAttendanceService _attendanceService;
+    private readonly IPayrollService _payrollService;
+    private readonly ICurrentUserProvider _currentUser;
+
+    public ExcelPdfService(
+        QTNSHRMDbContext dbContext,
+        IAttendanceService attendanceService,
+        IPayrollService payrollService,
+        ICurrentUserProvider currentUser)
+    {
+        _dbContext = dbContext;
+        _attendanceService = attendanceService;
+        _payrollService = payrollService;
+        _currentUser = currentUser;
+    }
+
+    public byte[] GenerateEmployeeImportTemplate()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("NhanVien");
+
+        var headers = new[] { "MaNV*", "HoTen*", "Email*", "SDT", "MaPhongBan*", "MaChucVu*", "TrangThai (Official/Probation)", "NgayVaoLam (yyyy-MM-dd)*", "LuongCoBan*" };
+        for (int i = 0; i < headers.Length; i++)
+        {
+            var cell = ws.Cell(1, i + 1);
+            cell.Value = headers[i];
+            cell.Style.Font.Bold = true;
+            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#3370FF");
+            cell.Style.Font.FontColor = XLColor.White;
+        }
+
+        ws.Cell(2, 1).Value = "NV099";
+        ws.Cell(2, 2).Value = "Nguyễn Văn Mẫu";
+        ws.Cell(2, 3).Value = "mau.nguyen@larkhrm.vn";
+        ws.Cell(2, 4).Value = "0909123456";
+        ws.Cell(2, 5).Value = "BE";
+        ws.Cell(2, 6).Value = "JR_BE";
+        ws.Cell(2, 7).Value = "Probation";
+        ws.Cell(2, 8).Value = "2026-12-15";
+        ws.Cell(2, 9).Value = 16000000;
+
+        ws.Columns().AdjustToContents();
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public async Task<EmployeeImportResultDto> ImportEmployeesAsync(Stream fileStream, CancellationToken cancellationToken = default)
+    {
+        using var wb = new XLWorkbook(fileStream);
+        var ws = wb.Worksheets.FirstOrDefault() ?? throw new AppException("File Excel không có sheet dữ liệu.");
+
+        var departments = await _dbContext.Departments.AsNoTracking().ToDictionaryAsync(d => d.DepartmentCode.ToUpper(), d => d.Id, cancellationToken);
+        var positions = await _dbContext.Positions.AsNoTracking().ToDictionaryAsync(p => p.PositionCode.ToUpper(), p => p.Id, cancellationToken);
+        var existingCodes = new HashSet<string>(await _dbContext.Employees.AsNoTracking().Select(e => e.EmployeeCode.ToUpper()).ToListAsync(cancellationToken));
+        var existingEmails = new HashSet<string>(await _dbContext.Employees.AsNoTracking().Select(e => e.Email.ToLower()).ToListAsync(cancellationToken));
+        var leaveTypes = await _dbContext.LeaveTypes.AsNoTracking().Where(lt => lt.IsActive).ToListAsync(cancellationToken);
+
+        var errors = new List<ImportRowErrorDto>();
+        var toInsert = new List<Employee>();
+        var emailAttr = new EmailAddressAttribute();
+
+        int lastRow = ws.LastRowUsed()?.RowNumber() ?? 1;
+        for (int r = 2; r <= lastRow; r++)
+        {
+            var code = ws.Cell(r, 1).GetString().Trim();
+            var fullName = ws.Cell(r, 2).GetString().Trim();
+            var email = ws.Cell(r, 3).GetString().Trim();
+            var phone = ws.Cell(r, 4).GetString().Trim();
+            var deptCode = ws.Cell(r, 5).GetString().Trim().ToUpperInvariant();
+            var posCode = ws.Cell(r, 6).GetString().Trim().ToUpperInvariant();
+            var status = ws.Cell(r, 7).GetString().Trim();
+            var hireDateStr = ws.Cell(r, 8).GetString().Trim();
+            var salaryParsed = ws.Cell(r, 9).TryGetValue<decimal>(out var baseSalary);
+
+            if (string.IsNullOrWhiteSpace(code) && string.IsNullOrWhiteSpace(fullName) && string.IsNullOrWhiteSpace(email))
+                continue;
+
+            if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(fullName))
+            {
+                errors.Add(new ImportRowErrorDto(r, "Thiếu Mã NV hoặc Họ tên."));
+                continue;
+            }
+            if (!emailAttr.IsValid(email))
+            {
+                errors.Add(new ImportRowErrorDto(r, $"Email '{email}' không đúng định dạng."));
+                continue;
+            }
+            if (!existingCodes.Add(code.ToUpperInvariant()))
+            {
+                errors.Add(new ImportRowErrorDto(r, $"Mã NV '{code}' bị trùng hoặc đã tồn tại."));
+                continue;
+            }
+            if (!existingEmails.Add(email.ToLowerInvariant()))
+            {
+                errors.Add(new ImportRowErrorDto(r, $"Email '{email}' bị trùng hoặc đã tồn tại."));
+                continue;
+            }
+            if (!departments.TryGetValue(deptCode, out int deptId))
+            {
+                errors.Add(new ImportRowErrorDto(r, $"Mã phòng ban '{deptCode}' không tồn tại."));
+                continue;
+            }
+            if (!positions.TryGetValue(posCode, out int posId))
+            {
+                errors.Add(new ImportRowErrorDto(r, $"Mã chức vụ '{posCode}' không tồn tại."));
+                continue;
+            }
+            if (!DateOnly.TryParse(hireDateStr, out var hireDate))
+            {
+                hireDate = VietnamTimeHelper.Today();
+            }
+            if (!salaryParsed || baseSalary < 0)
+            {
+                errors.Add(new ImportRowErrorDto(r, "Lương cơ bản không hợp lệ."));
+                continue;
+            }
+
+            string normalizedStatus = status is "Official" or "Probation" ? status : "Probation";
+
+            toInsert.Add(new Employee
+            {
+                EmployeeCode = code,
+                FullName = fullName,
+                Email = email,
+                PhoneNumber = phone,
+                DepartmentId = deptId,
+                PositionId = posId,
+                DefaultShiftId = 1,
+                HireDate = hireDate,
+                Status = normalizedStatus,
+                BaseSalary = baseSalary,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
+        if (toInsert.Count > 0)
+        {
+            _dbContext.Employees.AddRange(toInsert);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            int currentYear = VietnamTimeHelper.Today().Year;
+            foreach (var emp in toInsert)
+            {
+                foreach (var lt in leaveTypes)
+                {
+                    _dbContext.LeaveBalances.Add(new LeaveBalance
+                    {
+                        EmployeeId = emp.Id,
+                        LeaveTypeId = lt.Id,
+                        Year = currentYear,
+                        TotalDays = lt.LeaveTypeCode == "ANNUAL" && emp.Status == "Probation" ? 0m : lt.DefaultDaysPerYear
+                    });
+                }
+            }
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return new EmployeeImportResultDto(toInsert.Count, errors.Count, errors);
+    }
+
+    public async Task<byte[]> ExportAttendanceMatrixAsync(int month, int year, int? departmentId, CancellationToken cancellationToken = default)
+    {
+        var summary = await _attendanceService.GetSummaryAsync(month, year, departmentId, cancellationToken);
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add($"ChamCong_T{summary.Month}_{summary.Year}");
+
+        ws.Cell(1, 1).Value = $"BẢNG CHẤM CÔNG THÁNG {summary.Month:00}/{summary.Year} - QTNSHRM";
+        ws.Cell(1, 1).Style.Font.Bold = true;
+        ws.Cell(1, 1).Style.Font.FontSize = 14;
+
+        ws.Cell(3, 1).Value = "Mã NV";
+        ws.Cell(3, 2).Value = "Họ và tên";
+        ws.Cell(3, 3).Value = "Phòng ban";
+        for (int d = 1; d <= summary.DaysInMonth; d++)
+        {
+            ws.Cell(3, 3 + d).Value = d;
+        }
+        ws.Cell(3, 4 + summary.DaysInMonth).Value = "Tổng công";
+        ws.Cell(3, 5 + summary.DaysInMonth).Value = "Tổng giờ";
+
+        var headerRange = ws.Range(3, 1, 3, 5 + summary.DaysInMonth);
+        headerRange.Style.Font.Bold = true;
+        headerRange.Style.Fill.BackgroundColor = XLColor.FromHtml("#3370FF");
+        headerRange.Style.Font.FontColor = XLColor.White;
+        headerRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+
+        int row = 4;
+        foreach (var emp in summary.Employees)
+        {
+            ws.Cell(row, 1).Value = emp.EmployeeCode;
+            ws.Cell(row, 2).Value = emp.FullName;
+            ws.Cell(row, 3).Value = emp.DepartmentName;
+
+            foreach (var cellData in emp.Days)
+            {
+                var cell = ws.Cell(row, 3 + cellData.Day);
+                cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                switch (cellData.Status)
+                {
+                    case "Present":
+                        cell.Value = "P";
+                        cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#D1FAE5");
+                        cell.Style.Font.FontColor = XLColor.FromHtml("#065F46");
+                        break;
+                    case "Late":
+                        cell.Value = "L";
+                        cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#FEF3C7");
+                        cell.Style.Font.FontColor = XLColor.FromHtml("#92400E");
+                        break;
+                    case "WFH":
+                        cell.Value = "W";
+                        cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#DBEAFE");
+                        cell.Style.Font.FontColor = XLColor.FromHtml("#1E40AF");
+                        break;
+                    case "OnLeave":
+                        cell.Value = "O";
+                        cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#EDE9FE");
+                        cell.Style.Font.FontColor = XLColor.FromHtml("#5B21B6");
+                        break;
+                    case "Absent":
+                        cell.Value = "A";
+                        cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#FEE2E2");
+                        cell.Style.Font.FontColor = XLColor.FromHtml("#991B1B");
+                        break;
+                    default:
+                        cell.Value = "-";
+                        break;
+                }
+            }
+
+            ws.Cell(row, 4 + summary.DaysInMonth).Value = emp.PresentDays;
+            ws.Cell(row, 5 + summary.DaysInMonth).Value = emp.TotalWorkHours;
+            row++;
+        }
+
+        ws.Columns().AdjustToContents();
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public async Task<byte[]> ExportPayrollExcelAsync(int periodId, CancellationToken cancellationToken = default)
+    {
+        var payslips = await _payrollService.GetPayslipsByPeriodAsync(periodId, cancellationToken);
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("BangLuong");
+
+        var title = payslips.Count > 0 ? $"BẢNG LƯƠNG TỔNG HỢP THÁNG {payslips[0].Month:00}/{payslips[0].Year} - QTNSHRM" : "BẢNG LƯƠNG TỔNG HỢP";
+        ws.Cell(1, 1).Value = title;
+        ws.Cell(1, 1).Style.Font.Bold = true;
+        ws.Cell(1, 1).Style.Font.FontSize = 14;
+
+        var headers = new[] { "Mã NV", "Họ tên", "Phòng ban", "Công TT", "Giờ OT", "Lương CB", "Phụ cấp", "Tiền OT", "Thưởng", "Tổng Gross", "BHXH+YT+TN", "Thuế TNCN", "Khấu trừ khác", "Thực lĩnh (Net)" };
+        for (int i = 0; i < headers.Length; i++)
+        {
+            var cell = ws.Cell(3, i + 1);
+            cell.Value = headers[i];
+            cell.Style.Font.Bold = true;
+            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#3370FF");
+            cell.Style.Font.FontColor = XLColor.White;
+        }
+
+        int row = 4;
+        foreach (var p in payslips)
+        {
+            ws.Cell(row, 1).Value = p.EmployeeCode;
+            ws.Cell(row, 2).Value = p.EmployeeName;
+            ws.Cell(row, 3).Value = p.DepartmentName;
+            ws.Cell(row, 4).Value = p.ActualWorkDays;
+            ws.Cell(row, 5).Value = p.OvertimeHours;
+            ws.Cell(row, 6).Value = p.BaseSalary;
+            ws.Cell(row, 7).Value = p.Allowances;
+            ws.Cell(row, 8).Value = p.OvertimePay;
+            ws.Cell(row, 9).Value = p.Bonus;
+            ws.Cell(row, 10).Value = p.GrossSalary;
+            ws.Cell(row, 11).Value = p.BHXH_Employee + p.BHYT_Employee + p.BHTN_Employee;
+            ws.Cell(row, 12).Value = p.PIT_Tax;
+            ws.Cell(row, 13).Value = p.OtherDeductions;
+            ws.Cell(row, 14).Value = p.NetSalary;
+            ws.Range(row, 6, row, 14).Style.NumberFormat.Format = "#,##0";
+            row++;
+        }
+
+        if (payslips.Count > 0)
+        {
+            ws.Cell(row, 2).Value = "TỔNG CỘNG";
+            ws.Cell(row, 2).Style.Font.Bold = true;
+            ws.Cell(row, 10).Value = payslips.Sum(x => x.GrossSalary);
+            ws.Cell(row, 14).Value = payslips.Sum(x => x.NetSalary);
+            ws.Range(row, 10, row, 14).Style.Font.Bold = true;
+            ws.Range(row, 6, row, 14).Style.NumberFormat.Format = "#,##0";
+        }
+
+        ws.Columns().AdjustToContents();
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public async Task<byte[]> ExportPayslipPdfAsync(int payslipId, CancellationToken cancellationToken = default)
+    {
+        var ps = await _payrollService.GetPayslipByIdAsync(payslipId, cancellationToken);
+
+        var document = Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.Margin(36);
+                page.DefaultTextStyle(x => x.FontFamily("Arial").FontSize(10));
+
+                page.Header().Column(col =>
+                {
+                    col.Item().Text("CÔNG TY CỔ PHẦN CÔNG NGHỆ QTNSHRM").Bold().FontSize(13).FontColor("#3370FF");
+                    col.Item().Text($"PHIẾU LƯƠNG CÁ NHÂN - THÁNG {ps.Month:00}/{ps.Year}").Bold().FontSize(16);
+                    col.Item().PaddingTop(4).LineHorizontal(1).LineColor("#DEE0E3");
+                });
+
+                page.Content().PaddingVertical(16).Column(col =>
+                {
+                    col.Spacing(12);
+                    col.Item().Row(row =>
+                    {
+                        row.RelativeItem().Column(c =>
+                        {
+                            c.Item().Text($"Mã nhân viên: {ps.EmployeeCode}").Bold();
+                            c.Item().Text($"Họ và tên: {ps.EmployeeName}");
+                            c.Item().Text($"Phòng ban: {ps.DepartmentName} - {ps.PositionName}");
+                        });
+                        row.RelativeItem().AlignRight().Column(c =>
+                        {
+                            c.Item().Text($"Kỳ lương: {ps.PeriodCode}");
+                            c.Item().Text($"Công thực tế: {ps.ActualWorkDays}/{ps.StandardWorkDays} ngày");
+                            c.Item().Text($"Giờ làm thêm (OT): {ps.OvertimeHours} giờ");
+                        });
+                    });
+
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(cols =>
+                        {
+                            cols.RelativeColumn(3);
+                            cols.RelativeColumn(2);
+                        });
+
+                        void AddRow(string label, string value, bool bold = false)
+                        {
+                            var left = table.Cell().BorderBottom(0.5f).BorderColor("#E5E7EB").PaddingVertical(5).Text(label);
+                            var right = table.Cell().BorderBottom(0.5f).BorderColor("#E5E7EB").PaddingVertical(5).AlignRight().Text(value);
+                            if (bold)
+                            {
+                                left.Bold();
+                                right.Bold();
+                            }
+                        }
+
+                        AddRow("1. Lương cơ bản", $"{ps.BaseSalary:N0} VNĐ");
+                        AddRow("2. Phụ cấp", $"{ps.Allowances:N0} VNĐ");
+                        AddRow("3. Tiền làm thêm giờ (OT)", $"{ps.OvertimePay:N0} VNĐ");
+                        AddRow("4. Thưởng", $"{ps.Bonus:N0} VNĐ");
+                        AddRow("TỔNG THU NHẬP (GROSS)", $"{ps.GrossSalary:N0} VNĐ", true);
+                        AddRow("5. BHXH (8%)", $"-{ps.BHXH_Employee:N0} VNĐ");
+                        AddRow("6. BHYT (1.5%)", $"-{ps.BHYT_Employee:N0} VNĐ");
+                        AddRow("7. BHTN (1%)", $"-{ps.BHTN_Employee:N0} VNĐ");
+                        AddRow("8. Giảm trừ gia cảnh", $"{(ps.PersonalDeduction + ps.DependentDeduction):N0} VNĐ");
+                        AddRow("9. Thuế TNCN", $"-{ps.PIT_Tax:N0} VNĐ");
+                        AddRow("10. Khấu trừ khác", $"-{ps.OtherDeductions:N0} VNĐ");
+                        AddRow("THỰC LĨNH (NET SALARY)", $"{ps.NetSalary:N0} VNĐ", true);
+                    });
+                });
+
+                page.Footer().AlignCenter().Text("Phiếu lương được xuất tự động từ hệ thống QTNSHRM").FontSize(9).FontColor("#8F959E");
+            });
+        });
+
+        return document.GeneratePdf();
+    }
+}
+

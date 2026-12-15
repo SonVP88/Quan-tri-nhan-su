@@ -1,0 +1,560 @@
+import { CommonModule } from '@angular/common';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Router } from '@angular/router';
+import { Download, LucideAngularModule, MoreHorizontal, Plus, Search, Upload, X } from 'lucide-angular';
+import { AuthService } from '../../core/services/auth.service';
+import { CoreHrService } from '../../core/services/core-hr.service';
+import { ToastService } from '../../core/services/toast.service';
+import {
+  Department,
+  EmployeeListItem,
+  PositionLookup,
+  WorkShiftLookup
+} from '../../core/models/core-hr.model';
+import {
+  LarkBadgeComponent,
+  LarkButtonComponent,
+  LarkDrawerComponent,
+  LarkEmptyStateComponent,
+  LarkModalComponent,
+  LarkSkeletonComponent
+} from '../../shared/lark-ui';
+
+@Component({
+  selector: 'app-employee-list',
+  standalone: true,
+  imports: [
+    CommonModule,
+    FormsModule,
+    ReactiveFormsModule,
+    LucideAngularModule,
+    LarkButtonComponent,
+    LarkBadgeComponent,
+    LarkDrawerComponent,
+    LarkModalComponent,
+    LarkEmptyStateComponent,
+    LarkSkeletonComponent
+  ],
+  template: `
+    <div class="space-y-4">
+      <!-- Page Title -->
+      <div>
+        <h1 class="text-[18px] font-semibold text-lark-text">Hồ sơ nhân viên (Lark People)</h1>
+        <p class="text-[13px] text-lark-subtext mt-0.5">
+          Quản lý danh sách nhân sự, phân quyền theo vai trò và xem hồ sơ 360°
+        </p>
+      </div>
+
+      <!-- Filter Bar -->
+      <div class="bg-lark-surface border border-lark-border rounded-[8px] p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <!-- Left Filters -->
+        <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
+          <div class="relative w-full sm:w-64">
+            <lucide-icon [img]="SearchIcon" class="w-4 h-4 text-lark-muted absolute left-3 top-1/2 -translate-y-1/2"></lucide-icon>
+            <input
+              type="text"
+              [(ngModel)]="searchTerm"
+              (keyup.enter)="applyFilters()"
+              placeholder="Tìm tên, mã NV, email..."
+              class="w-full h-[36px] pl-9 pr-3 text-[13px] bg-lark-canvas border border-transparent rounded-[6px] focus:bg-white focus:border-lark-primary focus:outline-none"
+            />
+          </div>
+
+          <select
+            [(ngModel)]="selectedDepartmentId"
+            (change)="applyFilters()"
+            class="h-[36px] px-3 text-[13px] bg-lark-canvas border border-transparent rounded-[6px] focus:bg-white focus:border-lark-primary focus:outline-none"
+          >
+            <option [ngValue]="null">Tất cả phòng ban</option>
+            @for (d of departments(); track d.id) {
+              <option [ngValue]="d.id">{{ '— '.repeat(d.level - 1) }}{{ d.departmentName }}</option>
+            }
+          </select>
+
+          <select
+            [(ngModel)]="selectedStatus"
+            (change)="applyFilters()"
+            class="h-[36px] px-3 text-[13px] bg-lark-canvas border border-transparent rounded-[6px] focus:bg-white focus:border-lark-primary focus:outline-none"
+          >
+            <option value="">Tất cả trạng thái</option>
+            <option value="Probation">Thử việc</option>
+            <option value="Official">Chính thức</option>
+            <option value="Resigned">Đã nghỉ</option>
+          </select>
+        </div>
+
+        <!-- Right Actions -->
+        <div class="flex flex-wrap items-center gap-2">
+          @if (canManage()) {
+            <button
+              type="button"
+              (click)="downloadTemplate()"
+              class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5"
+              title="Tải file Excel mẫu"
+            >
+              <lucide-icon [img]="DownloadIcon" class="w-3.5 h-3.5"></lucide-icon>
+              Mẫu Excel
+            </button>
+            <label class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5 cursor-pointer">
+              <lucide-icon [img]="UploadIcon" class="w-3.5 h-3.5"></lucide-icon>
+              Import Excel
+              <input type="file" accept=".xlsx" class="hidden" (change)="onImportExcel($event)" />
+            </label>
+          }
+
+          <button
+            type="button"
+            (click)="exportExcel()"
+            class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5"
+          >
+            <lucide-icon [img]="DownloadIcon" class="w-3.5 h-3.5"></lucide-icon>
+            Xuất Excel
+          </button>
+
+          @if (canManage()) {
+            <lark-button variant="primary" (click)="openCreateDrawer()">
+              <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+              Thêm nhân viên
+            </lark-button>
+          }
+        </div>
+      </div>
+
+      <!-- Lark Data Table -->
+      <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-lark-border bg-lark-canvas text-[12px] font-semibold text-lark-subtext">
+                <th class="py-3 px-4">Nhân viên</th>
+                <th class="py-3 px-4">Phòng ban</th>
+                <th class="py-3 px-4">Chức danh</th>
+                <th class="py-3 px-4">Quản lý trực tiếp</th>
+                <th class="py-3 px-4">Ngày vào làm</th>
+                <th class="py-3 px-4">Trạng thái</th>
+                @if (!isManagerRole()) {
+                  <th class="py-3 px-4 text-right">Lương cơ bản</th>
+                }
+                <th class="py-3 px-4 text-right w-16">Hành động</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-lark-border">
+              @if (loading()) {
+                <tr>
+                  <td [attr.colspan]="isManagerRole() ? 7 : 8" class="p-0">
+                    <lark-skeleton [rows]="6"></lark-skeleton>
+                  </td>
+                </tr>
+              } @else if (employees().length === 0) {
+                <tr>
+                  <td [attr.colspan]="isManagerRole() ? 7 : 8" class="p-0">
+                    <lark-empty-state
+                      title="Không tìm thấy nhân viên"
+                      description="Thử thay đổi từ khóa tìm kiếm hoặc bộ lọc phòng ban/trạng thái."
+                    ></lark-empty-state>
+                  </td>
+                </tr>
+              } @else {
+                @for (emp of employees(); track emp.id) {
+                  <tr
+                    (click)="openEmployee360(emp.id)"
+                    class="h-[52px] hover:bg-[#F7F8FA] cursor-pointer transition-colors"
+                  >
+                    <td class="py-2 px-4">
+                      <div class="flex items-center gap-3">
+                        <div class="w-8 h-8 rounded-full bg-lark-primary/15 text-lark-primary font-semibold text-[12px] flex items-center justify-center shrink-0">
+                          {{ getInitials(emp.fullName) }}
+                        </div>
+                        <div class="min-w-0">
+                          <div class="font-semibold text-lark-text truncate">{{ emp.fullName }}</div>
+                          <div class="text-[11.5px] text-lark-muted">{{ emp.employeeCode }} · {{ emp.email }}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="py-2 px-4 text-lark-subtext">{{ emp.departmentName }}</td>
+                    <td class="py-2 px-4 text-lark-subtext">{{ emp.positionName }}</td>
+                    <td class="py-2 px-4 text-lark-subtext">{{ emp.managerName || '—' }}</td>
+                    <td class="py-2 px-4 text-lark-subtext">{{ emp.hireDate }}</td>
+                    <td class="py-2 px-4">
+                      <lark-badge [variant]="statusVariant(emp.status)">
+                        {{ statusLabel(emp.status) }}
+                      </lark-badge>
+                    </td>
+                    @if (!isManagerRole()) {
+                      <td class="py-2 px-4 text-right font-medium text-lark-text">
+                        {{ emp.baseSalary != null ? (emp.baseSalary | number:'1.0-0') + ' ₫' : '—' }}
+                      </td>
+                    }
+                    <td class="py-2 px-4 text-right relative" (click)="$event.stopPropagation()">
+                      <button
+                        type="button"
+                        (click)="toggleMenu(emp.id)"
+                        class="p-1.5 rounded-[6px] text-lark-subtext hover:bg-lark-border/40"
+                      >
+                        <lucide-icon [img]="MoreIcon" class="w-4 h-4"></lucide-icon>
+                      </button>
+                      @if (openMenuId() === emp.id) {
+                        <div class="absolute right-4 mt-1 w-44 bg-lark-surface border border-lark-border rounded-[8px] shadow-sm z-30 py-1 text-left">
+                          <button
+                            type="button"
+                            (click)="openEmployee360(emp.id)"
+                            class="w-full px-3.5 py-2 text-[12.5px] text-lark-text hover:bg-lark-rowHover"
+                          >
+                            Xem hồ sơ 360°
+                          </button>
+                          @if (canManage() && emp.status !== 'Resigned') {
+                            <button
+                              type="button"
+                              (click)="resignEmployee(emp)"
+                              class="w-full px-3.5 py-2 text-[12.5px] text-lark-danger hover:bg-lark-dangerBg/40"
+                            >
+                              Đánh dấu nghỉ việc
+                            </button>
+                          }
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Pagination -->
+        <div class="px-4 py-3 border-t border-lark-border flex items-center justify-between text-[12.5px] text-lark-subtext">
+          <span>Tổng cộng {{ totalCount() }} nhân viên · Trang {{ page() }}/{{ totalPages() || 1 }}</span>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              [disabled]="page() <= 1"
+              (click)="changePage(page() - 1)"
+              class="px-2.5 py-1 rounded-[6px] border border-lark-border disabled:opacity-40 hover:bg-lark-rowHover"
+            >
+              Trước
+            </button>
+            <button
+              type="button"
+              [disabled]="page() >= totalPages()"
+              (click)="changePage(page() + 1)"
+              class="px-2.5 py-1 rounded-[6px] border border-lark-border disabled:opacity-40 hover:bg-lark-rowHover"
+            >
+              Sau
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Create Employee Drawer -->
+      <lark-drawer
+        [open]="showCreateDrawer()"
+        title="Thêm nhân viên mới"
+        subtitle="Tạo hồ sơ nhân sự & khởi tạo quỹ phép"
+        size="520px"
+        (closed)="showCreateDrawer.set(false)"
+      >
+        <form [formGroup]="createForm" class="space-y-4 text-[13px]">
+          @if (drawerError()) {
+            <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12.5px]">{{ drawerError() }}</div>
+          }
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label class="block font-medium mb-1">Mã nhân viên *</label>
+              <input formControlName="employeeCode" placeholder="NV011" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Họ và tên *</label>
+              <input formControlName="fullName" placeholder="Nguyễn Văn A" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block font-medium mb-1">Email *</label>
+              <input formControlName="email" type="email" placeholder="a.nguyen@larkhrm.vn" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Số điện thoại</label>
+              <input formControlName="phoneNumber" placeholder="0901234567" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Trạng thái *</label>
+              <select formControlName="status" class="w-full px-3 border border-lark-border">
+                <option value="Probation">Thử việc</option>
+                <option value="Official">Chính thức</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Phòng ban *</label>
+              <select formControlName="departmentId" class="w-full px-3 border border-lark-border">
+                @for (d of departments(); track d.id) {
+                  <option [ngValue]="d.id">{{ d.departmentName }}</option>
+                }
+              </select>
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Chức danh *</label>
+              <select formControlName="positionId" class="w-full px-3 border border-lark-border">
+                @for (p of positions(); track p.id) {
+                  <option [ngValue]="p.id">{{ p.positionName }}</option>
+                }
+              </select>
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Ca làm việc</label>
+              <select formControlName="defaultShiftId" class="w-full px-3 border border-lark-border">
+                @for (w of workShifts(); track w.id) {
+                  <option [ngValue]="w.id">{{ w.shiftName }}</option>
+                }
+              </select>
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Ngày vào làm *</label>
+              <input formControlName="hireDate" type="date" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block font-medium mb-1">Lương cơ bản (VNĐ) *</label>
+              <input formControlName="baseSalary" type="number" class="w-full px-3 border border-lark-border" />
+            </div>
+          </div>
+        </form>
+
+        <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
+          <lark-button variant="secondary" (click)="showCreateDrawer.set(false)">Hủy</lark-button>
+          <lark-button variant="primary" [loading]="saving()" [disabled]="createForm.invalid" (click)="submitCreate()">Lưu nhân viên</lark-button>
+        </div>
+      </lark-drawer>
+
+      <!-- Import Result Modal -->
+      <lark-modal
+        [open]="!!importResult()"
+        title="Kết quả Import Excel"
+        maxWidth="500px"
+        (closed)="importResult.set(null)"
+      >
+        @if (importResult()) {
+          <div class="space-y-3 text-[13px]">
+            <div class="flex gap-4">
+              <lark-badge variant="success">Thành công: {{ importResult()!.importedCount }} dòng</lark-badge>
+              <lark-badge variant="danger">Lỗi: {{ importResult()!.failedCount }} dòng</lark-badge>
+            </div>
+            @if (importResult()!.errors.length > 0) {
+              <div class="max-h-56 overflow-y-auto border border-lark-border rounded-[6px] divide-y divide-lark-border">
+                @for (err of importResult()!.errors; track err.row) {
+                  <div class="px-3 py-2 text-[12px] text-lark-danger">Dòng {{ err.row }}: {{ err.message }}</div>
+                }
+              </div>
+            }
+          </div>
+        }
+      </lark-modal>
+    </div>
+  `
+})
+export class EmployeeListComponent implements OnInit {
+  private readonly coreHrService = inject(CoreHrService);
+  private readonly authService = inject(AuthService);
+  private readonly toastService = inject(ToastService);
+  private readonly router = inject(Router);
+  private readonly fb = inject(FormBuilder);
+
+  readonly PlusIcon = Plus;
+  readonly SearchIcon = Search;
+  readonly DownloadIcon = Download;
+  readonly UploadIcon = Upload;
+  readonly MoreIcon = MoreHorizontal;
+  readonly XIcon = X;
+
+  readonly employees = signal<EmployeeListItem[]>([]);
+  readonly departments = signal<Department[]>([]);
+  readonly positions = signal<PositionLookup[]>([]);
+  readonly workShifts = signal<WorkShiftLookup[]>([]);
+  readonly loading = signal(true);
+  readonly saving = signal(false);
+  readonly showCreateDrawer = signal(false);
+  readonly openMenuId = signal<number | null>(null);
+  readonly importResult = signal<{ importedCount: number; failedCount: number; errors: { row: number; message: string }[] } | null>(null);
+  readonly drawerError = signal<string | null>(null);
+
+  readonly page = signal(1);
+  readonly pageSize = 10;
+  readonly totalCount = signal(0);
+  readonly totalPages = signal(1);
+
+  searchTerm = '';
+  selectedDepartmentId: number | null = null;
+  selectedStatus = '';
+
+  readonly isManagerRole = computed(() => this.authService.userRole() === 'Manager');
+  readonly canManage = computed(() => this.authService.hasPermission('employees.manage'));
+
+  readonly createForm = this.fb.nonNullable.group({
+    employeeCode: ['', Validators.required],
+    fullName: ['', Validators.required],
+    email: ['', [Validators.required, Validators.email]],
+    phoneNumber: [''],
+    departmentId: [1, Validators.required],
+    positionId: [1, Validators.required],
+    defaultShiftId: [1],
+    status: ['Probation', Validators.required],
+    hireDate: [new Date().toISOString().slice(0, 10), Validators.required],
+    baseSalary: [15000000, [Validators.required, Validators.min(0)]]
+  });
+
+  ngOnInit(): void {
+    this.coreHrService.getDepartments().subscribe((res) => {
+      if (res.success) this.departments.set(res.data);
+    });
+    this.loadEmployees();
+  }
+
+  applyFilters(): void {
+    this.page.set(1);
+    this.loadEmployees();
+  }
+
+  changePage(nextPage: number): void {
+    this.page.set(nextPage);
+    this.loadEmployees();
+  }
+
+  loadEmployees(): void {
+    this.loading.set(true);
+    this.coreHrService.getEmployees({
+      page: this.page(),
+      pageSize: this.pageSize,
+      search: this.searchTerm,
+      departmentId: this.selectedDepartmentId,
+      status: this.selectedStatus
+    }).subscribe({
+      next: (res) => {
+        this.loading.set(false);
+        if (res.success) {
+          this.employees.set(res.data.items);
+          this.totalCount.set(res.data.totalCount);
+          this.totalPages.set(res.data.totalPages);
+        }
+      },
+      error: () => this.loading.set(false)
+    });
+  }
+
+  openEmployee360(id: number): void {
+    this.openMenuId.set(null);
+    this.router.navigate(['/hr/employees', id]);
+  }
+
+  toggleMenu(id: number): void {
+    this.openMenuId.update((curr) => (curr === id ? null : id));
+  }
+
+  resignEmployee(emp: EmployeeListItem): void {
+    this.openMenuId.set(null);
+    this.coreHrService.deleteEmployee(emp.id).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.toastService.show('Đã cập nhật', res.message, 'success');
+          this.loadEmployees();
+        }
+      }
+    });
+  }
+
+  openCreateDrawer(): void {
+    this.drawerError.set(null);
+    this.showCreateDrawer.set(true);
+    if (this.positions().length === 0) {
+      this.coreHrService.getPositions().subscribe((r) => r.success && this.positions.set(r.data));
+      this.coreHrService.getWorkShifts().subscribe((r) => r.success && this.workShifts.set(r.data));
+    }
+  }
+
+  downloadTemplate(): void {
+    this.coreHrService.downloadEmployeeTemplate().subscribe((blob) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Mau_Import_NhanVien.xlsx';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  }
+
+  onImportExcel(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    this.coreHrService.importEmployeesExcel(file).subscribe({
+      next: (res) => {
+        input.value = '';
+        if (res.success) {
+          this.importResult.set(res.data);
+          this.toastService.show('Import Excel', res.message, res.data.failedCount > 0 ? 'warning' : 'success');
+          this.loadEmployees();
+        }
+      },
+      error: (err) => {
+        input.value = '';
+        this.toastService.show('Lỗi Import', err?.error?.message || 'File Excel không hợp lệ.', 'danger');
+      }
+    });
+  }
+
+  exportExcel(): void {
+    const rows = this.employees().map((e) => [
+      e.employeeCode, e.fullName, e.email, e.departmentName, e.positionName, e.managerName ?? '', e.hireDate, e.status
+    ]);
+    const header = ['Mã NV', 'Họ tên', 'Email', 'Phòng ban', 'Chức danh', 'Quản lý', 'Ngày vào làm', 'Trạng thái'];
+    const csv = '\uFEFF' + [header, ...rows].map((r) => r.map((v) => `"${v}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'DanhSachNhanVien.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  submitCreate(): void {
+    if (this.createForm.invalid) return;
+    this.saving.set(true);
+    this.drawerError.set(null);
+
+    this.coreHrService.createEmployee({ ...this.createForm.getRawValue(), dependentCount: 0 }).subscribe({
+      next: (res) => {
+        this.saving.set(false);
+        if (res.success) {
+          this.showCreateDrawer.set(false);
+          this.toastService.show('Thành công', 'Đã thêm nhân viên mới.', 'success');
+          this.loadEmployees();
+        }
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.drawerError.set(err?.error?.message || 'Không thể tạo nhân viên.');
+      }
+    });
+  }
+
+  getInitials(name: string): string {
+    const parts = name.trim().split(/\s+/);
+    return parts.length >= 2 ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase() : name.slice(0, 2).toUpperCase();
+  }
+
+  statusVariant(status: string): 'success' | 'warning' | 'danger' | 'neutral' {
+    switch (status) {
+      case 'Official': return 'success';
+      case 'Probation': return 'warning';
+      case 'Resigned': return 'danger';
+      default: return 'neutral';
+    }
+  }
+
+  statusLabel(status: string): string {
+    switch (status) {
+      case 'Official': return 'Chính thức';
+      case 'Probation': return 'Thử việc';
+      case 'Resigned': return 'Đã nghỉ';
+      default: return status;
+    }
+  }
+}

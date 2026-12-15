@@ -1,0 +1,33 @@
+# Sensitive & Environment Configuration Files
+**/appsettings.json
+**/appsettings.*.json
+!**/appsettings.Example.json
+.env
+.env.*
+*.pfx
+*.key
+*.pem
+secrets.json
+
+# .NET Build & IDE Artifacts
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+*.Cache
+TestResults/
+backend/**/Logs/*
+!backend/**/Logs/.gitkeep
+backend/**/wwwroot/uploads/*
+
+# Angular / Node.js
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+npm-debug.log*
+yarn-error.log*
+
+# OS Files
+.DS_Store
+Thumbs.db

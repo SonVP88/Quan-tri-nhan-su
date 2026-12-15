@@ -1,0 +1,60 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { environment } from '../../../environments/environment';
+import { ApiResponse } from '../models/auth.model';
+import { PayrollPeriodItem, PayslipItem } from '../models/payroll.model';
+
+@Injectable({ providedIn: 'root' })
+export class PayrollService {
+  private readonly http = inject(HttpClient);
+  private readonly baseUrl = `${environment.apiUrl}/payroll`;
+
+  getPeriods(): Observable<ApiResponse<PayrollPeriodItem[]>> {
+    return this.http.get<ApiResponse<PayrollPeriodItem[]>>(`${this.baseUrl}/periods`);
+  }
+
+  createPeriod(year: number, month: number, standardWorkDays = 22): Observable<ApiResponse<PayrollPeriodItem>> {
+    return this.http.post<ApiResponse<PayrollPeriodItem>>(`${this.baseUrl}/periods`, {
+      year,
+      month,
+      standardWorkDays
+    });
+  }
+
+  getPayslipsByPeriod(periodId: number): Observable<ApiResponse<PayslipItem[]>> {
+    return this.http.get<ApiResponse<PayslipItem[]>>(`${this.baseUrl}/periods/${periodId}/payslips`);
+  }
+
+  calculatePeriod(periodId: number): Observable<ApiResponse<PayslipItem[]>> {
+    return this.http.post<ApiResponse<PayslipItem[]>>(`${this.baseUrl}/${periodId}/calculate`, {});
+  }
+
+  updatePayslipAdjustment(
+    payslipId: number,
+    payload: { allowances: number; bonus: number; otherDeductions: number; notes?: string }
+  ): Observable<ApiResponse<PayslipItem>> {
+    return this.http.put<ApiResponse<PayslipItem>>(`${this.baseUrl}/payslips/${payslipId}`, payload);
+  }
+
+  lockPeriod(periodId: number): Observable<ApiResponse<PayrollPeriodItem>> {
+    return this.http.post<ApiResponse<PayrollPeriodItem>>(`${this.baseUrl}/${periodId}/lock`, {});
+  }
+
+  publishPeriod(periodId: number): Observable<ApiResponse<PayrollPeriodItem>> {
+    return this.http.post<ApiResponse<PayrollPeriodItem>>(`${this.baseUrl}/${periodId}/publish`, {});
+  }
+
+  getMyPayslips(): Observable<ApiResponse<PayslipItem[]>> {
+    return this.http.get<ApiResponse<PayslipItem[]>>(`${this.baseUrl}/my-payslips`);
+  }
+
+  exportPayrollExcel(periodId: number): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/periods/${periodId}/export-excel`, { responseType: 'blob' });
+  }
+
+  exportPayslipPdf(payslipId: number): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/payslips/${payslipId}/export-pdf`, { responseType: 'blob' });
+  }
+}
+

@@ -1,0 +1,94 @@
+export interface AttendanceLogItem {
+  id: number;
+  employeeId: number;
+  employeeCode: string;
+  employeeName: string;
+  workShiftId: number;
+  shiftName: string;
+  workDate: string;
+  checkInTime?: string;
+  checkOutTime?: string;
+  checkInSource?: string;
+  checkOutSource?: string;
+  lateMinutes: number;
+  earlyLeaveMins: number;
+  workHours: number;
+  overtimeHours: number;
+  status: 'Present' | 'Late' | 'EarlyLeave' | 'WFH' | 'Absent' | 'OnLeave' | 'Holiday' | string;
+  notes?: string;
+}
+
+export interface MyTimesheetResponse {
+  month: number;
+  year: number;
+  todayLog?: AttendanceLogItem | null;
+  presentDays: number;
+  lateDays: number;
+  wfhDays: number;
+  totalWorkHours: number;
+  totalOvertimeHours: number;
+  logs: AttendanceLogItem[];
+}
+
+export interface AttendanceDayCell {
+  day: number;
+  status: string;
+  workHours: number;
+  lateMinutes: number;
+  checkInTime?: string;
+  checkOutTime?: string;
+}
+
+export interface EmployeeAttendanceSummary {
+  employeeId: number;
+  employeeCode: string;
+  fullName: string;
+  departmentName: string;
+  presentDays: number;
+  lateDays: number;
+  wfhDays: number;
+  totalWorkHours: number;
+  totalOvertimeHours: number;
+  days: AttendanceDayCell[];
+}
+
+export interface AttendanceSummaryResponse {
+  month: number;
+  year: number;
+  daysInMonth: number;
+  employees: EmployeeAttendanceSummary[];
+}
+
+export interface LeaveTypeItem {
+  id: number;
+  leaveTypeCode: string;
+  leaveTypeName: string;
+  defaultDaysPerYear: number;
+  isPaid: boolean;
+  requiresAttachment: boolean;
+  description?: string;
+  isActive: boolean;
+}
+
+export interface LeaveBalanceItem {
+  id: number;
+  employeeId: number;
+  employeeCode: string;
+  employeeName: string;
+  leaveTypeId: number;
+  leaveTypeCode: string;
+  leaveTypeName: string;
+  isPaid: boolean;
+  year: number;
+  totalDays: number;
+  usedDays: number;
+  pendingDays: number;
+  remainingDays: number;
+}
+
+export interface ValidateLeaveBalanceResponse {
+  isValid: boolean;
+  message: string;
+  remainingDays: number;
+}
+

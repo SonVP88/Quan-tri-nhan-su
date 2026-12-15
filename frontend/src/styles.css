@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body {
+    @apply bg-lark-canvas text-lark-text font-sans text-[14px] antialiased;
+  }
+
+  table {
+    @apply text-[13px];
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]),
+  select {
+    @apply h-[36px] rounded-[6px] border-lark-border text-[14px];
+  }
+}
