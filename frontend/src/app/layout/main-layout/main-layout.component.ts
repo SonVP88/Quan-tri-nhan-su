@@ -43,6 +43,7 @@ import {
   X
 } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
+import { AiAgentService, AiConversationItem } from '../../core/services/ai-agent.service';
 import { ApprovalService } from '../../core/services/approval.service';
 import { SignalRService } from '../../core/services/signalr.service';
 import { ToastService } from '../../core/services/toast.service';
@@ -222,7 +223,7 @@ interface NotificationView {
             <!-- AI Copilot Sparkles Button -->
             <button
               type="button"
-              (click)="showAiDrawer.set(!showAiDrawer())"
+              (click)="toggleAiDrawer()"
               class="w-9 h-9 rounded-[6px] flex items-center justify-center bg-[#EBF2FF] text-lark-primary hover:bg-lark-primary hover:text-white transition-colors"
               title="Trợ lý AI Nhân sự"
             >
@@ -399,16 +400,25 @@ interface NotificationView {
             class="w-full max-w-[440px] h-full bg-white border-l border-lark-border shadow-xl flex flex-col"
             (click)="$event.stopPropagation()"
           >
-            <div class="h-[52px] px-4 border-b border-lark-border flex items-center justify-between shrink-0">
-              <div class="flex items-center gap-2">
-                <lucide-icon [img]="SparklesIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
-                <span class="font-semibold text-[14px] text-lark-text">HRM AI Copilot</span>
+            <div class="h-[52px] px-4 border-b border-lark-border flex items-center justify-between gap-2 shrink-0">
+              <div class="flex items-center gap-2 min-w-0">
+                <lucide-icon [img]="SparklesIcon" class="w-4 h-4 text-lark-primary shrink-0"></lucide-icon>
+                <span class="font-semibold text-[14px] text-lark-text shrink-0">HRM AI Copilot</span>
               </div>
               <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  (click)="startNewDrawerChat()"
+                  class="h-[28px] px-2 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[11.5px] font-medium text-lark-primary inline-flex items-center gap-1"
+                  title="Đoạn chat mới"
+                >
+                  <lucide-icon [img]="PlusIcon" class="w-3 h-3"></lucide-icon>
+                  Mới
+                </button>
                 <a
                   routerLink="/ai-assistant"
                   (click)="showAiDrawer.set(false)"
-                  class="h-[28px] px-2.5 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext inline-flex items-center gap-1"
+                  class="h-[28px] px-2 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[11.5px] font-medium text-lark-subtext inline-flex items-center gap-1"
                   title="Mở rộng toàn màn hình"
                 >
                   <lucide-icon [img]="ExpandIcon" class="w-3.5 h-3.5"></lucide-icon>
@@ -423,8 +433,26 @@ interface NotificationView {
                 </button>
               </div>
             </div>
+            @if (drawerConversations().length > 0) {
+              <div class="px-4 py-2 border-b border-lark-border bg-lark-canvas/50 flex items-center gap-2 shrink-0">
+                <span class="text-[11.5px] text-lark-muted shrink-0">Lịch sử:</span>
+                <select
+                  [ngModel]="drawerConversationId()"
+                  (ngModelChange)="drawerConversationId.set($event)"
+                  class="flex-1 min-w-0 h-[28px] px-2 rounded-[5px] border border-lark-border bg-white text-[12px] text-lark-text"
+                >
+                  <option [ngValue]="null">— Đoạn chat mới —</option>
+                  @for (c of drawerConversations(); track c.id) {
+                    <option [ngValue]="c.id">{{ c.title }} ({{ c.updatedAt | date:'dd/MM HH:mm' }})</option>
+                  }
+                </select>
+              </div>
+            }
             <div class="flex-1 min-h-0">
-              <app-ai-chat-workspace></app-ai-chat-workspace>
+              <app-ai-chat-workspace
+                [conversationId]="drawerConversationId()"
+                (conversationCreated)="onDrawerConversationCreated($event)"
+              ></app-ai-chat-workspace>
             </div>
           </div>
         </div>
@@ -434,6 +462,7 @@ interface NotificationView {
 })
 export class MainLayoutComponent implements OnInit, OnDestroy {
   private readonly authService = inject(AuthService);
+  private readonly aiAgentService = inject(AiAgentService);
   private readonly approvalService = inject(ApprovalService);
   private readonly signalRService = inject(SignalRService);
   private readonly router = inject(Router);
@@ -453,6 +482,8 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
 
   readonly showPasswordModal = signal(false);
   readonly showAiDrawer = signal(false);
+  readonly drawerConversations = signal<AiConversationItem[]>([]);
+  readonly drawerConversationId = signal<number | null>(null);
   readonly pwdSaving = signal(false);
   readonly pwdError = signal<string | null>(null);
   pwdForm = { currentPassword: '', newPassword: '', confirmPassword: '' };
@@ -628,6 +659,32 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     const q = this.quickSearch.trim();
     if (!q) return;
     this.router.navigate(['/employees']);
+  }
+
+  toggleAiDrawer(): void {
+    const next = !this.showAiDrawer();
+    this.showAiDrawer.set(next);
+    if (next) {
+      this.aiAgentService.getConversations().subscribe((r) => {
+        if (r.success) {
+          this.drawerConversations.set(r.data);
+          if (!this.drawerConversationId() && r.data.length > 0) {
+            this.drawerConversationId.set(r.data[0].id);
+          }
+        }
+      });
+    }
+  }
+
+  startNewDrawerChat(): void {
+    this.drawerConversationId.set(null);
+  }
+
+  onDrawerConversationCreated(id: number): void {
+    this.drawerConversationId.set(id);
+    this.aiAgentService.getConversations().subscribe((r) => {
+      if (r.success) this.drawerConversations.set(r.data);
+    });
   }
 
   toggleSidebar(): void {

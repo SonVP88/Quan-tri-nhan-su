@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using QTNSHRM.Common;
 using QTNSHRM.Context;
@@ -16,6 +17,7 @@ public interface ILeaveService
     Task<IReadOnlyList<LeaveBalanceDto>> GetBalancesAsync(int? employeeId, int? year, bool all = false, CancellationToken cancellationToken = default);
     Task<LeaveBalanceDto> AdjustBalanceAsync(AdjustLeaveBalanceRequest request, CancellationToken cancellationToken = default);
     Task<ValidateLeaveBalanceResponse> ValidateBalanceAsync(int employeeId, int leaveTypeId, decimal requestedDays, int? year, CancellationToken cancellationToken = default);
+    Task<ValidateLeaveBalanceResponse> ValidateBalanceAsync(int employeeId, int leaveTypeId, decimal requestedDays, int? year, DateOnly? startDate, DateOnly? endDate, CancellationToken cancellationToken = default);
     Task<LeaveRolloverResultDto> RolloverLeaveBalancesAsync(int fromYear, int toYear, CancellationToken cancellationToken = default);
 }
 
@@ -111,23 +113,61 @@ public class LeaveService : ILeaveService
 
         var list = await query.OrderBy(lb => lb.Employee.EmployeeCode).ThenBy(lb => lb.LeaveTypeId).ToListAsync(cancellationToken);
 
-        return list.Select(lb => new LeaveBalanceDto(
-            lb.Id,
-            lb.EmployeeId,
-            lb.Employee.EmployeeCode,
-            lb.Employee.FullName,
-            lb.LeaveTypeId,
-            lb.LeaveType.LeaveTypeCode,
-            lb.LeaveType.LeaveTypeName,
-            lb.LeaveType.IsPaid,
-            lb.Year,
-            lb.TotalDays,
-            lb.UsedDays,
-            lb.PendingDays,
-            lb.TotalDays + lb.CarriedOverDays - lb.UsedDays - lb.PendingDays,
-            lb.CarriedOverDays,
-            lb.CarriedOverExpireDate
-        )).ToList();
+        var nowVn = VietnamTimeHelper.Now();
+        var today = DateOnly.FromDateTime(nowVn);
+        var currentMonth = targetYear == nowVn.Year ? nowVn.Month : 12;
+
+        return list.Select(lb =>
+        {
+            if (string.Equals(lb.LeaveType.LeaveTypeCode, "ANNUAL", StringComparison.OrdinalIgnoreCase))
+            {
+                // Tích luỹ theo tháng (1 ngày/tháng, cộng dồn các tháng chưa dùng trong năm).
+                // Phép tồn năm trước (CarriedOverDays) chỉ dùng đến hết CarriedOverExpireDate (mặc định 31/03 năm sau), quá hạn tự reset = 0.
+                var accrued = Math.Round(lb.TotalDays / 12m * currentMonth, 2, MidpointRounding.AwayFromZero);
+                var activeCarried = lb.CarriedOverDays > 0m && (!lb.CarriedOverExpireDate.HasValue || today <= lb.CarriedOverExpireDate.Value)
+                    ? lb.CarriedOverDays
+                    : 0m;
+                var remaining = Math.Max(0m, accrued + activeCarried - lb.UsedDays - lb.PendingDays);
+                return new LeaveBalanceDto(
+                    lb.Id,
+                    lb.EmployeeId,
+                    lb.Employee.EmployeeCode,
+                    lb.Employee.FullName,
+                    lb.LeaveTypeId,
+                    lb.LeaveType.LeaveTypeCode,
+                    lb.LeaveType.LeaveTypeName,
+                    lb.LeaveType.IsPaid,
+                    lb.Year,
+                    accrued,
+                    lb.UsedDays,
+                    lb.PendingDays,
+                    remaining,
+                    activeCarried,
+                    lb.CarriedOverExpireDate
+                );
+            }
+
+            var otherCarried = lb.CarriedOverDays > 0m && (!lb.CarriedOverExpireDate.HasValue || today <= lb.CarriedOverExpireDate.Value)
+                ? lb.CarriedOverDays
+                : 0m;
+            return new LeaveBalanceDto(
+                lb.Id,
+                lb.EmployeeId,
+                lb.Employee.EmployeeCode,
+                lb.Employee.FullName,
+                lb.LeaveTypeId,
+                lb.LeaveType.LeaveTypeCode,
+                lb.LeaveType.LeaveTypeName,
+                lb.LeaveType.IsPaid,
+                lb.Year,
+                lb.TotalDays,
+                lb.UsedDays,
+                lb.PendingDays,
+                lb.TotalDays + otherCarried - lb.UsedDays - lb.PendingDays,
+                otherCarried,
+                lb.CarriedOverExpireDate
+            );
+        }).ToList();
     }
 
     public async Task<LeaveBalanceDto> AdjustBalanceAsync(AdjustLeaveBalanceRequest request, CancellationToken cancellationToken = default)
@@ -187,11 +227,21 @@ public class LeaveService : ILeaveService
         );
     }
 
+    public Task<ValidateLeaveBalanceResponse> ValidateBalanceAsync(
+        int employeeId,
+        int leaveTypeId,
+        decimal requestedDays,
+        int? year,
+        CancellationToken cancellationToken = default) =>
+        ValidateBalanceAsync(employeeId, leaveTypeId, requestedDays, year, null, null, cancellationToken);
+
     public async Task<ValidateLeaveBalanceResponse> ValidateBalanceAsync(
         int employeeId,
         int leaveTypeId,
         decimal requestedDays,
         int? year,
+        DateOnly? startDate,
+        DateOnly? endDate,
         CancellationToken cancellationToken = default)
     {
         if (requestedDays <= 0)
@@ -208,13 +258,49 @@ public class LeaveService : ILeaveService
             return new ValidateLeaveBalanceResponse(true, "Nghỉ không lương hợp lệ.", 0m);
         }
 
-        var targetYear = year ?? DateTime.UtcNow.Year;
+        var targetYear = startDate?.Year ?? year ?? VietnamTimeHelper.Now().Year;
         var balance = await _dbContext.LeaveBalances
             .AsNoTracking()
             .FirstOrDefaultAsync(lb =>
                 lb.EmployeeId == employeeId &&
                 lb.LeaveTypeId == leaveTypeId &&
                 lb.Year == targetYear, cancellationToken);
+
+        // Phép năm (ANNUAL): tích luỹ theo tháng (1 ngày/tháng, cộng dồn trong năm) + phép tồn năm trước đến hết CarriedOverExpireDate (31/03)
+        if (string.Equals(leaveType.LeaveTypeCode, "ANNUAL", StringComparison.OrdinalIgnoreCase))
+        {
+            var nowVn = VietnamTimeHelper.Now();
+            var today = DateOnly.FromDateTime(nowVn);
+            var targetMonth = endDate?.Year == targetYear
+                ? endDate.Value.Month
+                : (targetYear == nowVn.Year ? nowVn.Month : 12);
+
+            var accrued = balance is not null
+                ? Math.Round(balance.TotalDays / 12m * targetMonth, 2, MidpointRounding.AwayFromZero)
+                : 0m;
+
+            var carriedAnnual = 0m;
+            if (balance is not null && balance.CarriedOverDays > 0m &&
+                (!balance.CarriedOverExpireDate.HasValue || today <= balance.CarriedOverExpireDate.Value))
+            {
+                carriedAnnual = balance.CarriedOverDays;
+            }
+
+            var rem = balance is not null
+                ? Math.Max(0m, accrued + carriedAnnual - balance.UsedDays - balance.PendingDays)
+                : 0m;
+
+            if (requestedDays > rem)
+            {
+                return new ValidateLeaveBalanceResponse(
+                    false,
+                    $"Số ngày xin nghỉ ({requestedDays} ngày) vượt quá quỹ phép tích luỹ đến tháng {targetMonth:00}/{targetYear} ({rem} ngày còn lại).",
+                    rem
+                );
+            }
+
+            return new ValidateLeaveBalanceResponse(true, $"Hợp lệ (còn {rem} ngày phép tích luỹ đến tháng {targetMonth:00}/{targetYear}).", rem);
+        }
 
         decimal carried = 0m;
         if (balance is not null && balance.CarriedOverDays > 0m)

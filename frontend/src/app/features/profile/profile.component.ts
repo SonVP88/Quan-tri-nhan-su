@@ -1,7 +1,8 @@
 import { CommonModule } from '@angular/common';
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { AlertTriangle, Camera, KeyRound, LucideAngularModule, Mail, ShieldCheck, Upload, User } from 'lucide-angular';
+import { ActivatedRoute } from '@angular/router';
+import { AlertTriangle, Camera, KeyRound, LucideAngularModule, Mail, ShieldCheck, User } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { FaceVerificationService } from '../../core/services/face-verification.service';
@@ -95,7 +96,7 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
 
       <!-- Face Registration Card -->
       @if (user()?.employeeId) {
-        <div class="bg-lark-surface border border-lark-border rounded-[8px] p-6 space-y-4">
+        <div id="face-registration" class="bg-lark-surface border border-lark-border rounded-[8px] p-6 space-y-4">
           <div class="flex items-center justify-between gap-2 pb-3 border-b border-lark-border">
             <div class="flex items-center gap-2">
               <lucide-icon [img]="CameraIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
@@ -112,6 +113,7 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
             <div class="space-y-3 text-[13px]">
               <p class="text-lark-subtext">
                 Hệ thống sẽ trích xuất đặc trưng khuôn mặt 128 chiều để đối chiếu khi bạn chấm công bằng camera.
+                Khuôn mặt chỉ được chụp trực tiếp qua camera, không hỗ trợ tải ảnh lên.
               </p>
               @if (faceError()) {
                 <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12px]">{{ faceError() }}</div>
@@ -128,11 +130,6 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
                   </lark-button>
                   <lark-button variant="secondary" (click)="stopCamera()">Tắt camera</lark-button>
                 }
-                <label class="h-[36px] px-3 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer">
-                  <lucide-icon [img]="UploadIcon" class="w-4 h-4"></lucide-icon>
-                  Tải ảnh chân dung
-                  <input type="file" accept=".jpg,.jpeg,.png" class="hidden" (change)="onFaceFileSelected($event)" />
-                </label>
               </div>
             </div>
 
@@ -160,6 +157,7 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
 })
 export class ProfileComponent implements OnInit, OnDestroy {
   private readonly authService = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
   private readonly coreHrService = inject(CoreHrService);
   private readonly faceService = inject(FaceVerificationService);
   private readonly toastService = inject(ToastService);
@@ -171,7 +169,6 @@ export class ProfileComponent implements OnInit, OnDestroy {
   readonly ShieldIcon = ShieldCheck;
   readonly KeyIcon = KeyRound;
   readonly CameraIcon = Camera;
-  readonly UploadIcon = Upload;
   readonly AlertIcon = AlertTriangle;
 
   readonly user = this.authService.currentUser;
@@ -195,16 +192,19 @@ export class ProfileComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.authService.fetchMe().subscribe((res) => {
       const empId = res.data?.employeeId;
-      if (empId) {
-        this.coreHrService.getEmployee360(empId).subscribe({
-          next: (empRes) => {
-            if (empRes.success && empRes.data) {
-              this.faceRegistered.set(!!empRes.data.hasRegisteredFace);
-              this.facePhotoUrl.set(empRes.data.facePhotoUrl ?? null);
-            }
-          },
-          error: () => { /* ignore if Employee role doesn't have employees.view */ }
-        });
+      if (!empId) return;
+
+      this.coreHrService.getMyFaceStatus().subscribe({
+        next: (faceRes) => {
+          if (faceRes.success && faceRes.data) {
+            this.faceRegistered.set(!!faceRes.data.hasRegisteredFace);
+            this.facePhotoUrl.set(faceRes.data.facePhotoUrl ?? null);
+          }
+        }
+      });
+
+      if (this.route.snapshot.fragment === 'face-registration') {
+        setTimeout(() => document.getElementById('face-registration')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200);
       }
     });
   }
@@ -265,42 +265,6 @@ export class ProfileComponent implements OnInit, OnDestroy {
     }
   }
 
-  onFaceFileSelected(e: Event): void {
-    const empId = this.user()?.employeeId;
-    const input = e.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!empId || !file) return;
-
-    this.savingFace.set(true);
-    this.faceError.set(null);
-    const img = new Image();
-    img.onload = async () => {
-      try {
-        const result = await this.faceService.extractFromImage(img);
-        this.coreHrService.registerFace(empId, result.photoBase64, result.descriptor).subscribe({
-          next: (res) => {
-            this.savingFace.set(false);
-            if (res.success) {
-              this.faceRegistered.set(true);
-              this.facePhotoUrl.set(res.data.facePhotoUrl ?? result.photoBase64);
-              this.toastService.show('Thành công', res.message, 'success');
-            }
-          },
-          error: (err) => {
-            this.savingFace.set(false);
-            this.faceError.set(err?.error?.message || 'Không thể lưu khuôn mặt.');
-          }
-        });
-      } catch (err: unknown) {
-        this.savingFace.set(false);
-        this.faceError.set(err instanceof Error ? err.message : 'Ảnh không hợp lệ.');
-      }
-      URL.revokeObjectURL(img.src);
-    };
-    img.src = URL.createObjectURL(file);
-    input.value = '';
-  }
-
   submitPassword(): void {
     this.saving.set(true);
     this.pwdError.set(null);
@@ -320,4 +284,3 @@ export class ProfileComponent implements OnInit, OnDestroy {
     });
   }
 }
-

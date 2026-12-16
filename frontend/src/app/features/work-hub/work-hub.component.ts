@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   Calendar,
@@ -941,15 +941,46 @@ interface ProjectFormModel {
                   <div class="text-center py-6 text-[12px] text-lark-muted">Chưa có bình luận nào.</div>
                 }
               </div>
-              <div class="mt-3 flex gap-2">
-                <input
-                  type="text"
-                  [(ngModel)]="newCommentText"
-                  (keyup.enter)="addComment()"
-                  placeholder="Viết bình luận..."
-                  class="flex-1 h-[34px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]"
-                />
-                <lark-button variant="primary" (click)="addComment()">Gửi</lark-button>
+              <div class="mt-3">
+                <div class="flex gap-2">
+                  <div class="relative flex-1">
+                    <input
+                      #commentInput
+                      type="text"
+                      [(ngModel)]="newCommentText"
+                      (input)="onCommentInput(commentInput)"
+                      (blur)="showMentionMenu.set(false)"
+                      (keyup.enter)="addComment()"
+                      placeholder="Viết bình luận... Gõ @ để tag người"
+                      class="w-full h-[34px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]"
+                    />
+                    @if (showMentionMenu() && mentionCandidates().length > 0) {
+                      <div class="absolute left-0 right-0 bottom-full mb-1 z-30 max-h-48 overflow-y-auto rounded-[6px] border border-lark-border bg-lark-surface shadow-lg">
+                        @for (u of mentionCandidates(); track u.id) {
+                          <button
+                            type="button"
+                            (mousedown)="$event.preventDefault(); selectMention(u)"
+                            class="w-full text-left px-2.5 py-1.5 hover:bg-lark-rowHover transition-colors"
+                          >
+                            <div class="text-[12.5px] font-medium text-lark-text">{{ u.fullName }}</div>
+                            <div class="text-[11px] text-lark-muted">{{ u.email }}</div>
+                          </button>
+                        }
+                      </div>
+                    }
+                  </div>
+                  <lark-button variant="primary" (click)="addComment()">Gửi</lark-button>
+                </div>
+                @if (commentMentions().length > 0) {
+                  <div class="mt-2 flex flex-wrap gap-1.5">
+                    @for (m of commentMentions(); track m.id) {
+                      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-lark-light text-lark-primary text-[11px] font-medium">
+                        &#64;{{ m.name }}
+                        <button type="button" (click)="removeMention(m.id)" class="hover:text-lark-danger">×</button>
+                      </span>
+                    }
+                  </div>
+                }
               </div>
             }
 
@@ -1236,6 +1267,18 @@ export class WorkHubComponent implements OnInit {
   readonly taskError = signal('');
   taskForm: TaskFormModel = this.emptyTaskForm();
   newCommentText = '';
+  @ViewChild('commentInput') commentInputRef?: ElementRef<HTMLInputElement>;
+  readonly showMentionMenu = signal(false);
+  readonly mentionQuery = signal('');
+  readonly commentMentions = signal<{ id: number; name: string }[]>([]);
+  readonly mentionCandidates = computed(() => {
+    const q = this.mentionQuery().trim().toLowerCase();
+    const me = this.currentUserId();
+    return this.users()
+      .filter((u) => u.id !== me)
+      .filter((u) => !q || u.fullName.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
+      .slice(0, 8);
+  });
   newChecklistTitle = '';
 
   // Project Modal
@@ -1404,6 +1447,10 @@ export class WorkHubComponent implements OnInit {
     this.showTaskModal.set(false);
     this.editingTaskId.set(null);
     this.taskDetail.set(null);
+    this.newCommentText = '';
+    this.commentMentions.set([]);
+    this.showMentionMenu.set(false);
+    this.mentionQuery.set('');
   }
 
   onFormProjectChange() {
@@ -1544,13 +1591,59 @@ export class WorkHubComponent implements OnInit {
   // Comments & Checklist
   // =========================================================================
 
+  onCommentInput(input: HTMLInputElement) {
+    const pos = input.selectionStart ?? input.value.length;
+    const before = input.value.slice(0, pos);
+    const match = before.match(/(?:^|\s)@([^\s@]*)$/);
+    if (match) {
+      this.mentionQuery.set(match[1]);
+      this.showMentionMenu.set(true);
+    } else {
+      this.mentionQuery.set('');
+      this.showMentionMenu.set(false);
+    }
+  }
+
+  selectMention(user: WorkUser) {
+    const input = this.commentInputRef?.nativeElement;
+    const text = this.newCommentText;
+    const caret = input?.selectionStart ?? text.length;
+    const before = text.slice(0, caret);
+    const match = before.match(/(?:^|\s)@([^\s@]*)$/);
+    const atIndex = match ? caret - match[1].length - 1 : caret;
+    const after = text.slice(caret);
+    const insert = `@${user.fullName} `;
+    this.newCommentText = text.slice(0, atIndex) + insert + after;
+    if (!this.commentMentions().some((m) => m.id === user.id)) {
+      this.commentMentions.update((list) => [...list, { id: user.id, name: user.fullName }]);
+    }
+    this.showMentionMenu.set(false);
+    this.mentionQuery.set('');
+    setTimeout(() => {
+      if (!input) return;
+      input.focus();
+      const pos = atIndex + insert.length;
+      input.setSelectionRange(pos, pos);
+    });
+  }
+
+  removeMention(id: number) {
+    this.commentMentions.update((list) => list.filter((m) => m.id !== id));
+  }
+
   addComment() {
     const id = this.editingTaskId();
     const content = this.newCommentText.trim();
     if (!id || !content) return;
-    this.api.addComment(id, content).subscribe({
+    const mentionedUserIds = this.commentMentions()
+      .filter((m) => content.includes(`@${m.name}`))
+      .map((m) => m.id);
+    this.api.addComment(id, content, mentionedUserIds).subscribe({
       next: (res) => {
         this.newCommentText = '';
+        this.commentMentions.set([]);
+        this.showMentionMenu.set(false);
+        this.mentionQuery.set('');
         if (res.data && this.taskDetail()) {
           this.taskDetail.update((d) => (d ? { ...d, comments: [...d.comments, res.data!] } : d));
           this.loadTasks();
@@ -1862,4 +1955,3 @@ export class WorkHubComponent implements OnInit {
     };
   }
 }
-

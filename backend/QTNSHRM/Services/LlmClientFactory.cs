@@ -77,8 +77,8 @@ public class LlmClientFactory : ILlmClientFactory
                 p.BaseUrl,
                 UnprotectKey(p.EncryptedApiKey),
                 string.IsNullOrWhiteSpace(p.ChatModel) ? "gemini-3.5-flash-lite" : p.ChatModel,
-                string.IsNullOrWhiteSpace(p.AgentModel) ? "gemini-4-hydrogen" : p.AgentModel,
-                string.IsNullOrWhiteSpace(p.FallbackModel) ? "gemini-3.8-flash" : p.FallbackModel,
+                string.IsNullOrWhiteSpace(p.AgentModel) ? "gemini-3.5-flash-lite" : p.AgentModel,
+                string.IsNullOrWhiteSpace(p.FallbackModel) ? "gemini-3.5-flash-lite" : p.FallbackModel,
                 string.IsNullOrWhiteSpace(p.ThinkingLevel) ? "low" : p.ThinkingLevel,
                 p.Priority))
             .Where(p => !string.IsNullOrWhiteSpace(p.ApiKey))
@@ -96,8 +96,8 @@ public class LlmClientFactory : ILlmClientFactory
                     null,
                     envKey.Trim(),
                     "gemini-3.5-flash-lite",
-                    "gemini-4-hydrogen",
-                    "gemini-3.8-flash",
+                    "gemini-3.5-flash-lite",
+                    "gemini-3.5-flash-lite",
                     "low",
                     1,
                     IsSyntheticEnvFallback: true));
@@ -166,7 +166,9 @@ public class LlmClientFactory : ILlmClientFactory
         existing.IsActive = request.IsActive;
 
         // Keep old key if empty or masked
-        if (!string.IsNullOrWhiteSpace(request.ApiKey) && !request.ApiKey.StartsWith(MaskPrefix, StringComparison.Ordinal))
+        if (!string.IsNullOrWhiteSpace(request.ApiKey)
+            && !request.ApiKey.StartsWith(MaskPrefix, StringComparison.Ordinal)
+            && !request.ApiKey.StartsWith("????????", StringComparison.Ordinal))
         {
             existing.EncryptedApiKey = _protector.Protect(request.ApiKey.Trim());
             existing.LastStatus = "Untested";

@@ -15,7 +15,7 @@ import { LeaveBalanceItem, LeaveTypeItem } from '../../core/models/attendance-le
         <div>
           <h1 class="text-lg font-semibold text-lark-text">Quỹ phép & Nghỉ phép ({{ currentYear }})</h1>
           <p class="text-xs text-lark-subtext mt-0.5">
-            Theo dõi số phép năm tồn (RemainingDays = TotalDays - UsedDays - PendingDays) và kiểm tra điều kiện xin nghỉ
+            Phép năm tích luỹ 1 ngày/tháng (cộng dồn các tháng chưa dùng trong năm); phép tồn năm trước dùng đến hết 31/03 năm sau.
           </p>
         </div>
       </div>
@@ -36,7 +36,7 @@ import { LeaveBalanceItem, LeaveTypeItem } from '../../core/models/attendance-le
 
             <div class="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
               <div class="p-2.5 rounded-lg bg-lark-canvas">
-                <div class="text-[11px] text-lark-muted">Tổng phép</div>
+                <div class="text-[11px] text-lark-muted">{{ b.leaveTypeCode === 'ANNUAL' ? 'Phép tích luỹ' : 'Tổng phép' }}</div>
                 <div class="font-semibold text-lark-text mt-0.5">{{ b.totalDays }}</div>
               </div>
               <div class="p-2.5 rounded-lg bg-lark-canvas">

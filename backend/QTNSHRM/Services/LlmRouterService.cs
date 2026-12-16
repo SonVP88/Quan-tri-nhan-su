@@ -75,13 +75,17 @@ public class LlmRouterService : ILlmRouterService
             var provider = providers[pIdx];
             var primaryModel = useAgentModel ? provider.AgentModel : provider.ChatModel;
             var modelsToTry = new List<string> { primaryModel };
-            if (!string.IsNullOrWhiteSpace(provider.FallbackModel) && !string.Equals(provider.FallbackModel, primaryModel, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(provider.FallbackModel) && !modelsToTry.Contains(provider.FallbackModel, StringComparer.OrdinalIgnoreCase))
                 modelsToTry.Add(provider.FallbackModel);
+            if (!string.IsNullOrWhiteSpace(provider.ChatModel) && !modelsToTry.Contains(provider.ChatModel, StringComparer.OrdinalIgnoreCase))
+                modelsToTry.Add(provider.ChatModel);
 
             foreach (var modelName in modelsToTry)
             {
-                for (int attempt = 0; attempt < 3; attempt++)
+                for (int attempt = 0; attempt < 2; attempt++)
                 {
+                    using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    attemptCts.CancelAfter(TimeSpan.FromSeconds(25));
                     try
                     {
                         if (provider.ProviderType == "Gemini")
@@ -97,7 +101,7 @@ public class LlmRouterService : ILlmRouterService
                                 allowedDecls,
                                 onThinkingStep,
                                 onChunk,
-                                cancellationToken);
+                                attemptCts.Token);
                         }
                         else
                         {
@@ -110,16 +114,20 @@ public class LlmRouterService : ILlmRouterService
                                 allowedDecls,
                                 onThinkingStep,
                                 onChunk,
-                                cancellationToken);
+                                attemptCts.Token);
                         }
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        lastException = new TimeoutException($"Model {modelName} phản hồi quá 25 giây.");
+                        break; // try fallback model immediately
                     }
                     catch (Exception ex) when (IsRateLimitError(ex))
                     {
                         lastException = ex;
-                        if (attempt < 2)
+                        if (attempt == 0)
                         {
-                            var delayMs = attempt == 0 ? 2000 : 4000;
-                            await Task.Delay(delayMs, cancellationToken);
+                            await Task.Delay(1000, cancellationToken);
                             continue;
                         }
                         await _clientFactory.MarkProviderStatusAsync(provider.Id, "RateLimited", cancellationToken);
@@ -130,6 +138,11 @@ public class LlmRouterService : ILlmRouterService
                         lastException = ex;
                         await _clientFactory.MarkProviderStatusAsync(provider.Id, "Invalid", cancellationToken);
                         goto NextProvider;
+                    }
+                    catch (Exception ex)
+                    {
+                        lastException = ex;
+                        break; // try fallback model
                     }
                 }
             }

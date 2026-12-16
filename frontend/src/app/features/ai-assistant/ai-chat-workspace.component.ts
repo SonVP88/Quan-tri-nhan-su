@@ -103,10 +103,11 @@ const ALL_SKILLS: AiSkillDef[] = [
 
         @for (msg of messages(); track msg.id) {
           @if (msg.role === 'user') {
-            <div class="flex justify-end">
+            <div class="flex flex-col items-end gap-1">
               <div class="max-w-[82%] rounded-[12px] rounded-tr-[4px] bg-[#EBF2FF] text-lark-text px-4 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap">
                 {{ msg.content }}
               </div>
+              <span class="text-[11px] text-lark-muted px-1">{{ formatMessageTime(msg.createdAt) }}</span>
             </div>
           } @else {
             <div class="flex items-start gap-2.5">
@@ -123,6 +124,7 @@ const ALL_SKILLS: AiSkillDef[] = [
                       class="inline-flex items-center gap-1.5 text-lark-muted hover:text-lark-text transition-colors"
                     >
                       <span>Đã xử lý trong {{ formatDuration(msg.durationMs) }}</span>
+                      <span class="text-[11px] text-lark-muted">· {{ formatMessageTime(msg.createdAt) }}</span>
                       <lucide-icon [img]="isThinkingOpen(msg.id) ? ChevronDownIcon : ChevronRightIcon" class="w-3.5 h-3.5"></lucide-icon>
                     </button>
                     @if (isThinkingOpen(msg.id) && (msg.thinkingSteps?.length || 0) > 0) {
@@ -630,59 +632,74 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
 
     const steps: AiThinkingStep[] = [];
     let pendingCard: AiActionCard | null = null;
+    let finished = false;
 
-    await this.aiService.streamChat(
-      {
-        conversationId: this.conversationId,
-        message: text || 'Phân tích ảnh đính kèm giúp tôi',
-        mentionedEmployeeIds: mentionIds,
-        skillCode: skill,
-        mode: this.executionMode,
-        imageBase64: img
-      },
-      {
-        onStatus: (d) => {
-          if (!this.conversationId && d.conversationId) {
-            this.conversationId = d.conversationId;
-            this.conversationCreated.emit(d.conversationId);
+    try {
+      await this.aiService.streamChat(
+        {
+          conversationId: this.conversationId,
+          message: text || 'Phân tích ảnh đính kèm giúp tôi',
+          mentionedEmployeeIds: mentionIds,
+          skillCode: skill,
+          mode: this.executionMode,
+          imageBase64: img
+        },
+        {
+          onStatus: (d) => {
+            if (!this.conversationId && d.conversationId) {
+              this.conversationId = d.conversationId;
+              this.conversationCreated.emit(d.conversationId);
+            }
+          },
+          onThinkingStep: (s) => {
+            steps.push(s);
+            this.activeThinkingLabel.set(s.label);
+          },
+          onChunk: (chunk) => {
+            this.streamingContent.update((prev) => prev + chunk);
+            this.scrollToBottom();
+          },
+          onActionCard: (card) => {
+            pendingCard = card;
+          },
+          onDone: (d) => {
+            finished = true;
+            this.streaming.set(false);
+            const aiMsg: AiMessageItem = {
+              id: d.messageId,
+              conversationId: d.conversationId,
+              role: 'assistant',
+              content: this.streamingContent(),
+              thinkingSteps: steps,
+              actionCard: pendingCard,
+              actionStatus: pendingCard ? 'Pending' : null,
+              durationMs: d.durationMs,
+              modelUsed: d.modelUsed,
+              createdAt: new Date().toISOString()
+            };
+            this.messages.update((list) => [...list, aiMsg]);
+            this.streamingContent.set('');
+            this.scrollToBottom();
+          },
+          onError: (errMsg) => {
+            finished = true;
+            this.streaming.set(false);
+            this.streamingContent.set('');
+            this.toastService.show('Lỗi AI Agent', errMsg, 'danger');
           }
-        },
-        onThinkingStep: (s) => {
-          steps.push(s);
-          this.activeThinkingLabel.set(s.label);
-        },
-        onChunk: (chunk) => {
-          this.streamingContent.update((prev) => prev + chunk);
-          this.scrollToBottom();
-        },
-        onActionCard: (card) => {
-          pendingCard = card;
-        },
-        onDone: (d) => {
-          this.streaming.set(false);
-          const aiMsg: AiMessageItem = {
-            id: d.messageId,
-            conversationId: d.conversationId,
-            role: 'assistant',
-            content: this.streamingContent(),
-            thinkingSteps: steps,
-            actionCard: pendingCard,
-            actionStatus: pendingCard ? 'Pending' : null,
-            durationMs: d.durationMs,
-            modelUsed: d.modelUsed,
-            createdAt: new Date().toISOString()
-          };
-          this.messages.update((list) => [...list, aiMsg]);
-          this.streamingContent.set('');
-          this.scrollToBottom();
-        },
-        onError: (errMsg) => {
-          this.streaming.set(false);
-          this.streamingContent.set('');
-          this.toastService.show('Lỗi AI Agent', errMsg, 'danger');
         }
+      );
+    } catch (err: unknown) {
+      if (!finished) {
+        const msg = err instanceof Error ? err.message : 'Không nhận được phản hồi từ AI.';
+        this.toastService.show('Lỗi AI Agent', msg, 'danger');
       }
-    );
+    } finally {
+      if (this.streaming()) {
+        this.streaming.set(false);
+        this.streamingContent.set('');
+      }
+    }
   }
 
   confirmAction(msg: AiMessageItem): void {
@@ -732,6 +749,18 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
   formatDuration(ms?: number | null): string {
     if (!ms) return '1 giây';
     return `${Math.max(0.1, ms / 1000).toFixed(1)} giây`;
+  }
+
+  formatMessageTime(iso?: string | null): string {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit'
+    });
   }
 
   copyText(text: string): void {

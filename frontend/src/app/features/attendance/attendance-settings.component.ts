@@ -124,7 +124,7 @@ interface WorkShiftItem {
                 <tr class="border-b border-lark-border bg-lark-canvas text-[12px] font-semibold text-lark-subtext">
                   <th class="py-3 px-4">Nhân viên</th>
                   <th class="py-3 px-4">Loại phép</th>
-                  <th class="py-3 px-4 text-right">Tổng phép</th>
+                  <th class="py-3 px-4 text-right">Phép tích luỹ (đến tháng này)</th>
                   <th class="py-3 px-4 text-right">Đã dùng</th>
                   <th class="py-3 px-4 text-right">Còn lại</th>
                   @if (canManage()) {
@@ -160,6 +160,12 @@ interface WorkShiftItem {
 
         <!-- Tab 3: Văn phòng & Wi-Fi (IP) -->
         @if (activeTab() === 'offices') {
+          <div class="px-5 pt-5">
+            <div class="p-3 rounded-[6px] bg-lark-canvas border border-lark-border text-[12.5px] text-lark-subtext">
+              Xác thực khuôn mặt được bật/tắt duy nhất tại
+              <strong>Cài đặt &amp; Phân quyền → Chấm công, Lễ &amp; Wi-Fi</strong> và áp dụng cho toàn công ty.
+            </div>
+          </div>
           <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
             @for (o of offices(); track o.id) {
               <div class="p-4 rounded-[8px] border border-lark-border bg-white flex items-start justify-between gap-4">
@@ -173,9 +179,6 @@ interface WorkShiftItem {
                   <div class="text-lark-subtext">Tên Wi-Fi: <strong>{{ o.wifiLabel || '—' }}</strong></div>
                   <div class="text-[12px] text-lark-muted">
                     IP / CIDR cho phép: <span class="font-mono text-lark-text">{{ o.allowedIps.join(', ') || 'Chưa cấu hình' }}</span>
-                  </div>
-                  <div class="text-[12px] text-lark-muted">
-                    Xác thực khuôn mặt: <strong>{{ o.requireFaceMatch ? ('Bắt buộc (≥ ' + o.faceMatchThreshold + '%)') : 'Không bắt buộc' }}</strong>
                   </div>
                 </div>
                 @if (canManage()) {
@@ -219,21 +222,11 @@ interface WorkShiftItem {
             </div>
             <textarea [(ngModel)]="officeForm.allowedIpsText" rows="2" placeholder="127.0.0.1, 14.232.10.5, 192.168.1.0/24" class="w-full p-2.5 border border-lark-border rounded-[6px] font-mono text-[12.5px]"></textarea>
           </div>
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block font-medium mb-1">Ngưỡng khớp khuôn mặt (%)</label>
-              <input type="number" [(ngModel)]="officeForm.faceMatchThreshold" min="50" max="99" class="w-full px-3 border border-lark-border" />
-            </div>
-            <div class="flex flex-col justify-end gap-2 pb-1">
-              <label class="inline-flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" [(ngModel)]="officeForm.requireFaceMatch" class="rounded border-lark-border text-lark-primary" />
-                Bắt buộc Face Verification
-              </label>
-              <label class="inline-flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" [(ngModel)]="officeForm.isActive" class="rounded border-lark-border text-lark-primary" />
-                Đang hoạt động
-              </label>
-            </div>
+          <div class="flex flex-col gap-2 pb-1">
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" [(ngModel)]="officeForm.isActive" class="rounded border-lark-border text-lark-primary" />
+              Đang hoạt động
+            </label>
           </div>
         </div>
         <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
@@ -349,8 +342,6 @@ export class AttendanceSettingsComponent implements OnInit {
     name: '',
     wifiLabel: '',
     allowedIpsText: '127.0.0.1, ::1',
-    requireFaceMatch: true,
-    faceMatchThreshold: 80,
     isActive: true
   };
 
@@ -386,7 +377,9 @@ export class AttendanceSettingsComponent implements OnInit {
       ? this.attendanceService.getAllLeaveBalances(year)
       : this.attendanceService.getLeaveBalances(year);
     obs$.subscribe((res) => {
-      if (res.success) this.balances.set(res.data);
+      if (res.success) {
+        this.balances.set(res.data.filter((b) => b.leaveTypeCode === 'ANNUAL'));
+      }
     });
   }
 
@@ -403,7 +396,7 @@ export class AttendanceSettingsComponent implements OnInit {
 
   openAddOffice(): void {
     this.isEditOffice.set(false);
-    this.officeForm = { id: 0, name: '', wifiLabel: '', allowedIpsText: '127.0.0.1, ::1', requireFaceMatch: true, faceMatchThreshold: 80, isActive: true };
+    this.officeForm = { id: 0, name: '', wifiLabel: '', allowedIpsText: '127.0.0.1, ::1', isActive: true };
     this.showOfficeDrawer.set(true);
   }
 
@@ -414,8 +407,6 @@ export class AttendanceSettingsComponent implements OnInit {
       name: o.name,
       wifiLabel: o.wifiLabel ?? '',
       allowedIpsText: o.allowedIps.join(', '),
-      requireFaceMatch: o.requireFaceMatch,
-      faceMatchThreshold: o.faceMatchThreshold,
       isActive: o.isActive
     };
     this.showOfficeDrawer.set(true);
@@ -440,8 +431,6 @@ export class AttendanceSettingsComponent implements OnInit {
       name: this.officeForm.name,
       wifiLabel: this.officeForm.wifiLabel || null,
       allowedIps,
-      requireFaceMatch: this.officeForm.requireFaceMatch,
-      faceMatchThreshold: this.officeForm.faceMatchThreshold,
       isActive: this.officeForm.isActive
     };
     const obs = this.isEditOffice()
@@ -525,4 +514,3 @@ export class AttendanceSettingsComponent implements OnInit {
     });
   }
 }
-

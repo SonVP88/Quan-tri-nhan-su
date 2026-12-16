@@ -72,6 +72,11 @@ public record RegisterFaceRequest(
     double[] FaceDescriptor
 );
 
+public record FaceRegistrationStatusDto(
+    bool HasRegisteredFace,
+    string? FacePhotoUrl
+);
+
 public record UpdateChecklistRequest(
     string OnboardingChecklistJson
 );
@@ -225,4 +230,3 @@ public record UpdateEmployeeRequest(
     decimal? HourlyRate = null,
     bool HasTaxCommitment08 = false
 );
-

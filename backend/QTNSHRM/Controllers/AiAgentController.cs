@@ -68,7 +68,7 @@ public class AiAgentController : ControllerBase
             .FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy cuộc hội thoại.");
 
-        if (conv.UserId != userId)
+        if (conv.UserId != userId && !string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase) && !string.Equals(_currentUser.Role, "HR", StringComparison.OrdinalIgnoreCase))
             throw new ForbiddenException("Bạn không có quyền xem hội thoại của người khác.");
 
         var msgs = await _dbContext.AiMessages
@@ -98,6 +98,61 @@ public class AiAgentController : ControllerBase
         _dbContext.AiConversations.Remove(conv);
         await _dbContext.SaveChangesAsync(cancellationToken);
         return Ok(ApiResponse<object>.Ok(new { }, "Đã xóa cuộc hội thoại."));
+    }
+
+    [HttpGet("admin/conversations")]
+    [Authorize(Roles = "SuperAdmin,HR")]
+    public async Task<ActionResult<ApiResponse<object>>> GetAllConversationsByRole(
+        [FromQuery] string? roleCode = null,
+        [FromQuery] int? userId = null,
+        [FromQuery] string? q = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _dbContext.AiConversations
+            .AsNoTracking()
+            .Include(c => c.User).ThenInclude(u => u.Role)
+            .Include(c => c.User).ThenInclude(u => u.Employee)
+            .Include(c => c.Messages)
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(roleCode))
+        {
+            var rc = roleCode.Trim();
+            query = query.Where(c => c.User.Role.RoleCode == rc);
+        }
+
+        if (userId.HasValue)
+            query = query.Where(c => c.UserId == userId.Value);
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLower();
+            query = query.Where(c =>
+                c.Title.ToLower().Contains(term) ||
+                c.User.Email.ToLower().Contains(term) ||
+                (c.User.Employee != null && c.User.Employee.FullName.ToLower().Contains(term)));
+        }
+
+        var items = await query
+            .OrderByDescending(c => c.UpdatedAt)
+            .Take(100)
+            .Select(c => new
+            {
+                c.Id,
+                c.Title,
+                c.UserId,
+                UserEmail = c.User.Email,
+                FullName = c.User.Employee != null ? c.User.Employee.FullName : c.User.Email,
+                EmployeeCode = c.User.Employee != null ? c.User.Employee.EmployeeCode : null,
+                RoleCode = c.User.Role.RoleCode,
+                RoleName = c.User.Role.RoleName,
+                MessageCount = c.Messages.Count,
+                c.CreatedAt,
+                c.UpdatedAt
+            })
+            .ToListAsync(cancellationToken);
+
+        return Ok(ApiResponse<object>.Ok(items));
     }
 
     [HttpPost("chat/stream")]

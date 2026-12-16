@@ -10,7 +10,7 @@ import {
   signal
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { Chart, registerables } from 'chart.js';
 import {
   AlertTriangle,
@@ -683,6 +683,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private readonly adminSettingsService = inject(AdminSettingsService);
   private readonly announcementService = inject(AnnouncementService);
   private readonly toastService = inject(ToastService);
+  private readonly router = inject(Router);
 
   @ViewChild('deptChartCanvas') deptChartCanvas?: ElementRef<HTMLCanvasElement>;
   @ViewChild('trendChartCanvas') trendChartCanvas?: ElementRef<HTMLCanvasElement>;
@@ -917,21 +918,58 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   handleCheckIn(): void {
-    const net = this.networkStatus();
-    if (net?.requireFaceMatch && net?.hasRegisteredFace) {
-      this.openFaceModal('in');
-      return;
-    }
-    this.submitCheckIn();
+    this.startAttendance('in');
   }
 
   handleCheckOut(): void {
+    this.startAttendance('out');
+  }
+
+  private startAttendance(mode: 'in' | 'out'): void {
     const net = this.networkStatus();
-    if (net?.requireFaceMatch && net?.hasRegisteredFace) {
-      this.openFaceModal('out');
+    if (!net) {
+      this.attendanceService.getNetworkStatus().subscribe({
+        next: (res) => {
+          if (res.success) {
+            this.networkStatus.set(res.data);
+            this.startAttendance(mode);
+          } else {
+            this.submitAttendanceDirect(mode);
+          }
+        },
+        error: () => this.submitAttendanceDirect(mode)
+      });
       return;
     }
-    this.submitCheckOut();
+
+    if (net.requireFaceMatch) {
+      if (!net.hasRegisteredFace) {
+        this.toastService.show(
+          'Chưa đăng ký khuôn mặt',
+          'Bạn cần đăng ký khuôn mặt trước khi chấm công. Đang chuyển đến trang cấu hình khuôn mặt...',
+          'warning'
+        );
+        this.router.navigate(['/profile'], { fragment: 'face-registration' });
+        return;
+      }
+      this.openFaceModal(mode);
+      return;
+    }
+
+    this.submitAttendanceDirect(mode);
+  }
+
+  private submitAttendanceDirect(mode: 'in' | 'out'): void {
+    if (mode === 'in') this.submitCheckIn();
+    else this.submitCheckOut();
+  }
+
+  private redirectToFaceRegistrationIfNeeded(message: string): boolean {
+    if (!message.toLowerCase().includes('chưa đăng ký khuôn mặt')) return false;
+    this.closeFaceModal();
+    this.toastService.show('Chưa đăng ký khuôn mặt', message, 'warning');
+    this.router.navigate(['/profile'], { fragment: 'face-registration' });
+    return true;
   }
 
   async openFaceModal(mode: 'in' | 'out'): Promise<void> {
@@ -1081,6 +1119,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
         error: (err) => {
           this.submitting.set(false);
           const msg = err?.error?.message || 'Không thể chấm công.';
+          if (this.redirectToFaceRegistrationIfNeeded(msg)) return;
           this.faceModalError.set(msg);
           this.toastService.show('Lỗi Check-in', msg, 'danger');
         }
@@ -1108,6 +1147,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
         error: (err) => {
           this.submitting.set(false);
           const msg = err?.error?.message || 'Không thể chấm ra.';
+          if (this.redirectToFaceRegistrationIfNeeded(msg)) return;
           this.faceModalError.set(msg);
           this.toastService.show('Lỗi Check-out', msg, 'danger');
         }

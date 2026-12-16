@@ -74,7 +74,7 @@ public class AttendanceService : IAttendanceService
             throw new AppException($"Bạn đã check-in hôm nay lúc {existing.CheckInTime:HH:mm}.", 400);
 
         var (clientIp, matchedOffice, hasRemoteApproval) = await ValidateOfficeWifiAndGetMatchAsync(empId, today, request.IsWfh, cancellationToken);
-        var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(employee, matchedOffice, request.FaceDescriptor, request.PhotoBase64, "in", cancellationToken);
+        var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(employee, request.FaceDescriptor, request.PhotoBase64, "in", cancellationToken);
 
         var shiftStartDt = today.ToDateTime(shift.StartTime);
         var graceDeadline = shiftStartDt.AddMinutes(shift.GraceMinutes);
@@ -147,8 +147,8 @@ public class AttendanceService : IAttendanceService
         if (log.CheckOutTime.HasValue)
             throw new AppException($"Bạn đã check-out hôm nay lúc {log.CheckOutTime:HH:mm}.", 400);
 
-        var (_, matchedOffice, _) = await ValidateOfficeWifiAndGetMatchAsync(empId, today, log.Status == "WFH", cancellationToken);
-        var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(log.Employee, matchedOffice ?? log.OfficeLocation, request.FaceDescriptor, request.PhotoBase64, "out", cancellationToken);
+        await ValidateOfficeWifiAndGetMatchAsync(empId, today, log.Status == "WFH", cancellationToken);
+        var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(log.Employee, request.FaceDescriptor, request.PhotoBase64, "out", cancellationToken);
 
         var shift = log.WorkShift;
         var shiftEndDt = today.ToDateTime(shift.EndTime);
@@ -470,8 +470,8 @@ public class AttendanceService : IAttendanceService
             OfficeLocationId: matched?.Id,
             OfficeName: matched?.Name ?? fallback?.Name,
             WifiLabel: matched?.WifiLabel ?? fallback?.WifiLabel,
-            RequireFaceMatch: attRules.RequireFaceMatch && (fallback?.RequireFaceMatch ?? true),
-            FaceMatchThreshold: fallback?.FaceMatchThreshold ?? attRules.FaceMatchThreshold,
+            RequireFaceMatch: attRules.RequireFaceMatch,
+            FaceMatchThreshold: attRules.FaceMatchThreshold,
             HasRegisteredFace: !string.IsNullOrWhiteSpace(employee.FaceDescriptorJson)
         );
     }
@@ -564,7 +564,6 @@ public class AttendanceService : IAttendanceService
 
     private async Task<(decimal? Score, string? PhotoUrl)> VerifyFaceAndSavePhotoAsync(
         Employee employee,
-        OfficeLocation? office,
         double[]? liveDescriptor,
         string? photoBase64,
         string tag,
@@ -575,11 +574,18 @@ public class AttendanceService : IAttendanceService
             : new AttendanceRulesSettings();
 
         decimal? score = null;
-        var requireFace = attRules.RequireFaceMatch && (office?.RequireFaceMatch ?? true);
-        var threshold = office?.FaceMatchThreshold ?? attRules.FaceMatchThreshold;
+        var requireFace = attRules.RequireFaceMatch;
+        var threshold = attRules.FaceMatchThreshold;
 
-        if (requireFace && !string.IsNullOrWhiteSpace(employee.FaceDescriptorJson))
+        if (requireFace)
         {
+            if (string.IsNullOrWhiteSpace(employee.FaceDescriptorJson))
+            {
+                throw new AppException(
+                    "Bạn chưa đăng ký khuôn mặt chấm công. Vui lòng vào Hồ sơ cá nhân > Đăng ký khuôn mặt để cấu hình trước khi chấm công.",
+                    400);
+            }
+
             if (liveDescriptor is null || liveDescriptor.Length != 128)
                 throw new AppException("Vui lòng bật camera và chụp khuôn mặt để xác thực chấm công.", 400);
 
@@ -756,4 +762,3 @@ public class AttendanceService : IAttendanceService
         l.Notes
     );
 }
-

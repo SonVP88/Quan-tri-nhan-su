@@ -204,3 +204,7 @@ export interface WorkShiftLookup {
   workingHours: number;
 }
 
+export interface FaceRegistrationStatus {
+  hasRegisteredFace: boolean;
+  facePhotoUrl?: string | null;
+}

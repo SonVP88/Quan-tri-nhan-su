@@ -10,6 +10,7 @@ import {
   Employee360,
   EmployeeAssetItem,
   EmployeeListItem,
+  FaceRegistrationStatus,
   PagedResult,
   PositionLookup,
   WorkShiftLookup
@@ -58,6 +59,10 @@ export class CoreHrService {
 
   getEmployee360(id: number): Observable<ApiResponse<Employee360>> {
     return this.http.get<ApiResponse<Employee360>>(`${this.baseUrl}/employees/${id}`);
+  }
+
+  getMyFaceStatus(): Observable<ApiResponse<FaceRegistrationStatus>> {
+    return this.http.get<ApiResponse<FaceRegistrationStatus>>(`${this.baseUrl}/employees/me/face-status`);
   }
 
   createEmployee(payload: Record<string, unknown>): Observable<ApiResponse<Employee360>> {
@@ -147,4 +152,3 @@ export class CoreHrService {
     return this.http.get<ApiResponse<WorkShiftLookup[]>>(`${this.baseUrl}/lookups/workshifts`);
   }
 }
-

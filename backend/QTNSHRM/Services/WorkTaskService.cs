@@ -1,7 +1,11 @@
+using System.Data;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using QTNSHRM.Common;
 using QTNSHRM.Context;
 using QTNSHRM.Data;
+using QTNSHRM.Hubs;
 using QTNSHRM.Models;
 using QTNSHRM.Provider;
 
@@ -41,11 +45,13 @@ public class WorkTaskService : IWorkTaskService
 {
     private readonly QTNSHRMDbContext _db;
     private readonly ICurrentUserProvider _currentUser;
+    private readonly IHubContext<NotificationHub>? _hubContext;
 
-    public WorkTaskService(QTNSHRMDbContext db, ICurrentUserProvider currentUser)
+    public WorkTaskService(QTNSHRMDbContext db, ICurrentUserProvider currentUser, IHubContext<NotificationHub>? hubContext = null)
     {
         _db = db;
         _currentUser = currentUser;
+        _hubContext = hubContext;
     }
 
     private int RequireUserId() => _currentUser.UserId ?? throw new UnauthorizedException();
@@ -60,6 +66,8 @@ public class WorkTaskService : IWorkTaskService
 
     public async Task EnsureSchemaAsync(CancellationToken ct = default)
     {
+        await EnsureBaseHrmSchemaAsync(ct);
+
         var statements = new List<string>
         {
             // 1. Create tables if missing
@@ -176,6 +184,9 @@ public class WorkTaskService : IWorkTaskService
             """,
 
             // 2. Auto-add missing columns on existing tables (safe idempotent migrations)
+            EnsureColumnSql("Positions", "PermissionsJson", "NVARCHAR(MAX) NULL"),
+            EnsureColumnSql("Positions", "DataScope", "NVARCHAR(30) NOT NULL DEFAULT 'Self'"),
+
             EnsureColumnSql("WorkProjects", "Description", "NVARCHAR(MAX) NULL"),
             EnsureColumnSql("WorkProjects", "Status", "NVARCHAR(30) NOT NULL DEFAULT 'Active'"),
             EnsureColumnSql("WorkProjects", "Active", "BIT NOT NULL DEFAULT 1"),
@@ -227,6 +238,64 @@ public class WorkTaskService : IWorkTaskService
         foreach (var sql in statements)
         {
             await _db.Database.ExecuteSqlRawAsync(sql, ct);
+        }
+    }
+
+    private async Task EnsureBaseHrmSchemaAsync(CancellationToken ct)
+    {
+        var conn = _db.Database.GetDbConnection();
+        var shouldClose = conn.State != ConnectionState.Open;
+        if (shouldClose) await conn.OpenAsync(ct);
+
+        try
+        {
+            await using (var checkCmd = conn.CreateCommand())
+            {
+                checkCmd.CommandText = "SELECT CASE WHEN OBJECT_ID('dbo.Users', 'U') IS NULL THEN 0 ELSE 1 END";
+                var exists = Convert.ToInt32(await checkCmd.ExecuteScalarAsync(ct)) == 1;
+                if (exists) return;
+            }
+
+            var candidates = new[]
+            {
+                Path.Combine(AppContext.BaseDirectory, "database", "init_lark_hrm.sql"),
+                Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "database", "init_lark_hrm.sql")),
+                Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "database", "init_lark_hrm.sql"))
+            };
+            var scriptPath = candidates.FirstOrDefault(File.Exists)
+                ?? throw new FileNotFoundException("Không tìm thấy file database/init_lark_hrm.sql để khởi tạo database.");
+
+            var sql = await File.ReadAllTextAsync(scriptPath, ct);
+
+            // Strip USE master / CREATE DATABASE LarkHRM / USE LarkHRM so it executes in the configured DB (e.g. QLNS)
+            var markerIdx = sql.IndexOf("SET NOCOUNT ON;", StringComparison.OrdinalIgnoreCase);
+            if (markerIdx > 0)
+                sql = sql[markerIdx..];
+
+            // Ensure default seed password hash matches 'Admin@123'
+            var adminHash = BCrypt.Net.BCrypt.HashPassword("Admin@123", workFactor: 11);
+            sql = Regex.Replace(
+                sql,
+                @"DECLARE\s+@DefaultPasswordHash\s+NVARCHAR\(255\)\s*=\s*N'[^']*';",
+                $"DECLARE @DefaultPasswordHash NVARCHAR(255) = N'{adminHash}';",
+                RegexOptions.IgnoreCase);
+
+            var batches = Regex.Split(sql, @"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+            foreach (var batch in batches)
+            {
+                var trimmed = batch.Trim();
+                if (string.IsNullOrWhiteSpace(trimmed)) continue;
+
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText = trimmed;
+                cmd.CommandTimeout = 120;
+                await cmd.ExecuteNonQueryAsync(ct);
+            }
+        }
+        finally
+        {
+            if (shouldClose && conn.State == ConnectionState.Open)
+                await conn.CloseAsync();
         }
     }
 
@@ -299,7 +368,7 @@ public class WorkTaskService : IWorkTaskService
             throw new ForbiddenException("Chỉ Quản lý, HR hoặc Admin mới được tạo dự án.");
 
         var code = (r.ProjectCode ?? "").Trim().ToUpperInvariant();
-        var name = (r.Name ?? "").Trim();
+        var name = (r.Name ?? "").Trim(); 
         if (string.IsNullOrWhiteSpace(code)) throw new AppException("Vui lòng nhập mã dự án.");
         if (string.IsNullOrWhiteSpace(name)) throw new AppException("Vui lòng nhập tên dự án.");
 
@@ -546,7 +615,6 @@ public class WorkTaskService : IWorkTaskService
     public async Task<List<WorkTaskDto>> GetTasksAsync(WorkTaskFilter filter, CancellationToken ct = default)
     {
         var userId = RequireUserId();
-        var canManage = CanManage();
 
         var query = _db.WorkTasks
             .AsNoTracking()
@@ -558,22 +626,6 @@ public class WorkTaskService : IWorkTaskService
             .Include(t => t.Comments)
             .Include(t => t.ChecklistItems)
             .AsQueryable();
-
-        // Non-managers see tasks they own, created, are co/cc on, or belong to their projects
-        if (!canManage)
-        {
-            var myProjectIds = await _db.WorkProjectMembers
-                .AsNoTracking()
-                .Where(m => m.UserId == userId)
-                .Select(m => m.ProjectId)
-                .ToListAsync(ct);
-
-            query = query.Where(t =>
-                t.AssigneeId == userId
-                || t.CreatedBy == userId
-                || t.TaskAssignees.Any(a => a.UserId == userId)
-                || (t.ProjectId != null && myProjectIds.Contains(t.ProjectId.Value)));
-        }
 
         if (string.Equals(filter.Scope, "mine", StringComparison.OrdinalIgnoreCase))
         {
@@ -606,7 +658,7 @@ public class WorkTaskService : IWorkTaskService
 
     public async Task<WorkTaskDetailDto> GetTaskDetailAsync(int id, CancellationToken ct = default)
     {
-        var userId = RequireUserId();
+        RequireUserId();
         var task = await _db.WorkTasks
             .AsNoTracking()
             .Include(t => t.Project)
@@ -622,9 +674,6 @@ public class WorkTaskService : IWorkTaskService
             .Include(t => t.Histories)
             .FirstOrDefaultAsync(t => t.Id == id, ct)
             ?? throw new NotFoundException("Không tìm thấy task.");
-
-        if (!await CanViewTaskAsync(userId, task, ct))
-            throw new ForbiddenException("Bạn không có quyền xem task này.");
 
         var userMap = (await LoadUserDtosAsync(ct)).ToDictionary(u => u.Id);
         var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
@@ -1035,9 +1084,6 @@ public class WorkTaskService : IWorkTaskService
         var task = await _db.WorkTasks.Include(t => t.TaskAssignees).FirstOrDefaultAsync(t => t.Id == taskId, ct)
             ?? throw new NotFoundException("Không tìm thấy task.");
 
-        if (!await CanViewTaskAsync(userId, task, ct))
-            throw new ForbiddenException("Bạn không có quyền bình luận trên task này.");
-
         var content = (r.Content ?? "").Trim();
         if (string.IsNullOrWhiteSpace(content))
             throw new AppException("Vui lòng nhập nội dung bình luận.");
@@ -1049,10 +1095,65 @@ public class WorkTaskService : IWorkTaskService
             Content = content,
             CreatedAt = DateTime.UtcNow
         };
+
+        var userList = await LoadUserDtosAsync(ct);
+        var user = userList.FirstOrDefault(u => u.Id == userId);
+        var commenterName = user?.FullName ?? $"User #{userId}";
+
+        var mentionedIds = (r.MentionedUserIds ?? new List<int>())
+            .Where(id => id != userId && userList.Any(u => u.Id == id))
+            .Distinct()
+            .ToList();
+
+        var assigneeIds = new HashSet<int>();
+        if (task.AssigneeId.HasValue) assigneeIds.Add(task.AssigneeId.Value);
+        foreach (var co in task.TaskAssignees.Where(a => a.Kind == "Co"))
+            assigneeIds.Add(co.UserId);
+
+        var notifications = new List<Notification>();
+        var notifiedIds = new HashSet<int>();
+        foreach (var uid in mentionedIds)
+        {
+            notifiedIds.Add(uid);
+            notifications.Add(new Notification
+            {
+                UserId = uid,
+                Title = "Bạn được nhắc đến trong bình luận",
+                Message = $"{commenterName} đã nhắc đến bạn trong task \"{task.Title}\".",
+                Type = "Task",
+                ReferenceId = task.Id,
+                ActionUrl = "/work-hub",
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+        foreach (var uid in assigneeIds)
+        {
+            if (uid == userId || !notifiedIds.Add(uid)) continue;
+            notifications.Add(new Notification
+            {
+                UserId = uid,
+                Title = "Bình luận mới trong công việc của bạn",
+                Message = $"{commenterName} đã bình luận trong task \"{task.Title}\".",
+                Type = "Task",
+                ReferenceId = task.Id,
+                ActionUrl = "/work-hub",
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
         _db.WorkTaskComments.Add(comment);
+        _db.Notifications.AddRange(notifications);
         await _db.SaveChangesAsync(ct);
 
-        var user = (await LoadUserDtosAsync(ct)).FirstOrDefault(u => u.Id == userId);
+        if (_hubContext is not null)
+        {
+            foreach (var n in notifications)
+            {
+                await _hubContext.Clients.Group($"user_{n.UserId}").SendAsync("ReceiveNotification", new NotificationDto(
+                    n.Id, n.Title, n.Message, n.Type, n.ReferenceId, n.ActionUrl, n.IsRead, n.CreatedAt), ct);
+            }
+        }
+
         return new WorkTaskCommentDto
         {
             Id = comment.Id,

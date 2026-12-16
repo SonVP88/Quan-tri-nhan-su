@@ -197,7 +197,8 @@ public class ApprovalService : IApprovalService
                 await EnsureNoOverlappingLeaveAsync(empId, request.StartDate.Value, request.EndDate.Value, cancellationToken);
 
                 var validation = await _leaveService.ValidateBalanceAsync(
-                    empId, request.LeaveTypeId.Value, calculatedDays, request.StartDate.Value.Year, cancellationToken);
+                    empId, request.LeaveTypeId.Value, calculatedDays, request.StartDate.Value.Year,
+                    request.StartDate, request.EndDate, cancellationToken);
                 if (!validation.IsValid)
                     throw new AppException(validation.Message);
 

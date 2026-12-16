@@ -12,6 +12,16 @@ export interface AiConversationItem {
   updatedAt: string;
 }
 
+export interface AiAdminConversationItem extends AiConversationItem {
+  userId: number;
+  userEmail: string;
+  fullName: string;
+  employeeCode?: string | null;
+  roleCode: string;
+  roleName: string;
+  messageCount: number;
+}
+
 export interface AiThinkingStep {
   type: 'tool' | 'policy' | string;
   label: string;
@@ -106,6 +116,17 @@ export class AiAgentService {
     return this.http.get<ApiResponse<AiConversationItem[]>>(`${this.baseUrl}/conversations`);
   }
 
+  getAdminConversations(filter: { roleCode?: string; userId?: number; q?: string } = {}): Observable<ApiResponse<AiAdminConversationItem[]>> {
+    let url = `${this.baseUrl}/admin/conversations`;
+    const params = new URLSearchParams();
+    if (filter.roleCode) params.set('roleCode', filter.roleCode);
+    if (filter.userId) params.set('userId', String(filter.userId));
+    if (filter.q?.trim()) params.set('q', filter.q.trim());
+    const qs = params.toString();
+    if (qs) url += `?${qs}`;
+    return this.http.get<ApiResponse<AiAdminConversationItem[]>>(url);
+  }
+
   getMessages(conversationId: number): Observable<ApiResponse<AiMessageItem[]>> {
     return this.http.get<ApiResponse<AiMessageItem[]>>(`${this.baseUrl}/conversations/${conversationId}/messages`);
   }
@@ -165,14 +186,7 @@ export class AiAgentService {
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-
-      const blocks = buffer.split('\n\n');
-      buffer = blocks.pop() ?? '';
-
+    const processBlocks = (blocks: string[]) => {
       for (const block of blocks) {
         if (!block.trim()) continue;
         let eventName = 'message';
@@ -192,6 +206,24 @@ export class AiAgentService {
           else if (eventName === 'error') handlers.onError?.(parsed.message || 'Lỗi xử lý AI');
         } catch { /* ignore malformed chunk */ }
       }
+    };
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+
+        const blocks = buffer.split('\n\n');
+        buffer = blocks.pop() ?? '';
+        processBlocks(blocks);
+      }
+      if (buffer.trim()) {
+        processBlocks(buffer.split('\n\n'));
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Mất kết nối luồng phản hồi AI.';
+      handlers.onError?.(msg);
     }
   }
 

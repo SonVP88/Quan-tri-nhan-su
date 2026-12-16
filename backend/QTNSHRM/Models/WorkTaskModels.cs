@@ -133,6 +133,7 @@ public class WorkTaskStatusRequest
 public class WorkTaskCommentRequest
 {
     public string Content { get; set; } = string.Empty;
+    public List<int>? MentionedUserIds { get; set; }
 }
 
 public class WorkTaskChecklistRequest
@@ -229,4 +230,3 @@ public class WorkHubLookupsDto
     public bool CanManage { get; set; }
     public int CurrentUserId { get; set; }
 }
-

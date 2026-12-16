@@ -372,7 +372,7 @@ interface AuditLogItem {
                     <div class="space-y-2.5">
                       <label class="inline-flex items-center gap-2 font-medium cursor-pointer">
                         <input type="checkbox" [(ngModel)]="attendance.requireFaceMatch" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
-                        Bắt buộc chấm công bằng khuôn mặt
+                        Bắt buộc chấm công bằng khuôn mặt (áp dụng toàn công ty)
                       </label>
                       <label class="inline-flex items-center gap-2 font-medium cursor-pointer block">
                         <input type="checkbox" [(ngModel)]="attendance.requireLivenessCheck" (change)="markDirty()" class="rounded border-lark-border text-lark-primary" />
@@ -385,6 +385,9 @@ interface AuditLogItem {
                         </div>
                         <input type="range" min="60" max="95" step="1" [(ngModel)]="attendance.faceMatchThreshold" (input)="markDirty()" class="w-full accent-[#3370FF]" />
                       </div>
+                      <p class="text-[11.5px] text-lark-muted">
+                        Đây là cấu hình khuôn mặt duy nhất của hệ thống, áp dụng cho tất cả văn phòng và chấm công vào/ra.
+                      </p>
                     </div>
                     <div class="space-y-2.5">
                       <label class="inline-flex items-center gap-2 font-medium cursor-pointer">
@@ -711,7 +714,7 @@ interface AuditLogItem {
                     </select>
                     <input type="date" [(ngModel)]="auditFilter.fromDate" class="h-[34px] px-3 border border-lark-border" />
                     <input type="date" [(ngModel)]="auditFilter.toDate" class="h-[34px] px-3 border border-lark-border" />
-                    <lark-button variant="secondary" (click)="loadAuditLogs()">Lọc dữ liệu</lark-button>
+                    <lark-button variant="secondary" (click)="loadAuditLogs(true)">Lọc dữ liệu</lark-button>
                   </div>
 
                   <div class="border border-lark-border rounded-[8px] overflow-hidden">
@@ -737,8 +740,52 @@ interface AuditLogItem {
                             <td class="py-2 px-4 text-right text-lark-primary font-medium">Xem Diff →</td>
                           </tr>
                         }
+                        @if (auditLogs().length === 0) {
+                          <tr>
+                            <td colspan="5" class="py-8 text-center text-[12.5px] text-lark-muted">Không có nhật ký phù hợp.</td>
+                          </tr>
+                        }
                       </tbody>
                     </table>
+
+                    <!-- Audit Logs Pagination -->
+                    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-lark-border bg-lark-canvas/60 text-[12px] text-lark-subtext">
+                      <div class="flex items-center gap-2">
+                        <span>Tổng <strong class="text-lark-text">{{ auditTotalCount() }}</strong> bản ghi</span>
+                        <span>·</span>
+                        <select
+                          [ngModel]="auditPageSize()"
+                          (ngModelChange)="onAuditPageSizeChange($event)"
+                          class="h-[28px] px-2 rounded-[5px] border border-lark-border bg-white text-[12px] text-lark-text"
+                        >
+                          <option [ngValue]="10">10 / trang</option>
+                          <option [ngValue]="20">20 / trang</option>
+                          <option [ngValue]="50">50 / trang</option>
+                          <option [ngValue]="100">100 / trang</option>
+                        </select>
+                      </div>
+                      <div class="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          [disabled]="auditPage() <= 1"
+                          (click)="goToAuditPage(auditPage() - 1)"
+                          class="h-[28px] px-2.5 rounded-[5px] border border-lark-border bg-white hover:bg-lark-rowHover disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          Trước
+                        </button>
+                        <span class="px-2 font-medium text-lark-text">
+                          Trang {{ auditPage() }} / {{ auditTotalPages() }}
+                        </span>
+                        <button
+                          type="button"
+                          [disabled]="auditPage() >= auditTotalPages()"
+                          (click)="goToAuditPage(auditPage() + 1)"
+                          class="h-[28px] px-2.5 rounded-[5px] border border-lark-border bg-white hover:bg-lark-rowHover disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          Sau
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1111,6 +1158,10 @@ export class SystemSettingsComponent implements OnInit {
 
   readonly offices = signal<OfficeLocationItem[]>([]);
   readonly auditLogs = signal<AuditLogItem[]>([]);
+  readonly auditPage = signal(1);
+  readonly auditPageSize = signal(10);
+  readonly auditTotalCount = signal(0);
+  readonly auditTotalPages = computed(() => Math.max(1, Math.ceil(this.auditTotalCount() / this.auditPageSize())));
   readonly selectedAuditLog = signal<AuditLogItem | null>(null);
   auditFilter = { userEmail: '', entityName: '', fromDate: '', toDate: '' };
 
@@ -1340,8 +1391,6 @@ export class SystemSettingsComponent implements OnInit {
         name: 'Văn phòng mới',
         wifiLabel: 'Office_WiFi',
         allowedIps: [ip],
-        requireFaceMatch: this.attendance.requireFaceMatch,
-        faceMatchThreshold: this.attendance.faceMatchThreshold,
         isActive: true
       }).subscribe((res) => {
         if (res.success) {
@@ -1357,7 +1406,15 @@ export class SystemSettingsComponent implements OnInit {
       const ip = ipRes.data?.ip;
       if (!ip) return;
       const ips = o.allowedIps.includes(ip) ? o.allowedIps : [...o.allowedIps, ip];
-      this.attendanceService.updateOfficeLocation(o.id, { ...o, allowedIps: ips }).subscribe((res) => {
+      this.attendanceService.updateOfficeLocation(o.id, {
+        name: o.name,
+        wifiLabel: o.wifiLabel ?? null,
+        allowedIps: ips,
+        latitude: o.latitude ?? null,
+        longitude: o.longitude ?? null,
+        radiusMeters: o.radiusMeters,
+        isActive: o.isActive
+      }).subscribe((res) => {
         if (res.success) {
           this.toastService.show('Đã cập nhật IP', `Đã thêm IP ${ip}`, 'success');
           this.loadOffices();
@@ -1412,17 +1469,37 @@ export class SystemSettingsComponent implements OnInit {
   }
 
   // Audit Logs
-  loadAuditLogs(): void {
-    let params = new HttpParams().set('pageSize', '50');
+  loadAuditLogs(resetPage = false): void {
+    if (resetPage) this.auditPage.set(1);
+
+    let params = new HttpParams()
+      .set('page', String(this.auditPage()))
+      .set('pageSize', String(this.auditPageSize()));
     if (this.auditFilter.userEmail) params = params.set('userEmail', this.auditFilter.userEmail.trim());
     if (this.auditFilter.entityName) params = params.set('entityName', this.auditFilter.entityName);
     if (this.auditFilter.fromDate) params = params.set('fromDate', this.auditFilter.fromDate);
     if (this.auditFilter.toDate) params = params.set('toDate', this.auditFilter.toDate);
 
-    this.http.get<ApiResponse<{ items: AuditLogItem[] }>>(`${environment.apiUrl}/system/audit-logs`, { params })
+    this.http.get<ApiResponse<{ items: AuditLogItem[]; page: number; pageSize: number; totalCount: number }>>(`${environment.apiUrl}/system/audit-logs`, { params })
       .subscribe((res) => {
-        if (res.success && res.data) this.auditLogs.set(res.data.items);
+        if (res.success && res.data) {
+          this.auditLogs.set(res.data.items);
+          this.auditTotalCount.set(res.data.totalCount ?? res.data.items.length);
+        }
       });
+  }
+
+  goToAuditPage(page: number): void {
+    const next = Math.max(1, Math.min(page, this.auditTotalPages()));
+    if (next === this.auditPage()) return;
+    this.auditPage.set(next);
+    this.loadAuditLogs();
+  }
+
+  onAuditPageSizeChange(size: number): void {
+    this.auditPageSize.set(Number(size) || 10);
+    this.auditPage.set(1);
+    this.loadAuditLogs();
   }
 
   formatJson(raw?: string): string {

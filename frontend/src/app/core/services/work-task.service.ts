@@ -105,8 +105,8 @@ export class WorkTaskService {
   }
 
   // Comments & Checklist
-  addComment(taskId: number, content: string): Observable<ApiResponse<WorkTaskComment>> {
-    return this.http.post<ApiResponse<WorkTaskComment>>(`${this.baseUrl}/tasks/${taskId}/comments`, { content });
+  addComment(taskId: number, content: string, mentionedUserIds: number[] = []): Observable<ApiResponse<WorkTaskComment>> {
+    return this.http.post<ApiResponse<WorkTaskComment>>(`${this.baseUrl}/tasks/${taskId}/comments`, { content, mentionedUserIds });
   }
 
   deleteComment(taskId: number, commentId: number): Observable<ApiResponse<{ ok: boolean }>> {
@@ -129,4 +129,3 @@ export class WorkTaskService {
     return this.http.delete<ApiResponse<{ ok: boolean }>>(`${this.baseUrl}/tasks/${taskId}/checklist/${itemId}`);
   }
 }
-

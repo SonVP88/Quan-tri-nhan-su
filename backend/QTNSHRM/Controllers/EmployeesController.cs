@@ -42,6 +42,14 @@ public class EmployeesController : ControllerBase
         return Ok(ApiResponse<Employee360Dto>.Ok(data));
     }
 
+    [HttpGet("me/face-status")]
+    [Authorize]
+    public async Task<ActionResult<ApiResponse<FaceRegistrationStatusDto>>> GetMyFaceStatus(CancellationToken cancellationToken)
+    {
+        var data = await _employeeService.GetMyFaceStatusAsync(cancellationToken);
+        return Ok(ApiResponse<FaceRegistrationStatusDto>.Ok(data));
+    }
+
     [HttpPost]
     [RequirePermission(Permissions.EmployeesManage)]
     public async Task<ActionResult<ApiResponse<Employee360Dto>>> Create(
@@ -158,4 +166,3 @@ public class EmployeesController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new { }, "Đã xóa bản ghi tài sản."));
     }
 }
-

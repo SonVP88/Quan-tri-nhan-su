@@ -831,10 +831,11 @@ SET IDENTITY_INSERT dbo.Contracts OFF;
 SET IDENTITY_INSERT dbo.LeaveTypes ON;
 INSERT INTO dbo.LeaveTypes (Id, LeaveTypeCode, LeaveTypeName, DefaultDaysPerYear, IsPaid, RequiresAttachment, Description)
 VALUES
-    (1, N'ANNUAL',   N'Phép năm',         12.00, 1, 0, N'Nghỉ phép năm hưởng nguyên lương (12 ngày/năm)'),
-    (2, N'SICK',     N'Nghỉ ốm',          30.00, 1, 1, N'Nghỉ ốm hưởng chế độ BHXH, cần giấy xác nhận y tế'),
-    (3, N'UNPAID',   N'Nghỉ không lương',  0.00, 0, 0, N'Nghỉ việc riêng không hưởng lương'),
-    (4, N'COMP_OFF', N'Nghỉ bù',           0.00, 1, 0, N'Nghỉ bù quy đổi từ giờ làm thêm (OT)');
+    (1, N'ANNUAL',        N'Phép năm',                   12.00, 1, 0, N'Nghỉ phép năm hưởng nguyên lương theo Điều 113 BLLĐ 2019 (12 ngày/năm, tính theo từng tháng 1 ngày/tháng không cộng dồn)'),
+    (2, N'SICK',          N'Nghỉ ốm (BHXH)',             30.00, 0, 1, N'Nghỉ ốm hưởng chế độ BHXH 75% (doanh nghiệp không trả lương; tối đa 30 ngày/năm khi đóng BHXH < 15 năm, 40 ngày nếu 15-<30 năm, 60 ngày nếu >=30 năm), bắt buộc giấy chứng nhận nghỉ việc hưởng BHXH'),
+    (3, N'UNPAID',        N'Nghỉ không lương',            0.00, 0, 0, N'Nghỉ việc riêng không hưởng lương (Điều 115 khoản 3 BLLĐ 2019)'),
+    (4, N'COMP_OFF',      N'Nghỉ bù',                     0.00, 1, 0, N'Nghỉ bù quy đổi từ giờ làm thêm (OT)'),
+    (5, N'PERSONAL_PAID', N'Nghỉ việc riêng (có lương)',  3.00, 1, 1, N'Theo Điều 115 BLLĐ 2019: Kết hôn (3 ngày), con đẻ/nuôi kết hôn (1 ngày), cha/mẹ/vợ/chồng/con mất (3 ngày)');
 SET IDENTITY_INSERT dbo.LeaveTypes OFF;
 
 INSERT INTO dbo.LeaveBalances (EmployeeId, LeaveTypeId, [Year], TotalDays, UsedDays, PendingDays)

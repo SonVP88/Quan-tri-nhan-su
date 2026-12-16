@@ -23,6 +23,7 @@ public interface IEmployeeService
     Task<Employee360Dto> UpdateAsync(int id, UpdateEmployeeRequest request, CancellationToken cancellationToken = default);
     Task DeleteAsync(int id, CancellationToken cancellationToken = default);
     Task<Employee360Dto> RegisterFaceAsync(int id, RegisterFaceRequest request, CancellationToken cancellationToken = default);
+    Task<FaceRegistrationStatusDto> GetMyFaceStatusAsync(CancellationToken cancellationToken = default);
     Task<Employee360Dto> UpdateChecklistAsync(int id, UpdateChecklistRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<EmployeeAssetDto>> GetAssetsAsync(int employeeId, CancellationToken cancellationToken = default);
     Task<EmployeeAssetDto> CreateAssetAsync(int employeeId, UpsertEmployeeAssetRequest request, CancellationToken cancellationToken = default);
@@ -595,6 +596,23 @@ public class EmployeeService : IEmployeeService
         return await GetByIdAsync(id, cancellationToken);
     }
 
+    public async Task<FaceRegistrationStatusDto> GetMyFaceStatusAsync(CancellationToken cancellationToken = default)
+    {
+        var empId = _currentUser.EmployeeId
+            ?? throw new ForbiddenException("Tài khoản chưa liên kết với hồ sơ nhân viên.");
+
+        var employee = await _dbContext.Employees
+            .AsNoTracking()
+            .Where(e => e.Id == empId)
+            .Select(e => new { e.FaceDescriptorJson, e.FacePhotoUrl })
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy hồ sơ nhân viên.");
+
+        return new FaceRegistrationStatusDto(
+            !string.IsNullOrWhiteSpace(employee.FaceDescriptorJson),
+            employee.FacePhotoUrl);
+    }
+
     public async Task<Employee360Dto> UpdateChecklistAsync(int id, UpdateChecklistRequest request, CancellationToken cancellationToken = default)
     {
         var employee = await _dbContext.Employees.FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
@@ -742,4 +760,3 @@ public class EmployeeService : IEmployeeService
         return result;
     }
 }
-
