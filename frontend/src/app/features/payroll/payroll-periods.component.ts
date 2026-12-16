@@ -223,8 +223,8 @@ export class PayrollPeriodsComponent implements OnInit {
   readonly ApproveIcon = CheckCircle2;
   readonly EyeIcon = Eye;
 
-  readonly canManagePayroll = computed(() => this.authService.hasRole(['SuperAdmin', 'CB']));
-  readonly canApprovePayroll = computed(() => this.authService.hasRole(['SuperAdmin', 'HR']));
+  readonly canManagePayroll = computed(() => this.authService.hasPermission('payroll.manage'));
+  readonly canApprovePayroll = computed(() => this.authService.hasPermission('payroll.approve'));
 
   readonly periods = signal<PayrollPeriodItem[]>([]);
   readonly loading = signal(true);
@@ -342,4 +342,3 @@ export class PayrollPeriodsComponent implements OnInit {
     }
   }
 }
-

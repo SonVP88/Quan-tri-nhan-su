@@ -42,5 +42,17 @@ public class LookupsController : ControllerBase
 
         return Ok(ApiResponse<object>.Ok(items));
     }
-}
 
+    [HttpGet("roles")]
+    public async Task<ActionResult<ApiResponse<object>>> GetRoles(CancellationToken cancellationToken)
+    {
+        var items = await _dbContext.Roles
+            .AsNoTracking()
+            .Where(r => r.IsActive)
+            .OrderBy(r => r.Id)
+            .Select(r => new { r.Id, r.RoleCode, r.RoleName })
+            .ToListAsync(cancellationToken);
+
+        return Ok(ApiResponse<object>.Ok(items));
+    }
+}

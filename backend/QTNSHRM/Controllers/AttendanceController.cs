@@ -108,7 +108,7 @@ public class AttendanceController : ControllerBase
     }
 
     [HttpPost("office-locations")]
-    [Authorize(Roles = "SuperAdmin,HR")]
+    [RequirePermission(Permissions.AttendanceManage)]
     public async Task<ActionResult<ApiResponse<OfficeLocationDto>>> CreateOfficeLocation(
         [FromBody] UpsertOfficeLocationRequest request,
         CancellationToken cancellationToken)
@@ -118,7 +118,7 @@ public class AttendanceController : ControllerBase
     }
 
     [HttpPut("office-locations/{id:int}")]
-    [Authorize(Roles = "SuperAdmin,HR")]
+    [RequirePermission(Permissions.AttendanceManage)]
     public async Task<ActionResult<ApiResponse<OfficeLocationDto>>> UpdateOfficeLocation(
         int id,
         [FromBody] UpsertOfficeLocationRequest request,
@@ -129,7 +129,7 @@ public class AttendanceController : ControllerBase
     }
 
     [HttpDelete("office-locations/{id:int}")]
-    [Authorize(Roles = "SuperAdmin,HR")]
+    [RequirePermission(Permissions.AttendanceManage)]
     public async Task<ActionResult<ApiResponse<object>>> DeleteOfficeLocation(int id, CancellationToken cancellationToken)
     {
         await _attendanceService.DeleteOfficeLocationAsync(id, cancellationToken);
@@ -148,4 +148,3 @@ public class AttendanceController : ControllerBase
         return Ok(ApiResponse<LeaveRolloverResultDto>.Ok(result, $"Đã chuyển phép tồn từ năm {fromYear} sang {toYear} cho {result.ProcessedEmployees} nhân viên."));
     }
 }
-

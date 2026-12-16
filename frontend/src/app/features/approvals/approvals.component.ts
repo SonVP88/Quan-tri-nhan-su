@@ -1167,7 +1167,7 @@ export class ApprovalsComponent implements OnInit {
     attachments: AttachmentItem[];
   } = this.createDefaultForm();
 
-  readonly isFinancePayer = computed(() => this.authService.hasRole(['SuperAdmin', 'CB']));
+  readonly isFinancePayer = computed(() => this.authService.hasPermission('payroll.manage'));
 
   readonly isWideDrawer = computed(() =>
     ['Reimbursement', 'Purchase', 'Payment', 'CashAdvance', 'BusinessTrip'].includes(this.form.requestType)

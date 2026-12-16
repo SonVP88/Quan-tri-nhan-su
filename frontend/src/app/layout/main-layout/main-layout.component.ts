@@ -57,6 +57,7 @@ interface NavItem {
   queryParams?: Record<string, string>;
   icon: LucideIconData;
   roles?: string[];
+  permissions?: string[];
   badgeType?: 'approval' | 'contract';
 }
 
@@ -536,25 +537,25 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     {
       groupTitle: 'Quản trị nhân sự (HR)',
       items: [
-        { label: 'Hồ sơ nhân viên', route: '/hr/employees', icon: Users, roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] },
+        { label: 'Hồ sơ nhân viên', route: '/hr/employees', icon: Users, permissions: ['employees.view'] },
         { label: 'Sơ đồ tổ chức', route: '/hr/org-chart', icon: Building2 },
-        { label: 'Quản lý hợp đồng', route: '/hr/contracts', icon: FileText, roles: ['SuperAdmin', 'HR', 'CB'] }
+        { label: 'Quản lý hợp đồng', route: '/hr/contracts', icon: FileText, permissions: ['contracts.view'] }
       ]
     },
     {
       groupTitle: 'Vận hành',
       items: [
-        { label: 'Bảng công tổng hợp', route: '/attendance/summary', icon: Clock, roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] },
+        { label: 'Bảng công tổng hợp', route: '/attendance/summary', icon: Clock, permissions: ['employees.view'] },
         { label: 'Quỹ phép & Ca làm việc', route: '/attendance/settings', icon: CalendarClock },
-        { label: 'Kỳ lương & Bảng lương', route: '/payroll/periods', icon: Wallet, roles: ['SuperAdmin', 'CB', 'HR'] }
+        { label: 'Kỳ lương & Bảng lương', route: '/payroll/periods', icon: Wallet, permissions: ['payroll.manage', 'payroll.approve'] }
       ]
     },
     {
       groupTitle: 'Báo cáo & Hệ thống',
       items: [
-        { label: 'HR Analytics', route: '/analytics', icon: BarChart3, roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] },
-        { label: 'Cài đặt & Phân quyền', route: '/admin/settings', icon: Settings, roles: ['SuperAdmin'] },
-        { label: 'Nhật ký hệ thống', route: '/audit-logs', icon: History, roles: ['SuperAdmin'] }
+        { label: 'HR Analytics', route: '/analytics', icon: BarChart3, permissions: ['analytics.view'] },
+        { label: 'Cài đặt & Phân quyền', route: '/admin/settings', icon: Settings, permissions: ['system.roles_manage'] },
+        { label: 'Nhật ký hệ thống', route: '/audit-logs', icon: History, permissions: ['system.audit_view'] }
       ]
     }
   ];
@@ -564,7 +565,11 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     return this.navGroups
       .map((group) => ({
         ...group,
-        items: group.items.filter((item) => !item.roles || this.authService.hasRole(item.roles))
+        items: group.items.filter((item) => {
+          if (!item.roles?.length && !item.permissions?.length) return true;
+          if (item.roles?.length && this.authService.hasRole(item.roles)) return true;
+          return !!item.permissions?.some((p) => this.authService.hasPermission(p));
+        })
       }))
       .filter((group) => group.items.length > 0);
   });

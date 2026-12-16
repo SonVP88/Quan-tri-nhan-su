@@ -37,6 +37,7 @@ import {
 } from 'lucide-angular';
 import {
   AiActionCard,
+  AiActiveModelInfo,
   AiAgentService,
   AiMessageItem,
   AiThinkingStep
@@ -304,6 +305,11 @@ const ALL_SKILLS: AiSkillDef[] = [
           </div>
         }
 
+        @if (readOnly) {
+          <div class="rounded-[10px] border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-center text-[12.5px] text-amber-800">
+            Chế độ chỉ xem lịch sử hội thoại của nhân viên khác (không thể gửi tin nhắn vào hội thoại này).
+          </div>
+        } @else {
         <div
           class="rounded-[12px] border border-[#DEE0E3] focus-within:border-[#3370FF] transition-colors bg-white overflow-hidden"
         >
@@ -390,6 +396,7 @@ const ALL_SKILLS: AiSkillDef[] = [
             </div>
           </div>
         </div>
+        }
       </div>
     </div>
   `
@@ -403,6 +410,7 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
   private readonly sanitizer = inject(DomSanitizer);
 
   @Input() conversationId: number | null = null;
+  @Input() readOnly = false;
   @Output() conversationCreated = new EventEmitter<number>();
 
   @ViewChild('scrollContainer') scrollContainer?: ElementRef<HTMLDivElement>;
@@ -434,6 +442,7 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
   readonly showSkillPopover = signal(false);
   readonly skillQuery = signal('');
   readonly enabledSkills = signal<string[] | null>(null);
+  readonly activeModelInfo = signal<AiActiveModelInfo | null>(null);
   readonly listening = signal(false);
 
   inputText = '';
@@ -458,11 +467,21 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
   });
 
   activeModelBadge(): string {
+    const info = this.activeModelInfo();
     const isAgent = !!this.imagePreview() || this.executionMode === 'Agent' || this.selectedSkillCode === 'soat-luong' || this.selectedSkillCode === 'hoan-ung';
-    return isAgent ? 'Gemini 4 Hydrogen · Thấp' : 'Gemini 3.5 Flash Lite';
+    if (!info) return isAgent ? 'Agent Mode' : 'Chat Mode';
+    if (!info.configured) return 'Chưa cấu hình API Key';
+    const model = (isAgent ? info.agentModel : info.chatModel) || info.chatModel || info.agentModel;
+    return `${info.providerName} · ${model}`;
   }
 
   ngOnInit(): void {
+    this.aiService.getActiveModelInfo().subscribe({
+      next: (r) => {
+        if (r.success && r.data) this.activeModelInfo.set(r.data);
+      },
+      error: () => { /* ignore */ }
+    });
     this.adminSettingsService.getPublicSettings().subscribe((r) => {
       if (r.success && r.data?.enabledAiSkills) {
         this.enabledSkills.set(r.data.enabledAiSkills);

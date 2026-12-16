@@ -145,6 +145,7 @@ import { AiChatWorkspaceComponent } from './ai-chat-workspace.component';
           <div class="flex-1 min-h-0">
             <app-ai-chat-workspace
               [conversationId]="activeConversationId()"
+              [readOnly]="!!viewingOtherUser()"
               (conversationCreated)="onConversationCreated($event)"
             ></app-ai-chat-workspace>
           </div>

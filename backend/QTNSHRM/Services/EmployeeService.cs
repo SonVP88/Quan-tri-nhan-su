@@ -567,7 +567,8 @@ public class EmployeeService : IEmployeeService
 
     public async Task<Employee360Dto> RegisterFaceAsync(int id, RegisterFaceRequest request, CancellationToken cancellationToken = default)
     {
-        var isPrivileged = _currentUser.Role is "SuperAdmin" or "HR";
+        var isPrivileged = _currentUser.Role is "SuperAdmin" or "HR"
+            || _currentUser.Permissions.Contains(Permissions.EmployeesManage, StringComparer.OrdinalIgnoreCase);
         if (!isPrivileged && _currentUser.EmployeeId != id)
             throw new ForbiddenException("Bạn chỉ có thể đăng ký khuôn mặt cho chính mình.");
 

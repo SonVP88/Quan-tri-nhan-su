@@ -131,7 +131,7 @@ public class PayrollService : IPayrollService
             .FirstOrDefaultAsync(p => p.Id == payslipId, cancellationToken)
             ?? throw new NotFoundException($"Không tìm thấy phiếu lương Id = {payslipId}.");
 
-        var isPayrollAdmin = _currentUser.Role is "SuperAdmin" or "CB" or "HR";
+        var isPayrollAdmin = HasPerm(Permissions.PayrollManage) || HasPerm(Permissions.PayrollApprove);
         if (!isPayrollAdmin && payslip.EmployeeId != _currentUser.EmployeeId)
             throw new ForbiddenException("Bạn không có quyền xem phiếu lương của nhân viên khác.");
 
@@ -307,8 +307,8 @@ public class PayrollService : IPayrollService
 
     public async Task<PayrollPeriodDto> SubmitPeriodAsync(int periodId, CancellationToken cancellationToken = default)
     {
-        if (_currentUser.Role is not ("CB" or "SuperAdmin"))
-            throw new ForbiddenException("Chỉ nhân sự C&B hoặc SuperAdmin mới có quyền trình duyệt bảng lương.");
+        if (!HasPerm(Permissions.PayrollManage))
+            throw new ForbiddenException("Chỉ người có quyền quản lý bảng lương mới có thể trình duyệt bảng lương.");
 
         var period = await _dbContext.PayrollPeriods
             .Include(p => p.Payslips)
@@ -327,12 +327,7 @@ public class PayrollService : IPayrollService
         period.ApprovalComment = null;
         period.UpdatedAt = DateTime.UtcNow;
 
-        var approverUserIds = await _dbContext.Users
-            .AsNoTracking()
-            .Include(u => u.Role)
-            .Where(u => u.IsActive && (u.Role.RoleCode == "SuperAdmin" || u.Role.RoleCode == "HR"))
-            .Select(u => u.Id)
-            .ToListAsync(cancellationToken);
+        var approverUserIds = await GetUserIdsWithPermissionAsync(Permissions.PayrollApprove, cancellationToken);
 
         await NotifyUsersAsync(
             approverUserIds,
@@ -349,8 +344,8 @@ public class PayrollService : IPayrollService
 
     public async Task<PayrollPeriodDto> ApprovePeriodAsync(int periodId, string? comment, CancellationToken cancellationToken = default)
     {
-        if (_currentUser.Role is not ("SuperAdmin" or "HR"))
-            throw new ForbiddenException("Chỉ SuperAdmin hoặc HR mới có quyền phê duyệt bảng lương.");
+        if (!HasPerm(Permissions.PayrollApprove))
+            throw new ForbiddenException("Chỉ người có quyền phê duyệt bảng lương mới có thể phê duyệt bảng lương.");
 
         var period = await _dbContext.PayrollPeriods
             .Include(p => p.Payslips)
@@ -390,8 +385,8 @@ public class PayrollService : IPayrollService
 
     public async Task<PayrollPeriodDto> RejectPeriodAsync(int periodId, string? comment, CancellationToken cancellationToken = default)
     {
-        if (_currentUser.Role is not ("SuperAdmin" or "HR"))
-            throw new ForbiddenException("Chỉ SuperAdmin hoặc HR mới có quyền trả lại bảng lương.");
+        if (!HasPerm(Permissions.PayrollApprove))
+            throw new ForbiddenException("Chỉ người có quyền phê duyệt bảng lương mới có thể trả lại bảng lương.");
 
         if (string.IsNullOrWhiteSpace(comment))
             throw new AppException("Vui lòng nhập lý do trả lại bảng lương.");
@@ -410,12 +405,7 @@ public class PayrollService : IPayrollService
         period.ApprovalComment = comment.Trim();
         period.UpdatedAt = DateTime.UtcNow;
 
-        var cbUserIds = await _dbContext.Users
-            .AsNoTracking()
-            .Include(u => u.Role)
-            .Where(u => u.IsActive && u.Role.RoleCode == "CB")
-            .Select(u => u.Id)
-            .ToListAsync(cancellationToken);
+        var cbUserIds = await GetUserIdsWithPermissionAsync(Permissions.PayrollManage, cancellationToken);
 
         if (period.SubmittedBy.HasValue && !cbUserIds.Contains(period.SubmittedBy.Value))
             cbUserIds.Add(period.SubmittedBy.Value);
@@ -932,7 +922,7 @@ public class PayrollService : IPayrollService
             .FirstOrDefaultAsync(p => p.Id == payslipId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy phiếu lương.");
 
-        var isCbOrAdmin = _currentUser.Role is "SuperAdmin" or "CB";
+        var isCbOrAdmin = HasPerm(Permissions.PayrollManage);
         if (!isCbOrAdmin && payslip.EmployeeId != _currentUser.EmployeeId)
             throw new ForbiddenException("Bạn không có quyền gửi thắc mắc cho phiếu lương của người khác.");
 
@@ -986,12 +976,7 @@ public class PayrollService : IPayrollService
         }
         else
         {
-            var cbIds = await _dbContext.Users
-                .AsNoTracking()
-                .Include(u => u.Role)
-                .Where(u => u.IsActive && (u.Role.RoleCode == "CB" || u.Role.RoleCode == "SuperAdmin"))
-                .Select(u => u.Id)
-                .ToListAsync(cancellationToken);
+            var cbIds = await GetUserIdsWithPermissionAsync(Permissions.PayrollManage, cancellationToken);
 
             await NotifyUsersAsync(
                 cbIds,
@@ -1006,5 +991,23 @@ public class PayrollService : IPayrollService
         await _dbContext.SaveChangesAsync(cancellationToken);
         return MapPayslipDto(payslip);
     }
-}
 
+    private bool HasPerm(string permission) =>
+        string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase)
+        || _currentUser.Permissions.Contains(permission, StringComparer.OrdinalIgnoreCase);
+
+    private async Task<List<int>> GetUserIdsWithPermissionAsync(string permission, CancellationToken cancellationToken)
+    {
+        var users = await _dbContext.Users
+            .AsNoTracking()
+            .Where(u => u.IsActive)
+            .Select(u => new { u.Id, RoleCode = u.Role.RoleCode, u.Role.PermissionsJson })
+            .ToListAsync(cancellationToken);
+
+        return users
+            .Where(u => string.Equals(u.RoleCode, "SuperAdmin", StringComparison.OrdinalIgnoreCase)
+                || Permissions.Resolve(u.RoleCode, u.PermissionsJson).Contains(permission, StringComparer.OrdinalIgnoreCase))
+            .Select(u => u.Id)
+            .ToList();
+    }
+}

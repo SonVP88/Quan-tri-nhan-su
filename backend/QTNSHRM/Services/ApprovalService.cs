@@ -86,7 +86,8 @@ public class ApprovalService : IApprovalService
             .Select(r => MapDto(r, ccUserLookup))
             .ToList();
 
-        var isFinancePayer = _currentUser.Role is "CB" or "SuperAdmin";
+        var isFinancePayer = _currentUser.Role is "SuperAdmin"
+            || _currentUser.Permissions.Contains(Permissions.PayrollManage, StringComparer.OrdinalIgnoreCase);
         var waitingPayment = isFinancePayer
             ? allRequests
                 .Where(r => r.Category == "Finance" && r.Status == "Approved" && r.PaymentStatus == "Unpaid")
@@ -1175,8 +1176,9 @@ public class ApprovalService : IApprovalService
 
     public async Task<ApprovalRequestDto> MarkPaidAsync(int id, MarkPaidRequest request, CancellationToken cancellationToken = default)
     {
-        if (_currentUser.Role is not ("CB" or "SuperAdmin"))
-            throw new ForbiddenException("Chỉ nhân sự C&B/Kế toán hoặc SuperAdmin mới có quyền xác nhận chi tiền.");
+        if (_currentUser.Role != "SuperAdmin"
+            && !_currentUser.Permissions.Contains(Permissions.PayrollManage, StringComparer.OrdinalIgnoreCase))
+            throw new ForbiddenException("Chỉ người có quyền quản lý bảng lương mới có thể xác nhận chi tiền.");
 
         var entity = await _dbContext.ApprovalRequests
             .Include(r => r.Requester)
@@ -1754,4 +1756,3 @@ public class ApprovalService : IApprovalService
             results);
     }
 }
-

@@ -21,7 +21,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpGet("periods")]
-    [Authorize(Roles = "SuperAdmin,CB,HR")]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollApprove)]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<PayrollPeriodDto>>>> GetPeriods(CancellationToken cancellationToken)
     {
         var data = await _payrollService.GetPeriodsAsync(cancellationToken);
@@ -39,7 +39,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpGet("periods/{periodId:int}/payslips")]
-    [Authorize(Roles = "SuperAdmin,CB,HR")]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollApprove)]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<PayslipDto>>>> GetPayslipsByPeriod(
         int periodId,
         CancellationToken cancellationToken)
@@ -80,7 +80,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpPost("{periodId:int}/submit")]
-    [Authorize(Roles = "CB,SuperAdmin")]
+    [RequirePermission(Permissions.PayrollManage)]
     public async Task<ActionResult<ApiResponse<PayrollPeriodDto>>> Submit(
         int periodId,
         CancellationToken cancellationToken)
@@ -90,7 +90,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpPost("{periodId:int}/approve")]
-    [Authorize(Roles = "SuperAdmin,HR")]
+    [RequirePermission(Permissions.PayrollApprove)]
     public async Task<ActionResult<ApiResponse<PayrollPeriodDto>>> Approve(
         int periodId,
         [FromBody] PayrollActionRequest? request,
@@ -101,7 +101,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpPost("{periodId:int}/reject")]
-    [Authorize(Roles = "SuperAdmin,HR")]
+    [RequirePermission(Permissions.PayrollApprove)]
     public async Task<ActionResult<ApiResponse<PayrollPeriodDto>>> Reject(
         int periodId,
         [FromBody] PayrollActionRequest? request,
@@ -175,4 +175,3 @@ public class PayrollController : ControllerBase
         return File(bytes, "application/pdf", $"PhieuLuong_{payslipId}.pdf");
     }
 }
-

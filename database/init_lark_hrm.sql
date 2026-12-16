@@ -703,7 +703,7 @@ DECLARE @CurrentMonth INT = MONTH(@Today);
 -- BCrypt hash placeholder for 'Admin@123' (cost factor 11)
 DECLARE @DefaultPasswordHash NVARCHAR(255) = N'$2a$11$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
 
--- 6.1 Seed 5 Roles
+-- 6.1 Seed 9 Roles
 SET IDENTITY_INSERT dbo.Roles ON;
 INSERT INTO dbo.Roles (Id, RoleCode, RoleName, Description)
 VALUES
@@ -711,7 +711,11 @@ VALUES
     (2, N'HR',         N'Nhân sự (HR)',                 N'Quản lý hồ sơ nhân sự, hợp đồng, tuyển dụng, nghỉ phép'),
     (3, N'CB',         N'Chuyên viên C&B',              N'Quản lý chấm công, bảng lương, BHXH và thuế TNCN'),
     (4, N'Manager',    N'Quản lý trực tiếp',            N'Phê duyệt đơn từ và quản lý nhân sự thuộc bộ phận'),
-    (5, N'Employee',   N'Nhân viên',                    N'Xem thông tin cá nhân, chấm công, gửi đơn từ, xem phiếu lương');
+    (5, N'Employee',   N'Nhân viên',                    N'Xem thông tin cá nhân, chấm công, gửi đơn từ, xem phiếu lương'),
+    (6, N'Director',   N'Giám đốc',                     N'Phê duyệt đơn từ, xem phân tích và phê duyệt bảng lương'),
+    (7, N'Accountant', N'Kế toán trưởng',               N'Quản lý và phê duyệt bảng lương, chấm công, xác nhận chi tiền'),
+    (8, N'Leader',     N'Trưởng nhóm',                  N'Duyệt đơn từ, quản lý công việc nhóm'),
+    (9, N'ITAdmin',    N'IT / Quản trị hệ thống',       N'Cấu hình hệ thống, phân quyền và nhật ký');
 SET IDENTITY_INSERT dbo.Roles OFF;
 
 -- 6.2 Seed 3-Level Department Tree (Org Chart)

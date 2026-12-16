@@ -1112,7 +1112,9 @@ export class SystemSettingsComponent implements OnInit {
     { moduleName: 'Hợp đồng lao động', viewPerm: 'contracts.view', managePerm: 'contracts.manage', approvePerm: null },
     { moduleName: 'Chấm công & Ca làm việc', viewPerm: 'attendance.view', managePerm: 'attendance.manage', approvePerm: null },
     { moduleName: 'Phê duyệt (Approvals)', viewPerm: 'approvals.view', managePerm: 'approvals.submit', approvePerm: 'approvals.approve' },
-    { moduleName: 'Tính lương & Thanh toán', viewPerm: 'payroll.view_self', managePerm: 'payroll.manage', approvePerm: null },
+    { moduleName: 'Tính lương & Thanh toán', viewPerm: 'payroll.view_self', managePerm: 'payroll.manage', approvePerm: 'payroll.approve' },
+    { moduleName: 'HR Analytics', viewPerm: 'analytics.view', managePerm: null, approvePerm: null },
+    { moduleName: 'Work Hub (Quản lý công việc)', viewPerm: null, managePerm: 'tasks.manage', approvePerm: null },
     { moduleName: 'Quản trị & Audit Log', viewPerm: 'system.audit_view', managePerm: 'system.roles_manage', approvePerm: null }
   ];
 

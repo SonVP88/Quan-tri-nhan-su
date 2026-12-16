@@ -230,12 +230,14 @@ import {
                         <lark-badge [variant]="emp.status === 'Official' ? 'success' : 'warning'">
                           {{ emp.status === 'Official' ? 'Chính thức' : 'Thử việc' }}
                         </lark-badge>
-                        <a
-                          [routerLink]="['/hr/employees', emp.id]"
-                          class="px-2.5 py-1 rounded-[6px] text-[12px] font-medium text-lark-primary bg-lark-light hover:bg-lark-primary hover:text-white transition-colors"
-                        >
-                          Hồ sơ 360°
-                        </a>
+                        @if (canViewProfiles()) {
+                          <a
+                            [routerLink]="['/hr/employees', emp.id]"
+                            class="px-2.5 py-1 rounded-[6px] text-[12px] font-medium text-lark-primary bg-lark-light hover:bg-lark-primary hover:text-white transition-colors"
+                          >
+                            Hồ sơ 360°
+                          </a>
+                        }
                       </div>
                     </div>
                   }
@@ -391,16 +393,20 @@ export class OrgChartComponent implements OnInit {
   selectDepartment(dept: DepartmentTree): void {
     this.selectedDepartment.set(dept);
     this.loadingEmployees.set(true);
-    this.coreHrService.getEmployees({ page: 1, pageSize: 50, departmentId: dept.id }).subscribe({
+    this.coreHrService.getDepartmentMembers(dept.id).subscribe({
       next: (res) => {
         this.loadingEmployees.set(false);
-        this.employees.set(res.success ? res.data.items : []);
+        this.employees.set(res.success ? res.data : []);
       },
       error: () => {
         this.loadingEmployees.set(false);
         this.employees.set([]);
       }
     });
+  }
+
+  canViewProfiles(): boolean {
+    return this.authService.hasRole(['SuperAdmin', 'HR', 'CB', 'Manager']);
   }
 
   openAddDeptDrawer(parentId: number | null, event: Event): void {

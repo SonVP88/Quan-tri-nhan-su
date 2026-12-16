@@ -13,6 +13,7 @@ import {
   FaceRegistrationStatus,
   PagedResult,
   PositionLookup,
+  RoleLookup,
   WorkShiftLookup
 } from '../models/core-hr.model';
 
@@ -28,6 +29,10 @@ export class CoreHrService {
 
   getDepartmentTree(): Observable<ApiResponse<DepartmentTree[]>> {
     return this.http.get<ApiResponse<DepartmentTree[]>>(`${this.baseUrl}/departments/tree`);
+  }
+
+  getDepartmentMembers(departmentId: number): Observable<ApiResponse<EmployeeListItem[]>> {
+    return this.http.get<ApiResponse<EmployeeListItem[]>>(`${this.baseUrl}/departments/${departmentId}/members`);
   }
 
   createDepartment(payload: { departmentCode: string; departmentName: string; parentId?: number | null; managerId?: number | null }): Observable<ApiResponse<Department>> {
@@ -59,6 +64,10 @@ export class CoreHrService {
 
   getEmployee360(id: number): Observable<ApiResponse<Employee360>> {
     return this.http.get<ApiResponse<Employee360>>(`${this.baseUrl}/employees/${id}`);
+  }
+
+  getRoleLookups(): Observable<ApiResponse<RoleLookup[]>> {
+    return this.http.get<ApiResponse<RoleLookup[]>>(`${this.baseUrl}/lookups/roles`);
   }
 
   getMyFaceStatus(): Observable<ApiResponse<FaceRegistrationStatus>> {

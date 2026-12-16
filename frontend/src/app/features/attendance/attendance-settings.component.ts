@@ -301,8 +301,11 @@ interface WorkShiftItem {
               Nhân viên: <strong>{{ adjustingBalance()!.employeeName }}</strong> ({{ adjustingBalance()!.leaveTypeName }})
             </div>
             <div>
-              <label class="block font-medium mb-1">Tổng số ngày phép năm</label>
+              <label class="block font-medium mb-1">Định mức phép cả năm (ngày/năm)</label>
               <input type="number" [(ngModel)]="adjustTotalDays" step="0.5" class="w-full px-3 border border-lark-border" />
+              <p class="text-[11.5px] text-lark-muted mt-1">
+                Nhập định mức cả năm (VD: 12 ngày/năm). Hệ thống tự tích luỹ 1/12 mỗi tháng và cộng dồn nếu chưa dùng.
+              </p>
             </div>
             <div class="pt-2 flex justify-end gap-2">
               <lark-button variant="secondary" (click)="adjustingBalance.set(null)">Hủy</lark-button>

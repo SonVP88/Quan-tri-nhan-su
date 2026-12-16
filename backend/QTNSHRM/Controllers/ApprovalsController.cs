@@ -86,7 +86,7 @@ public class ApprovalsController : ControllerBase
     }
 
     [HttpPost("{id:int}/mark-paid")]
-    [Authorize(Roles = "CB,SuperAdmin")]
+    [RequirePermission(Permissions.PayrollManage)]
     public async Task<ActionResult<ApiResponse<ApprovalRequestDto>>> MarkPaid(
         int id,
         [FromBody] MarkPaidRequest? request,
@@ -97,7 +97,7 @@ public class ApprovalsController : ControllerBase
     }
 
     [HttpGet("finance-summary")]
-    [Authorize(Roles = "CB,SuperAdmin,HR")]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollApprove)]
     public async Task<ActionResult<ApiResponse<FinanceSummaryResponse>>> GetFinanceSummary(
         [FromQuery] int? month,
         [FromQuery] int? year,
@@ -209,4 +209,3 @@ public class ApprovalsController : ControllerBase
             $"Đã xử lý {result.SuccessCount}/{result.TotalRequested} đơn thành công."));
     }
 }
-

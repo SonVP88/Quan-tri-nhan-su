@@ -45,20 +45,20 @@ export const routes: Routes = [
         path: 'hr/employees',
         component: EmployeeListComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] }
+        data: { permissions: ['employees.view'] }
       },
       {
         path: 'hr/employees/:id',
         component: EmployeeDetailComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] }
+        data: { permissions: ['employees.view'] }
       },
       { path: 'hr/org-chart', component: OrgChartComponent },
       {
         path: 'hr/contracts',
         component: ContractsComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'HR', 'CB'] }
+        data: { permissions: ['contracts.view'] }
       },
 
       // Legacy aliases
@@ -66,20 +66,20 @@ export const routes: Routes = [
         path: 'employees',
         component: EmployeeListComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] }
+        data: { permissions: ['employees.view'] }
       },
       {
         path: 'employees/:id',
         component: EmployeeDetailComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] }
+        data: { permissions: ['employees.view'] }
       },
       { path: 'org-chart', component: OrgChartComponent },
       {
         path: 'contracts',
         component: ContractsComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'HR', 'CB'] }
+        data: { permissions: ['contracts.view'] }
       },
 
       // Attendance & Leave
@@ -89,7 +89,7 @@ export const routes: Routes = [
         path: 'attendance/summary',
         component: AttendanceSummaryComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] }
+        data: { permissions: ['employees.view'] }
       },
       { path: 'attendance/settings', component: AttendanceSettingsComponent },
       { path: 'leaves', component: LeavesComponent },
@@ -104,19 +104,19 @@ export const routes: Routes = [
         path: 'payroll',
         component: PayrollComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'CB'] }
+        data: { permissions: ['payroll.manage'] }
       },
       {
         path: 'payroll/periods',
         component: PayrollPeriodsComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'CB', 'HR'] }
+        data: { permissions: ['payroll.manage', 'payroll.approve'] }
       },
       {
         path: 'payroll/periods/:id',
         component: PayrollDetailComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'CB', 'HR'] }
+        data: { permissions: ['payroll.manage', 'payroll.approve'] }
       },
 
       // Analytics & Admin
@@ -124,31 +124,31 @@ export const routes: Routes = [
         path: 'analytics',
         component: AnalyticsComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'HR', 'CB', 'Manager'] }
+        data: { permissions: ['analytics.view'] }
       },
       {
         path: 'admin/settings',
         component: SystemSettingsComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin'] }
+        data: { permissions: ['system.roles_manage'] }
       },
       {
         path: 'settings',
         component: SystemSettingsComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin'] }
+        data: { permissions: ['system.roles_manage'] }
       },
       {
         path: 'audit-logs',
         component: SystemSettingsComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin'] }
+        data: { permissions: ['system.audit_view'] }
       },
       {
         path: 'roles',
         component: SystemSettingsComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin'] }
+        data: { permissions: ['system.roles_manage'] }
       }
     ]
   },

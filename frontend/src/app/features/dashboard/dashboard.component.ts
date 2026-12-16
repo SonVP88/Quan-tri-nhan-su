@@ -734,7 +734,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly drawerError = signal<string | null>(null);
 
   readonly isHrOrAdmin = computed(() => this.authService.hasRole(['SuperAdmin', 'HR']));
-  readonly canViewAnalytics = computed(() => this.authService.hasRole(['SuperAdmin', 'HR', 'CB', 'Manager']));
+  readonly canViewAnalytics = computed(() => this.authService.hasPermission('analytics.view'));
 
   readonly annualLeave = computed(() =>
     this.leaveBalances().find((b) => b.leaveTypeCode === 'ANNUAL') ?? this.leaveBalances()[0] ?? null
@@ -745,13 +745,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
     return Math.min(100, Math.round(((b.usedDays + b.pendingDays) / b.totalDays) * 100));
   });
 
-  readonly drawerTitle = computed(() => {
+  drawerTitle(): string {
     switch (this.quickForm.requestType) {
       case 'OT': return 'Đăng ký làm thêm giờ (OT)';
       case 'AttendanceFix': return 'Giải trình quên chấm công';
       default: return 'Tạo đơn xin nghỉ phép';
     }
-  });
+  }
 
   isWfh = false;
   quickForm = {

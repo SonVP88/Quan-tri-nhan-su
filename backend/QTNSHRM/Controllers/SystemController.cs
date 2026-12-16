@@ -65,7 +65,7 @@ public class SystemController : ControllerBase
         var result = roles.Select(r => new RolePermissionsDto(
             r.RoleCode,
             r.RoleName,
-            Permissions.GetByRole(r.RoleCode)
+            Permissions.Resolve(r.RoleCode, r.PermissionsJson)
         )).ToList();
 
         return Ok(ApiResponse<IReadOnlyList<RolePermissionsDto>>.Ok(result));

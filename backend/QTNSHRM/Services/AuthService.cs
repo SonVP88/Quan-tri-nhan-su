@@ -52,7 +52,7 @@ public class AuthService : IAuthService
         if (!user.IsActive)
             throw new ForbiddenException("Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ HR/Admin.");
 
-        var permissions = Permissions.GetByRole(user.Role.RoleCode);
+        var permissions = Permissions.Resolve(user.Role.RoleCode, user.Role.PermissionsJson);
         var (accessToken, expiresAt) = _jwtProvider.GenerateAccessToken(user, permissions);
         var refreshToken = _jwtProvider.GenerateRefreshToken();
 
@@ -82,7 +82,7 @@ public class AuthService : IAuthService
         if (!user.IsActive)
             throw new ForbiddenException("Tài khoản đã bị vô hiệu hóa.");
 
-        var permissions = Permissions.GetByRole(user.Role.RoleCode);
+        var permissions = Permissions.Resolve(user.Role.RoleCode, user.Role.PermissionsJson);
         var (accessToken, expiresAt) = _jwtProvider.GenerateAccessToken(user, permissions);
         var newRefreshToken = _jwtProvider.GenerateRefreshToken();
 
@@ -107,7 +107,7 @@ public class AuthService : IAuthService
             .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy thông tin người dùng.");
 
-        var permissions = Permissions.GetByRole(user.Role.RoleCode);
+        var permissions = Permissions.Resolve(user.Role.RoleCode, user.Role.PermissionsJson);
         return MapProfile(user, permissions);
     }
 
@@ -170,4 +170,3 @@ public class AuthService : IAuthService
         Permissions: permissions
     );
 }
-

@@ -16,7 +16,7 @@ namespace QTNSHRM.Controllers;
 
 [ApiController]
 [Route("api/admin/settings")]
-[Authorize(Roles = "SuperAdmin")]
+[Authorize]
 public class AdminSettingsController : ControllerBase
 {
     private readonly ISystemSettingService _settingService;
@@ -34,6 +34,7 @@ public class AdminSettingsController : ControllerBase
     }
 
     [HttpGet]
+    [RequirePermission(Permissions.SystemRolesManage)]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<SystemSettingItemDto>>>> GetAll(CancellationToken cancellationToken)
     {
         var data = await _settingService.GetAllMaskedAsync(cancellationToken);
@@ -49,6 +50,7 @@ public class AdminSettingsController : ControllerBase
     }
 
     [HttpPut("{key}")]
+    [RequirePermission(Permissions.SystemRolesManage)]
     public async Task<ActionResult<ApiResponse<SystemSettingItemDto>>> Update(
         string key,
         [FromBody] JsonElement value,
@@ -59,6 +61,7 @@ public class AdminSettingsController : ControllerBase
     }
 
     [HttpPost("test-smtp")]
+    [RequirePermission(Permissions.SystemRolesManage)]
     public async Task<ActionResult<ApiResponse<object>>> TestSmtp(
         [FromBody] TestSmtpRequest request,
         [FromServices] IValidator<TestSmtpRequest> validator,
@@ -90,6 +93,7 @@ public class AdminSettingsController : ControllerBase
     }
 
     [HttpGet("roles")]
+    [RequirePermission(Permissions.SystemRolesManage)]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<AdminRoleDto>>>> GetRoles(CancellationToken cancellationToken)
     {
         var roles = await _dbContext.Roles.AsNoTracking().OrderBy(r => r.Id).ToListAsync(cancellationToken);
@@ -98,6 +102,7 @@ public class AdminSettingsController : ControllerBase
     }
 
     [HttpPost("roles")]
+    [RequirePermission(Permissions.SystemRolesManage)]
     public async Task<ActionResult<ApiResponse<AdminRoleDto>>> CreateRole(
         [FromBody] UpsertRoleRequest request,
         [FromServices] IValidator<UpsertRoleRequest> validator,
@@ -129,6 +134,7 @@ public class AdminSettingsController : ControllerBase
     }
 
     [HttpPut("roles/{id:int}")]
+    [RequirePermission(Permissions.SystemRolesManage)]
     public async Task<ActionResult<ApiResponse<AdminRoleDto>>> UpdateRole(
         int id,
         [FromBody] UpsertRoleRequest request,
@@ -156,18 +162,8 @@ public class AdminSettingsController : ControllerBase
 
     private static AdminRoleDto MapRoleDto(Role r)
     {
-        IReadOnlyList<string> perms;
-        if (!string.IsNullOrWhiteSpace(r.PermissionsJson))
-        {
-            try { perms = JsonSerializer.Deserialize<List<string>>(r.PermissionsJson) ?? new List<string>(); }
-            catch { perms = Permissions.GetByRole(r.RoleCode); }
-        }
-        else
-        {
-            perms = Permissions.GetByRole(r.RoleCode);
-        }
+        var perms = Permissions.Resolve(r.RoleCode, r.PermissionsJson);
 
         return new AdminRoleDto(r.Id, r.RoleCode, r.RoleName, r.Description, perms, r.DataScope, r.IsActive);
     }
 }
-

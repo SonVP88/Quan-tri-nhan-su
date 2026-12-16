@@ -59,7 +59,8 @@ public class WorkTaskService : IWorkTaskService
     private bool CanManage()
     {
         var role = _currentUser.Role ?? "";
-        return role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)
+        return _currentUser.Permissions.Contains(Permissions.TasksManage, StringComparer.OrdinalIgnoreCase)
+            || role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)
             || role.Equals("HR", StringComparison.OrdinalIgnoreCase)
             || role.Equals("Manager", StringComparison.OrdinalIgnoreCase);
     }
@@ -227,6 +228,28 @@ public class WorkTaskService : IWorkTaskService
             EnsureColumnSql("WorkTaskChecklistItems", "IsDone", "BIT NOT NULL DEFAULT 0"),
             EnsureColumnSql("WorkTaskChecklistItems", "SortOrder", "INT NOT NULL DEFAULT 0"),
             EnsureColumnSql("WorkTaskChecklistItems", "CreatedBy", "INT NULL REFERENCES dbo.Users(Id)"),
+
+            // 2b. Ensure additional default roles exist (custom roles can be added in Admin Console)
+            """
+            IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = N'Director')
+            INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
+            VALUES (N'Director', N'Giám đốc', N'Phê duyệt đơn từ, xem phân tích và phê duyệt bảng lương', N'All', 1, SYSUTCDATETIME());
+            """,
+            """
+            IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = N'Accountant')
+            INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
+            VALUES (N'Accountant', N'Kế toán trưởng', N'Quản lý và phê duyệt bảng lương, chấm công, xác nhận chi tiền', N'All', 1, SYSUTCDATETIME());
+            """,
+            """
+            IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = N'Leader')
+            INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
+            VALUES (N'Leader', N'Trưởng nhóm', N'Duyệt đơn từ, quản lý công việc nhóm', N'DepartmentSubtree', 1, SYSUTCDATETIME());
+            """,
+            """
+            IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = N'ITAdmin')
+            INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
+            VALUES (N'ITAdmin', N'IT / Quản trị hệ thống', N'Cấu hình hệ thống, phân quyền và nhật ký', N'All', 1, SYSUTCDATETIME());
+            """,
 
             // 3. Auto-create missing indexes
             EnsureIndexSql("WorkTasks", "IX_WorkTasks_ProjectId", "ProjectId"),
@@ -847,10 +870,11 @@ public class WorkTaskService : IWorkTaskService
         // Send notifications to assignees & CC
         var creatorName = await GetUserDisplayNameAsync(userId, ct);
         var notifyIds = new HashSet<int>();
+        var createdNotifs = new List<Notification>();
         if (primaryAssigneeId.HasValue && primaryAssigneeId.Value != userId)
         {
             notifyIds.Add(primaryAssigneeId.Value);
-            _db.Notifications.Add(new Notification
+            createdNotifs.Add(new Notification
             {
                 UserId = primaryAssigneeId.Value,
                 Title = "Bạn được giao công việc mới",
@@ -864,7 +888,7 @@ public class WorkTaskService : IWorkTaskService
 
         foreach (var uid in coAssigneeIds.Where(id => id != userId && notifyIds.Add(id)))
         {
-            _db.Notifications.Add(new Notification
+            createdNotifs.Add(new Notification
             {
                 UserId = uid,
                 Title = "Đồng phụ trách công việc",
@@ -878,7 +902,7 @@ public class WorkTaskService : IWorkTaskService
 
         foreach (var uid in ccIds.Where(id => id != userId && notifyIds.Add(id)))
         {
-            _db.Notifications.Add(new Notification
+            createdNotifs.Add(new Notification
             {
                 UserId = uid,
                 Title = "CC công việc",
@@ -890,8 +914,20 @@ public class WorkTaskService : IWorkTaskService
             });
         }
 
-        if (notifyIds.Count > 0)
+        if (createdNotifs.Count > 0)
+        {
+            _db.Notifications.AddRange(createdNotifs);
             await _db.SaveChangesAsync(ct);
+
+            if (_hubContext is not null)
+            {
+                foreach (var n in createdNotifs)
+                {
+                    await _hubContext.Clients.Group($"user_{n.UserId}").SendAsync("ReceiveNotification", new NotificationDto(
+                        n.Id, n.Title, n.Message, n.Type, n.ReferenceId, n.ActionUrl, n.IsRead, n.CreatedAt), ct);
+                }
+            }
+        }
 
         return (await GetTaskDetailAsync(task.Id, ct)).Task;
     }

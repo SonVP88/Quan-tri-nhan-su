@@ -5,6 +5,15 @@ import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/auth.model';
 import { AuthService } from './auth.service';
 
+export interface AiActiveModelInfo {
+  configured: boolean;
+  providerName: string;
+  providerType: string;
+  chatModel: string;
+  agentModel: string;
+  thinkingLevel: string;
+}
+
 export interface AiConversationItem {
   id: number;
   title: string;
@@ -111,6 +120,10 @@ export class AiAgentService {
   private readonly authService = inject(AuthService);
   private readonly baseUrl = `${environment.apiUrl}/ai`;
   private readonly adminUrl = `${environment.apiUrl}/admin/ai-keys`;
+
+  getActiveModelInfo(): Observable<ApiResponse<AiActiveModelInfo>> {
+    return this.http.get<ApiResponse<AiActiveModelInfo>>(`${this.baseUrl}/active-model`);
+  }
 
   getConversations(): Observable<ApiResponse<AiConversationItem[]>> {
     return this.http.get<ApiResponse<AiConversationItem[]>>(`${this.baseUrl}/conversations`);

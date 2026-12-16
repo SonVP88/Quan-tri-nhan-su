@@ -96,7 +96,9 @@ public class AnalyticsService : IAnalyticsService
 
         // Chart 4: Monthly Payroll Trend (SuperAdmin, HR, CB only)
         IReadOnlyList<MonthlyPayrollPointDto>? payrollTrend = null;
-        if (_currentUser.Role is "SuperAdmin" or "HR" or "CB")
+        if (_currentUser.Role is "SuperAdmin" or "HR" or "CB"
+            || _currentUser.Permissions.Contains(Permissions.PayrollManage, StringComparer.OrdinalIgnoreCase)
+            || _currentUser.Permissions.Contains(Permissions.PayrollApprove, StringComparer.OrdinalIgnoreCase))
         {
             var periods = await _dbContext.PayrollPeriods
                 .AsNoTracking()
@@ -123,4 +125,3 @@ public class AnalyticsService : IAnalyticsService
         );
     }
 }
-

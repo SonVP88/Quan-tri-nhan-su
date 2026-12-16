@@ -66,7 +66,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("admin-reset-password/{userId:int}")]
-    [Authorize(Roles = "SuperAdmin,HR")]
+    [RequirePermission(Permissions.EmployeesManage)]
     public async Task<ActionResult<ApiResponse<AdminResetPasswordResponse>>> AdminResetPassword(
         int userId,
         CancellationToken cancellationToken)
@@ -75,4 +75,3 @@ public class AuthController : ControllerBase
         return Ok(ApiResponse<AdminResetPasswordResponse>.Ok(result, "Đã cấp lại mật khẩu tạm thời."));
     }
 }
-

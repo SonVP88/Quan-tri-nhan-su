@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using QTNSHRM.Common;
+using QTNSHRM.Context;
 using QTNSHRM.Models;
 using QTNSHRM.Services;
 
@@ -12,10 +14,12 @@ namespace QTNSHRM.Controllers;
 public class DepartmentsController : ControllerBase
 {
     private readonly IDepartmentService _departmentService;
+    private readonly QTNSHRMDbContext _dbContext;
 
-    public DepartmentsController(IDepartmentService departmentService)
+    public DepartmentsController(IDepartmentService departmentService, QTNSHRMDbContext dbContext)
     {
         _departmentService = departmentService;
+        _dbContext = dbContext;
     }
 
     [HttpGet]
@@ -40,6 +44,35 @@ public class DepartmentsController : ControllerBase
     {
         var data = await _departmentService.GetByIdAsync(id, cancellationToken);
         return Ok(ApiResponse<DepartmentDto>.Ok(data));
+    }
+
+    [HttpGet("{id:int}/members")]
+    [RequirePermission(Permissions.OrgChartView)]
+    public async Task<ActionResult<ApiResponse<object>>> GetMembers(int id, CancellationToken cancellationToken)
+    {
+        var items = await _dbContext.Employees
+            .AsNoTracking()
+            .Include(e => e.Department)
+            .Include(e => e.Position)
+            .Where(e => e.DepartmentId == id && e.Status != "Resigned")
+            .OrderBy(e => e.EmployeeCode)
+            .Select(e => new
+            {
+                e.Id,
+                e.EmployeeCode,
+                e.FullName,
+                e.Email,
+                e.PhoneNumber,
+                e.AvatarUrl,
+                e.DepartmentId,
+                DepartmentName = e.Department.DepartmentName,
+                e.PositionId,
+                PositionName = e.Position.PositionName,
+                e.Status
+            })
+            .ToListAsync(cancellationToken);
+
+        return Ok(ApiResponse<object>.Ok(items));
     }
 
     [HttpPost]

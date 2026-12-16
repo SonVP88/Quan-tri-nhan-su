@@ -45,6 +45,35 @@ public class AiAgentController : ControllerBase
         _hubContext = hubContext;
     }
 
+    [HttpGet("active-model")]
+    public async Task<ActionResult<ApiResponse<object>>> GetActiveModelInfo(CancellationToken cancellationToken)
+    {
+        var providers = await _clientFactory.GetActiveProvidersAsync(cancellationToken);
+        var primary = providers.FirstOrDefault();
+        if (primary is null)
+        {
+            return Ok(ApiResponse<object>.Ok(new
+            {
+                configured = false,
+                providerName = "Chưa cấu hình",
+                providerType = "",
+                chatModel = "",
+                agentModel = "",
+                thinkingLevel = ""
+            }));
+        }
+
+        return Ok(ApiResponse<object>.Ok(new
+        {
+            configured = true,
+            providerName = primary.Name,
+            providerType = primary.ProviderType,
+            chatModel = primary.ChatModel,
+            agentModel = primary.AgentModel,
+            thinkingLevel = primary.ThinkingLevel
+        }));
+    }
+
     [HttpGet("conversations")]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<AiConversationDto>>>> GetConversations(CancellationToken cancellationToken)
     {

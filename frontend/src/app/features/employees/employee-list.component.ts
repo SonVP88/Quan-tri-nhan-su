@@ -9,6 +9,7 @@ import { ToastService } from '../../core/services/toast.service';
 import {
   Department,
   EmployeeListItem,
+  RoleLookup,
   PositionLookup,
   WorkShiftLookup
 } from '../../core/models/core-hr.model';
@@ -353,11 +354,9 @@ import {
                 <div>
                   <label class="block text-[12px] text-lark-subtext mb-1">Vai trò hệ thống (Role)</label>
                   <select formControlName="roleId" class="w-full px-3 border border-lark-border bg-white">
-                    <option [ngValue]="5">Employee (Nhân viên)</option>
-                    <option [ngValue]="4">Manager (Quản lý)</option>
-                    <option [ngValue]="3">CB (C&amp;B / Kế toán)</option>
-                    <option [ngValue]="2">HR (Nhân sự)</option>
-                    <option [ngValue]="1">SuperAdmin</option>
+                    @for (r of roleLookups(); track r.id) {
+                      <option [ngValue]="r.id">{{ r.roleName }} ({{ r.roleCode }})</option>
+                    }
                   </select>
                 </div>
               }
@@ -438,6 +437,7 @@ export class EmployeeListComponent implements OnInit {
   readonly employees = signal<EmployeeListItem[]>([]);
   readonly departments = signal<Department[]>([]);
   readonly positions = signal<PositionLookup[]>([]);
+  readonly roleLookups = signal<RoleLookup[]>([]);
   readonly workShifts = signal<WorkShiftLookup[]>([]);
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -482,6 +482,13 @@ export class EmployeeListComponent implements OnInit {
   ngOnInit(): void {
     this.coreHrService.getDepartments().subscribe((res) => {
       if (res.success) this.departments.set(res.data);
+    });
+    this.coreHrService.getRoleLookups().subscribe((res) => {
+      if (res.success && res.data.length > 0) {
+        this.roleLookups.set(res.data);
+        const employeeRole = res.data.find((r) => r.roleCode === 'Employee') ?? res.data[0];
+        this.createForm.controls.roleId.setValue(employeeRole.id);
+      }
     });
     this.loadEmployees();
   }

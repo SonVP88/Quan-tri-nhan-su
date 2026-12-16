@@ -272,7 +272,13 @@ interface ProjectFormModel {
         } @else {
           <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3 items-start">
             @for (col of kanbanColumns; track col.key) {
-              <div class="bg-lark-canvas border border-lark-border rounded-[8px] p-2.5 min-h-[260px]">
+              <div
+                (dragover)="onColDragOver($event, col.key)"
+                (dragleave)="onColDragLeave(col.key)"
+                (drop)="onColDrop($event, col.key)"
+                [ngClass]="dragOverCol() === col.key ? 'border-lark-primary bg-lark-light/40' : 'border-lark-border bg-lark-canvas'"
+                class="border rounded-[8px] p-2.5 min-h-[260px] transition-colors"
+              >
                 <div class="flex items-center justify-between px-1 mb-2.5">
                   <div class="flex items-center gap-1.5">
                     <span class="w-2 h-2 rounded-full" [ngClass]="col.dotClass"></span>
@@ -286,8 +292,12 @@ interface ProjectFormModel {
                 <div class="space-y-2">
                   @for (t of tasksInColumn(col.key); track t.id) {
                     <div
+                      draggable="true"
+                      (dragstart)="onCardDragStart($event, t)"
+                      (dragend)="onCardDragEnd()"
                       (click)="openTaskDetail(t.id)"
-                      class="bg-lark-surface border border-lark-border rounded-[7px] p-3 hover:border-lark-primary/60 hover:shadow-xs cursor-pointer transition-all"
+                      [class.opacity-50]="draggingTaskId() === t.id"
+                      class="bg-lark-surface border border-lark-border rounded-[7px] p-3 hover:border-lark-primary/60 hover:shadow-xs cursor-grab active:cursor-grabbing transition-all"
                     >
                       <div class="flex items-center justify-between gap-1 mb-1.5">
                         <span class="text-[11px] font-medium px-1.5 py-0.5 rounded" [ngClass]="taskTypeClass(t.taskType)">
@@ -1229,6 +1239,8 @@ export class WorkHubComponent implements OnInit {
 
   // State
   readonly activeView = signal<'kanban' | 'list' | 'projects'>('kanban');
+  readonly draggingTaskId = signal<number | null>(null);
+  readonly dragOverCol = signal<string | null>(null);
   readonly lookups = signal<WorkHubLookups | null>(null);
   readonly tasks = signal<WorkTask[]>([]);
   readonly loadingTasks = signal(false);
@@ -1571,6 +1583,41 @@ export class WorkHubComponent implements OnInit {
         this.loadTasks();
       }
     });
+  }
+
+  onCardDragStart(event: DragEvent, task: WorkTask) {
+    this.draggingTaskId.set(task.id);
+    event.dataTransfer?.setData('text/plain', String(task.id));
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  }
+
+  onCardDragEnd() {
+    this.draggingTaskId.set(null);
+    this.dragOverCol.set(null);
+  }
+
+  onColDragOver(event: DragEvent, colKey: string) {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    if (this.dragOverCol() !== colKey) this.dragOverCol.set(colKey);
+  }
+
+  onColDragLeave(colKey: string) {
+    if (this.dragOverCol() === colKey) this.dragOverCol.set(null);
+  }
+
+  onColDrop(event: DragEvent, colKey: string) {
+    event.preventDefault();
+    const idStr = event.dataTransfer?.getData('text/plain');
+    const id = idStr ? Number(idStr) : this.draggingTaskId();
+    this.draggingTaskId.set(null);
+    this.dragOverCol.set(null);
+    if (!id) return;
+    const task = this.tasks().find((t) => t.id === id);
+    if (!task) return;
+    const targetStatus = colKey === 'Review' && task.taskType === 'Bug' ? 'Testing' : colKey;
+    if (task.status === targetStatus) return;
+    this.quickChangeStatus(task, targetStatus);
   }
 
   onDeleteTask() {

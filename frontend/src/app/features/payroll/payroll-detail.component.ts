@@ -443,8 +443,8 @@ export class PayrollDetailComponent implements OnInit {
 
   adjustForm = { allowances: 0, bonus: 0, otherDeductions: 0, notes: '' };
 
-  readonly canManagePayroll = computed(() => this.authService.hasRole(['SuperAdmin', 'CB']));
-  readonly canApprovePayroll = computed(() => this.authService.hasRole(['SuperAdmin', 'HR']));
+  readonly canManagePayroll = computed(() => this.authService.hasPermission('payroll.manage'));
+  readonly canApprovePayroll = computed(() => this.authService.hasPermission('payroll.approve'));
 
   readonly currentStepIndex = computed(() => {
     const s = this.period()?.status;
@@ -609,4 +609,3 @@ export class PayrollDetailComponent implements OnInit {
     });
   }
 }
-

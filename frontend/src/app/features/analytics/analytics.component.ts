@@ -146,7 +146,9 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
 
   readonly departments = signal<Department[]>([]);
   readonly data = signal<HrAnalyticsDashboard | null>(null);
-  readonly canViewPayroll = computed(() => this.authService.hasRole(['SuperAdmin', 'HR', 'CB']));
+  readonly canViewPayroll = computed(
+    () => this.authService.hasPermission('payroll.manage') || this.authService.hasPermission('payroll.approve')
+  );
 
   private charts: Chart[] = [];
 
@@ -258,4 +260,3 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
     }
   }
 }
-

@@ -58,9 +58,11 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
 
     public IReadOnlyList<FunctionDeclaration> GetAllowedFunctionDeclarations(string executionMode)
     {
-        var role = _currentUser.Role ?? "Employee";
-        var isApprover = role is "SuperAdmin" or "HR" or "Manager";
-        var isPayrollAuditor = role is "SuperAdmin" or "HR" or "CB";
+        var isApprover = _currentUser.Role == "SuperAdmin"
+            || _currentUser.Permissions.Contains(Permissions.ApprovalsApprove, StringComparer.OrdinalIgnoreCase);
+        var isPayrollAuditor = _currentUser.Role == "SuperAdmin"
+            || _currentUser.Permissions.Contains(Permissions.PayrollManage, StringComparer.OrdinalIgnoreCase)
+            || _currentUser.Permissions.Contains(Permissions.PayrollApprove, StringComparer.OrdinalIgnoreCase);
 
         var list = new List<FunctionDeclaration>
         {
@@ -198,9 +200,11 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
         string executionMode,
         CancellationToken cancellationToken = default)
     {
-        var role = _currentUser.Role ?? "Employee";
-        var isApprover = role is "SuperAdmin" or "HR" or "Manager";
-        var isPayrollAuditor = role is "SuperAdmin" or "HR" or "CB";
+        var isApprover = _currentUser.Role == "SuperAdmin"
+            || _currentUser.Permissions.Contains(Permissions.ApprovalsApprove, StringComparer.OrdinalIgnoreCase);
+        var isPayrollAuditor = _currentUser.Role == "SuperAdmin"
+            || _currentUser.Permissions.Contains(Permissions.PayrollManage, StringComparer.OrdinalIgnoreCase)
+            || _currentUser.Permissions.Contains(Permissions.PayrollApprove, StringComparer.OrdinalIgnoreCase);
 
         switch (toolName)
         {

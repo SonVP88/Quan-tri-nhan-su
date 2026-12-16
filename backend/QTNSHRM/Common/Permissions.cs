@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 
 namespace QTNSHRM.Common;
 
@@ -17,6 +18,9 @@ public static class Permissions
     public const string ApprovalsApprove = "approvals.approve";
     public const string PayrollViewSelf = "payroll.view_self";
     public const string PayrollManage = "payroll.manage";
+    public const string PayrollApprove = "payroll.approve";
+    public const string AnalyticsView = "analytics.view";
+    public const string TasksManage = "tasks.manage";
     public const string SystemAuditView = "system.audit_view";
     public const string SystemRolesManage = "system.roles_manage";
 
@@ -39,28 +43,58 @@ public static class Permissions
             EmployeesView, EmployeesManage, OrgChartView, OrgChartManage,
             ContractsView, ContractsManage, AttendanceView, AttendanceManage,
             ApprovalsView, ApprovalsSubmit, ApprovalsApprove,
-            PayrollViewSelf, PayrollManage, SystemAuditView, SystemRolesManage
+            PayrollViewSelf, PayrollManage, PayrollApprove, AnalyticsView, TasksManage,
+            SystemAuditView, SystemRolesManage
         },
         "HR" => new[]
         {
             EmployeesView, EmployeesManage, OrgChartView, OrgChartManage,
             ContractsView, ContractsManage, AttendanceView, AttendanceManage,
             ApprovalsView, ApprovalsSubmit, ApprovalsApprove,
-            PayrollViewSelf
+            PayrollViewSelf, PayrollApprove, AnalyticsView, TasksManage
         },
         "CB" => new[]
         {
             EmployeesView, OrgChartView, ContractsView,
             AttendanceView, AttendanceManage,
             ApprovalsView, ApprovalsSubmit,
-            PayrollViewSelf, PayrollManage
+            PayrollViewSelf, PayrollManage, AnalyticsView
         },
         "Manager" => new[]
         {
             EmployeesView, OrgChartView,
             AttendanceView,
             ApprovalsView, ApprovalsSubmit, ApprovalsApprove,
-            PayrollViewSelf
+            PayrollViewSelf, AnalyticsView, TasksManage
+        },
+        "Director" => new[]
+        {
+            EmployeesView, OrgChartView,
+            AttendanceView,
+            ApprovalsView, ApprovalsSubmit, ApprovalsApprove,
+            PayrollViewSelf, PayrollApprove, AnalyticsView
+        },
+        "Accountant" => new[]
+        {
+            EmployeesView, ContractsView,
+            AttendanceView,
+            ApprovalsView, ApprovalsSubmit, ApprovalsApprove,
+            PayrollViewSelf, PayrollManage, PayrollApprove, AnalyticsView
+        },
+        "Leader" => new[]
+        {
+            EmployeesView, OrgChartView,
+            AttendanceView,
+            ApprovalsView, ApprovalsSubmit, ApprovalsApprove,
+            PayrollViewSelf, AnalyticsView, TasksManage
+        },
+        "ITAdmin" => new[]
+        {
+            EmployeesView, OrgChartView,
+            AttendanceView,
+            ApprovalsView, ApprovalsSubmit,
+            PayrollViewSelf, TasksManage,
+            SystemAuditView, SystemRolesManage
         },
         _ => new[]
         {
@@ -70,5 +104,23 @@ public static class Permissions
         }
         };
     }
-}
 
+    public static IReadOnlyList<string> Resolve(string roleCode, string? permissionsJson)
+    {
+        if (!string.IsNullOrWhiteSpace(permissionsJson))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<List<string>>(permissionsJson);
+                if (parsed is not null)
+                    return parsed.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            }
+            catch (JsonException)
+            {
+                // Bỏ qua JSON lỗi và dùng quyền mặc định theo RoleCode
+            }
+        }
+
+        return GetByRole(roleCode);
+    }
+}
