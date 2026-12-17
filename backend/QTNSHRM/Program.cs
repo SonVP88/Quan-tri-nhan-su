@@ -64,6 +64,7 @@ builder.Services.AddScoped<IAnalyticsService, AnalyticsService>();
 builder.Services.AddScoped<IExcelPdfService, ExcelPdfService>();
 builder.Services.AddScoped<IWorkTaskService, WorkTaskService>();
 builder.Services.AddScoped<IChatTaskService, ChatTaskService>();
+builder.Services.AddScoped<IProbationReviewService, ProbationReviewService>();
 builder.Services.AddSingleton<ChatPresenceTracker>();
 builder.Services.AddScoped<IChatService, ChatService>();
 builder.Services.AddHostedService<ReminderBackgroundService>();
@@ -174,7 +175,9 @@ using (var scope = app.Services.CreateScope())
         await workTaskService.EnsureSchemaAsync();
         var chatService = scope.ServiceProvider.GetRequiredService<IChatService>();
         await chatService.EnsureSchemaAsync();
-        logger.LogInformation("WorkHub and Chat schemas verified and up to date.");
+        var probationReviewService = scope.ServiceProvider.GetRequiredService<IProbationReviewService>();
+        await probationReviewService.EnsureSchemaAsync();
+        logger.LogInformation("WorkHub, Chat and ProbationReview schemas verified and up to date.");
     }
     catch (Exception ex)
     {

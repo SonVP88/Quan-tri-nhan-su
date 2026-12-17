@@ -22,6 +22,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   Clock,
   FileText,
   FolderKanban,
@@ -49,10 +50,12 @@ import { ApprovalService } from '../../core/services/approval.service';
 import { SignalRService } from '../../core/services/signalr.service';
 import { ChatSignalRService } from '../../core/services/chat-signalr.service';
 import { ChatTaskService } from '../../core/services/chat-task.service';
+import { ProbationReviewService } from '../../core/services/probation-review.service';
 import { ToastService } from '../../core/services/toast.service';
 import { LarkModalComponent } from '../../shared/lark-ui/lark-modal.component';
 import { LarkButtonComponent } from '../../shared/lark-ui/lark-button.component';
 import { AiChatWorkspaceComponent } from '../../features/ai-assistant/ai-chat-workspace.component';
+import { CommandPaletteComponent } from '../../shared/components/command-palette/command-palette.component';
 
 interface NavItem {
   label: string;
@@ -61,7 +64,7 @@ interface NavItem {
   icon: LucideIconData;
   roles?: string[];
   permissions?: string[];
-  badgeType?: 'approval' | 'contract' | 'messages' | 'tasks';
+  badgeType?: 'approval' | 'contract' | 'messages' | 'tasks' | 'probation';
 }
 
 interface NavGroup {
@@ -90,7 +93,8 @@ interface NotificationView {
     LucideAngularModule,
     LarkModalComponent,
     LarkButtonComponent,
-    AiChatWorkspaceComponent
+    AiChatWorkspaceComponent,
+    CommandPaletteComponent
   ],
   template: `
     <div class="min-h-screen flex bg-lark-canvas text-lark-text">
@@ -160,6 +164,11 @@ interface NotificationView {
                             {{ taskPendingCount() > 99 ? '99+' : taskPendingCount() }}
                           </span>
                         }
+                        @if (item.badgeType === 'probation' && probationPendingCount() > 0) {
+                          <span class="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-amber-500 text-white leading-none">
+                            {{ probationPendingCount() > 99 ? '99+' : probationPendingCount() }}
+                          </span>
+                        }
                       }
                     </a>
                   </li>
@@ -208,20 +217,19 @@ interface NotificationView {
               <span class="font-medium text-lark-text">{{ currentBreadcrumb() }}</span>
             </div>
 
-            <div class="relative w-64 sm:w-80 hidden md:block">
-              <lucide-icon [img]="SearchIcon" class="w-4 h-4 text-lark-muted absolute left-3 top-1/2 -translate-y-1/2"></lucide-icon>
-              <input
-                #searchInput
-                type="text"
-                [(ngModel)]="quickSearch"
-                (keyup.enter)="onQuickSearch()"
-                placeholder="Tìm kiếm nhanh..."
-                class="w-full h-[36px] pl-9 pr-14 text-[13px] bg-lark-canvas border border-transparent rounded-[6px] focus:bg-white focus:border-lark-primary focus:outline-none transition-colors placeholder:text-lark-muted"
-              />
-              <kbd class="absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-medium text-lark-muted bg-white border border-lark-border rounded">
+            <button
+              type="button"
+              (click)="openCommandPalette()"
+              class="w-64 sm:w-80 hidden md:flex items-center justify-between h-[36px] px-3 text-[13px] bg-lark-canvas border border-transparent hover:border-lark-border rounded-[6px] text-lark-muted transition-colors"
+            >
+              <span class="inline-flex items-center gap-2">
+                <lucide-icon [img]="SearchIcon" class="w-4 h-4"></lucide-icon>
+                <span>Tìm kiếm nhanh...</span>
+              </span>
+              <kbd class="px-1.5 py-0.5 text-[10px] font-medium text-lark-muted bg-white border border-lark-border rounded">
                 Ctrl K
               </kbd>
-            </div>
+            </button>
           </div>
 
           <!-- Right: Quick Create, Notification Bell Popover, User Profile Dropdown -->
@@ -485,6 +493,10 @@ interface NotificationView {
           </div>
         </div>
       }
+      <app-command-palette
+        [open]="showCommandPalette()"
+        (closed)="showCommandPalette.set(false)"
+      ></app-command-palette>
     </div>
   `
 })
@@ -495,6 +507,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   private readonly signalRService = inject(SignalRService);
   private readonly chatSignalRService = inject(ChatSignalRService);
   private readonly chatTaskService = inject(ChatTaskService);
+  private readonly probationReviewService = inject(ProbationReviewService);
   private readonly router = inject(Router);
   readonly toastService = inject(ToastService);
 
@@ -511,6 +524,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   readonly currentBreadcrumb = signal('Trang chủ');
 
   readonly showPasswordModal = signal(false);
+  readonly showCommandPalette = signal(false);
   readonly showAiDrawer = signal(false);
   readonly drawerConversations = signal<AiConversationItem[]>([]);
   readonly drawerConversationId = signal<number | null>(null);
@@ -535,6 +549,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   readonly MessageSquareIcon = MessageSquare;
   readonly chatUnreadCount = this.chatSignalRService.totalUnreadCount;
   readonly taskPendingCount = this.chatTaskService.myPendingCount;
+  readonly probationPendingCount = this.probationReviewService.pendingMyActionCount;
 
   readonly notifications = signal<NotificationView[]>([]);
 
@@ -572,6 +587,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       groupTitle: 'Quản trị nhân sự (HR)',
       items: [
         { label: 'Hồ sơ nhân viên', route: '/hr/employees', icon: Users, permissions: ['employees.view'] },
+        { label: 'Đánh giá thử việc', route: '/hr/probation', icon: ClipboardCheck, roles: ['Manager', 'HR', 'SuperAdmin'], badgeType: 'probation' },
         { label: 'Sơ đồ tổ chức', route: '/hr/org-chart', icon: Building2 },
         { label: 'Quản lý hợp đồng', route: '/hr/contracts', icon: FileText, permissions: ['contracts.view'] }
       ]
@@ -632,8 +648,12 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   onKeyDown(event: KeyboardEvent): void {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      this.searchInput?.nativeElement.focus();
+      this.showCommandPalette.update((v) => !v);
     }
+  }
+
+  openCommandPalette(): void {
+    this.showCommandPalette.set(true);
   }
 
   ngOnInit(): void {
@@ -647,6 +667,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     this.signalRService.startConnection();
     this.chatSignalRService.startConnection();
     this.chatTaskService.refreshMyPendingCount();
+    this.probationReviewService.refreshPendingCount();
     this.pollTimer = setInterval(() => this.fetchNotifications(), 30000);
   }
 
@@ -659,6 +680,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   private updateBreadcrumb(url: string): void {
     if (url.startsWith('/profile')) this.currentBreadcrumb.set('Hồ sơ cá nhân');
     else if (url.startsWith('/work-hub')) this.currentBreadcrumb.set('Quản lý công việc (Work Hub)');
+    else if (url.startsWith('/hr/probation')) this.currentBreadcrumb.set('Đánh giá thử việc');
     else if (url.startsWith('/hr/employees') || url.startsWith('/employees')) this.currentBreadcrumb.set('Hồ sơ nhân viên');
     else if (url.startsWith('/hr/org-chart') || url.startsWith('/org-chart')) this.currentBreadcrumb.set('Sơ đồ tổ chức');
     else if (url.startsWith('/hr/contracts') || url.startsWith('/contracts')) this.currentBreadcrumb.set('Quản lý hợp đồng');

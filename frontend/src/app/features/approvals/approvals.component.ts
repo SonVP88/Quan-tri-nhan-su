@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import {
   Banknote,
   Briefcase,
@@ -1075,6 +1075,7 @@ export class ApprovalsComponent implements OnInit {
   private readonly leaveService = inject(AttendanceLeaveService);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly chatSignalRService = inject(ChatSignalRService);
   private readonly toastService = inject(ToastService);
 
@@ -1409,7 +1410,17 @@ export class ApprovalsComponent implements OnInit {
         this.loading.set(false);
         if (res.success) {
           this.center.set(res.data);
-          if (!this.selectedRequest()) {
+          const qReqId = Number(this.route.snapshot.queryParamMap.get('requestId'));
+          if (qReqId) {
+            const pending = res.data.pendingMyApproval.find((x) => x.id === qReqId);
+            const my = res.data.myRequests.find((x) => x.id === qReqId);
+            const processed = res.data.processedByMe.find((x) => x.id === qReqId);
+            const waiting = (res.data.waitingPayment ?? []).find((x) => x.id === qReqId);
+            if (pending) { this.activeTab.set('pending'); this.selectRequest(pending); }
+            else if (my) { this.activeTab.set('my'); this.selectRequest(my); }
+            else if (processed) { this.activeTab.set('processed'); this.selectRequest(processed); }
+            else if (waiting) { this.activeTab.set('waitingPayment'); this.selectRequest(waiting); }
+          } else if (!this.selectedRequest()) {
             this.selectedRequest.set(this.filteredList()[0] ?? null);
           }
         }

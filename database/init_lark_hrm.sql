@@ -1134,5 +1134,48 @@ VALUES
 (N'Cập nhật nội quy làm việc từ xa', N'Ban hành quy chế WFH mới trên cổng nội bộ', 1, 1, N'Low', N'Done', DATEADD(DAY, -1, GETUTCDATE()), DATEADD(DAY, -1, CAST(GETUTCDATE() AS DATE)), N'Internal');
 GO
 
+/* ============================================================================
+ * 9. PROBATION REVIEWS (Đánh giá thử việc -> Chuyển chính thức)
+ * ============================================================================ */
+CREATE TABLE dbo.ProbationReviews (
+    Id                      INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    EmployeeId              INT               NOT NULL REFERENCES dbo.Employees(Id),
+    ReviewerUserId          INT               NOT NULL REFERENCES dbo.Users(Id),
+    ProbationStartDate      DATE              NOT NULL,
+    ProbationEndDate        DATE              NOT NULL,
+    SelfReviewJson          NVARCHAR(MAX)     NULL,
+    ManagerEvaluationJson   NVARCHAR(MAX)     NULL,
+    OverallScore            DECIMAL(4,2)      NULL,
+    Result                  NVARCHAR(30)      NULL, -- Pass, Extend, Fail
+    ProposedBaseSalary      DECIMAL(18,2)     NULL,
+    ProposedInsuranceSalary DECIMAL(18,2)     NULL,
+    ExtendDays              INT               NULL,
+    Status                  NVARCHAR(30)      NOT NULL DEFAULT N'PendingSelfReview', -- PendingSelfReview, PendingManager, PendingHRApproval, Approved, Rejected
+    ApprovedByUserId        INT               NULL REFERENCES dbo.Users(Id),
+    ApprovedAt              DATETIME2         NULL,
+    HrNote                  NVARCHAR(1000)    NULL,
+    CreatedAt               DATETIME2         NOT NULL DEFAULT GETUTCDATE(),
+    UpdatedAt               DATETIME2         NOT NULL DEFAULT GETUTCDATE()
+);
+CREATE NONCLUSTERED INDEX IX_ProbationReviews_Employee_Status ON dbo.ProbationReviews(EmployeeId, Status);
+CREATE NONCLUSTERED INDEX IX_ProbationReviews_ReviewerUserId ON dbo.ProbationReviews(ReviewerUserId);
+GO
+
+-- 9.1 Seed 1 ProbationReview mẫu ở trạng thái PendingSelfReview cho nhân viên thử việc
+INSERT INTO dbo.ProbationReviews (EmployeeId, ReviewerUserId, ProbationStartDate, ProbationEndDate, Status)
+SELECT TOP 1
+    e.Id,
+    COALESCE(
+        (SELECT TOP 1 uMgr.Id FROM dbo.Users uMgr WHERE uMgr.EmployeeId = COALESCE(e.ManagerId, d.ManagerId) AND uMgr.IsActive = 1),
+        1
+    ),
+    e.HireDate,
+    DATEADD(DAY, 60, e.HireDate),
+    N'PendingSelfReview'
+FROM dbo.Employees e
+JOIN dbo.Departments d ON e.DepartmentId = d.Id
+WHERE e.Status = N'Probation';
+GO
+
 PRINT N'=== Database initialized successfully! ===';
 GO

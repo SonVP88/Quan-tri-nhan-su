@@ -42,6 +42,7 @@ public class QTNSHRMDbContext : DbContext
     public DbSet<ChatRoom> ChatRooms => Set<ChatRoom>();
     public DbSet<ChatRoomMember> ChatRoomMembers => Set<ChatRoomMember>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
+    public DbSet<ProbationReview> ProbationReviews => Set<ProbationReview>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -663,6 +664,23 @@ public class QTNSHRMDbContext : DbContext
             e.HasOne(x => x.SenderUser).WithMany().HasForeignKey(x => x.SenderUserId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(x => x.ActionRequestedByUser).WithMany().HasForeignKey(x => x.ActionRequestedByUserId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(x => x.ReplyToMessage).WithMany().HasForeignKey(x => x.ReplyToMessageId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<ProbationReview>(e =>
+        {
+            e.ToTable("ProbationReviews");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.OverallScore).HasColumnType("decimal(4,2)");
+            e.Property(x => x.Result).HasMaxLength(30);
+            e.Property(x => x.ProposedBaseSalary).HasColumnType("decimal(18,2)");
+            e.Property(x => x.ProposedInsuranceSalary).HasColumnType("decimal(18,2)");
+            e.Property(x => x.Status).HasMaxLength(30).IsRequired();
+            e.Property(x => x.HrNote).HasMaxLength(1000);
+            e.HasIndex(x => new { x.EmployeeId, x.Status });
+            e.HasIndex(x => x.ReviewerUserId);
+            e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.ReviewerUser).WithMany().HasForeignKey(x => x.ReviewerUserId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.ApprovedByUser).WithMany().HasForeignKey(x => x.ApprovedByUserId).OnDelete(DeleteBehavior.NoAction);
         });
     }
 }

@@ -282,6 +282,59 @@ public class ReminderBackgroundService : BackgroundService
             }
         }
 
+        // 3. Auto-create ProbationReviews for Probation employees within 10 days of probation end date
+        var allProbationEmps = await dbContext.Employees
+            .AsNoTracking()
+            .Include(e => e.Department)
+            .Include(e => e.User)
+            .Where(e => e.Status == "Probation")
+            .ToListAsync(cancellationToken);
+
+        foreach (var emp in allProbationEmps)
+        {
+            var probationEnd = emp.HireDate.AddDays(60);
+            var daysUntilEnd = probationEnd.DayNumber - today.DayNumber;
+            if (daysUntilEnd > 10) continue;
+
+            bool hasOpenReview = await dbContext.ProbationReviews.AnyAsync(r =>
+                r.EmployeeId == emp.Id && r.Status != "Approved" && r.Status != "Rejected", cancellationToken);
+            if (hasOpenReview) continue;
+
+            var reviewerEmpId = emp.ManagerId ?? emp.Department?.ManagerId;
+            int reviewerUid = 1;
+            if (reviewerEmpId.HasValue && empToUser.TryGetValue(reviewerEmpId.Value, out var resolvedMgrUid))
+                reviewerUid = resolvedMgrUid;
+
+            var review = new ProbationReview
+            {
+                EmployeeId = emp.Id,
+                ReviewerUserId = reviewerUid,
+                ProbationStartDate = emp.HireDate,
+                ProbationEndDate = probationEnd,
+                Status = "PendingSelfReview",
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow
+            };
+            dbContext.ProbationReviews.Add(review);
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            if (emp.User is not null && emp.User.IsActive)
+            {
+                dbContext.Notifications.Add(new Notification
+                {
+                    UserId = emp.User.Id,
+                    Title = "Tự đánh giá kết thúc thử việc",
+                    Message = $"Kỳ thử việc của bạn sẽ kết thúc vào {probationEnd:dd/MM/yyyy}. Vui lòng vào hoàn thành phiếu tự đánh giá.",
+                    Type = "ProbationReview",
+                    ReferenceId = review.Id,
+                    ActionUrl = $"/hr/probation-reviews/{review.Id}",
+                    IsRead = false,
+                    CreatedAt = DateTime.UtcNow
+                });
+                createdCount++;
+            }
+        }
+
         if (createdCount > 0)
         {
             await dbContext.SaveChangesAsync(cancellationToken);

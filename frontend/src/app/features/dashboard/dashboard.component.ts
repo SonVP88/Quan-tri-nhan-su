@@ -18,6 +18,7 @@ import {
   Camera,
   Check,
   CheckSquare,
+  ClipboardCheck,
   Clock,
   Download,
   FileCheck2,
@@ -36,6 +37,8 @@ import {
 import { AuthService } from '../../core/services/auth.service';
 import { ChatTaskService } from '../../core/services/chat-task.service';
 import { ChatTask } from '../../core/models/chat-task.model';
+import { ProbationReviewService } from '../../core/services/probation-review.service';
+import { ProbationReview } from '../../core/models/probation-review.model';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
 import { ApprovalService } from '../../core/services/approval.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
@@ -91,6 +94,24 @@ Chart.register(...registerables);
           <span class="text-[12px] text-lark-muted">{{ user()?.employeeCode || '' }}</span>
         </div>
       </div>
+
+      <!-- Banner tự đánh giá thử việc (ESS) -->
+      @if (pendingSelfProbation(); as prv) {
+        <div class="p-4 rounded-[8px] bg-[#EBF2FF] border border-[#3370FF]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start sm:items-center gap-3">
+            <div class="w-9 h-9 rounded-[8px] bg-lark-primary text-white flex items-center justify-center shrink-0">
+              <lucide-icon [img]="ClipboardCheckIcon" class="w-5 h-5"></lucide-icon>
+            </div>
+            <div class="text-[13px] text-[#1F2329]">
+              Bạn có phiếu đánh giá thử việc cần hoàn thành trước ngày
+              <strong class="text-lark-primary">{{ prv.probationEndDate | date:'dd/MM/yyyy' }}</strong>.
+            </div>
+          </div>
+          <lark-button variant="primary" (click)="openSelfProbationDrawer()">
+            Tự đánh giá ngay
+          </lark-button>
+        </div>
+      }
 
       <!-- 2. Bố cục lưới 2 cột (Trái 65% / Phải 35%) -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -714,12 +735,41 @@ Chart.register(...registerables);
           <lark-button variant="primary" [loading]="submitting()" (click)="saveAnnouncement()">Đăng thông báo</lark-button>
         </div>
       </lark-modal>
+
+      <!-- Drawer Tự đánh giá thử việc (ESS) -->
+      <lark-drawer
+        [open]="showSelfProbationDrawer()"
+        title="Tự đánh giá kết thúc thử việc"
+        [subtitle]="pendingSelfProbation() ? ('Hạn hoàn thành: ' + pendingSelfProbation()!.probationEndDate) : ''"
+        size="640px"
+        (closed)="showSelfProbationDrawer.set(false)"
+      >
+        <div class="space-y-4 text-[13px]">
+          <div>
+            <label class="block font-medium mb-1">1. Thành tích nổi bật trong thời gian thử việc *</label>
+            <textarea rows="3" [(ngModel)]="selfProbationForm.achievements" class="w-full px-3 py-2 rounded-[6px] border border-[#DEE0E3]" placeholder="Các công việc, kết quả đã hoàn thành..."></textarea>
+          </div>
+          <div>
+            <label class="block font-medium mb-1">2. Khó khăn &amp; Đề xuất hỗ trợ</label>
+            <textarea rows="2" [(ngModel)]="selfProbationForm.challenges" class="w-full px-3 py-2 rounded-[6px] border border-[#DEE0E3]" placeholder="Những điểm cần cải thiện hoặc hỗ trợ từ team..."></textarea>
+          </div>
+          <div>
+            <label class="block font-medium mb-1">3. Mục tiêu nếu lên nhân viên chính thức</label>
+            <textarea rows="2" [(ngModel)]="selfProbationForm.expectations" class="w-full px-3 py-2 rounded-[6px] border border-[#DEE0E3]" placeholder="Kế hoạch phát triển trong 6 tháng tới..."></textarea>
+          </div>
+        </div>
+        <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
+          <lark-button variant="secondary" (click)="showSelfProbationDrawer.set(false)">Đóng</lark-button>
+          <lark-button variant="primary" [loading]="selfProbationSaving()" (click)="submitSelfProbationFromDashboard()">Gửi quản lý đánh giá</lark-button>
+        </div>
+      </lark-drawer>
     </div>
   `
 })
 export class DashboardComponent implements OnInit, OnDestroy {
   private readonly authService = inject(AuthService);
   private readonly chatTaskService = inject(ChatTaskService);
+  private readonly probationReviewService = inject(ProbationReviewService);
   private readonly attendanceService = inject(AttendanceLeaveService);
   private readonly approvalService = inject(ApprovalService);
   private readonly coreHrService = inject(CoreHrService);
@@ -818,7 +868,12 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   readonly announcements = signal<CompanyAnnouncement[]>([]);
   readonly upcomingTasks = signal<ChatTask[]>([]);
+  readonly pendingSelfProbation = signal<ProbationReview | null>(null);
+  readonly showSelfProbationDrawer = signal(false);
+  readonly selfProbationSaving = signal(false);
+  selfProbationForm = { achievements: '', challenges: '', expectations: '' };
   readonly CheckSquareIcon = CheckSquare;
+  readonly ClipboardCheckIcon = ClipboardCheck;
   readonly selectedAnnouncement = signal<CompanyAnnouncement | null>(null);
   readonly showAnnouncementModal = signal(false);
   readonly annUploading = signal(false);
@@ -835,6 +890,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.loadLeaveBalance();
     this.loadApprovalCenter();
     this.loadUpcomingTasks();
+    this.loadPendingSelfProbation();
     this.announcementService.getAll().subscribe((r) => r.success && this.announcements.set(r.data));
     this.adminSettingsService.getPublicSettings().subscribe((r) => {
       if (r.success && r.data) {
@@ -861,6 +917,47 @@ export class DashboardComponent implements OnInit, OnDestroy {
             .slice(0, 5);
           this.upcomingTasks.set(open);
         }
+      }
+    });
+  }
+
+  private loadPendingSelfProbation(): void {
+    const myEmpId = this.authService.currentUser()?.employeeId;
+    if (!myEmpId) return;
+    this.probationReviewService.getAll({ status: 'PendingSelfReview' }).subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          const mine = res.data.find((r) => r.employeeId === myEmpId) ?? null;
+          this.pendingSelfProbation.set(mine);
+        }
+      }
+    });
+  }
+
+  openSelfProbationDrawer(): void {
+    this.selfProbationForm = { achievements: '', challenges: '', expectations: '' };
+    this.showSelfProbationDrawer.set(true);
+  }
+
+  submitSelfProbationFromDashboard(): void {
+    const prv = this.pendingSelfProbation();
+    if (!prv || !this.selfProbationForm.achievements.trim()) {
+      this.toastService.show('Thiếu thông tin', 'Vui lòng nhập thành tích nổi bật.', 'warning');
+      return;
+    }
+    this.selfProbationSaving.set(true);
+    this.probationReviewService.submitSelfReview(prv.id, this.selfProbationForm).subscribe({
+      next: (res) => {
+        this.selfProbationSaving.set(false);
+        if (res.success) {
+          this.showSelfProbationDrawer.set(false);
+          this.pendingSelfProbation.set(null);
+          this.toastService.show('Thành công', res.message, 'success');
+        }
+      },
+      error: (err) => {
+        this.selfProbationSaving.set(false);
+        this.toastService.show('Lỗi', err?.error?.message || 'Không thể gửi tự đánh giá.', 'danger');
       }
     });
   }

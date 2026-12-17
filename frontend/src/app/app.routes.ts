@@ -22,6 +22,7 @@ import { SystemSettingsComponent } from './features/system/system-settings.compo
 import { AiAssistantComponent } from './features/ai-assistant/ai-assistant.component';
 import { MessagesComponent } from './features/messages/messages.component';
 import { TasksComponent } from './features/tasks/tasks.component';
+import { ProbationReviewsComponent } from './features/probation/probation-reviews.component';
 import { WorkHubComponent } from './features/work-hub/work-hub.component';
 import { ProfileComponent } from './features/profile/profile.component';
 import { ForbiddenComponent } from './shared/components/error-pages/forbidden.component';
@@ -58,6 +59,16 @@ export const routes: Routes = [
         data: { permissions: ['employees.view'] }
       },
       { path: 'hr/org-chart', component: OrgChartComponent },
+      {
+        path: 'hr/probation',
+        component: ProbationReviewsComponent,
+        canActivate: [roleGuard],
+        data: { roles: ['Manager', 'HR', 'SuperAdmin'] }
+      },
+      {
+        path: 'hr/probation-reviews/:id',
+        component: ProbationReviewsComponent
+      },
       {
         path: 'hr/contracts',
         component: ContractsComponent,
