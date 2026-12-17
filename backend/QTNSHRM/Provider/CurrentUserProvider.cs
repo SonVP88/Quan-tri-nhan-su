@@ -11,21 +11,29 @@ public interface ICurrentUserProvider
     string? IpAddress { get; }
     string? UserAgent { get; }
     IReadOnlyList<string> Permissions { get; }
+    void SetScopeOverride(int userId, int? employeeId, string role, IReadOnlyList<string> permissions);
 }
 
 public class CurrentUserProvider : ICurrentUserProvider
 {
     private readonly IHttpContextAccessor _httpContextAccessor;
+    private (int UserId, int? EmployeeId, string Role, IReadOnlyList<string> Permissions)? _override;
 
     public CurrentUserProvider(IHttpContextAccessor httpContextAccessor)
     {
         _httpContextAccessor = httpContextAccessor;
     }
 
+    public void SetScopeOverride(int userId, int? employeeId, string role, IReadOnlyList<string> permissions)
+    {
+        _override = (userId, employeeId, role, permissions);
+    }
+
     public int? UserId
     {
         get
         {
+            if (_override.HasValue) return _override.Value.UserId;
             var val = _httpContextAccessor.HttpContext?.User?.FindFirstValue("UserId");
             return int.TryParse(val, out var id) ? id : null;
         }
@@ -35,6 +43,7 @@ public class CurrentUserProvider : ICurrentUserProvider
     {
         get
         {
+            if (_override.HasValue) return _override.Value.EmployeeId;
             var val = _httpContextAccessor.HttpContext?.User?.FindFirstValue("EmployeeId");
             return int.TryParse(val, out var id) ? id : null;
         }
@@ -43,7 +52,8 @@ public class CurrentUserProvider : ICurrentUserProvider
     public string? Email => _httpContextAccessor.HttpContext?.User?.FindFirstValue(ClaimTypes.Email)
         ?? _httpContextAccessor.HttpContext?.User?.FindFirstValue("email");
 
-    public string? Role => _httpContextAccessor.HttpContext?.User?.FindFirstValue("Role")
+    public string? Role => _override?.Role
+        ?? _httpContextAccessor.HttpContext?.User?.FindFirstValue("Role")
         ?? _httpContextAccessor.HttpContext?.User?.FindFirstValue(ClaimTypes.Role);
 
     public string? IpAddress
@@ -67,7 +77,8 @@ public class CurrentUserProvider : ICurrentUserProvider
     public string? UserAgent => _httpContextAccessor.HttpContext?.Request?.Headers.UserAgent.ToString();
 
     public IReadOnlyList<string> Permissions =>
-        _httpContextAccessor.HttpContext?.User?.FindAll("Permissions")
+        _override?.Permissions
+        ?? _httpContextAccessor.HttpContext?.User?.FindAll("Permissions")
             .Select(c => c.Value)
             .ToList() ?? [];
 }

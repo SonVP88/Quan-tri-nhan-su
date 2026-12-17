@@ -14,7 +14,7 @@ import {
   signal
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import {
   BookOpen,
@@ -45,6 +45,7 @@ import {
 import { AdminSettingsService } from '../../core/services/admin-settings.service';
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
+import { ChatSignalRService } from '../../core/services/chat-signalr.service';
 import { ToastService } from '../../core/services/toast.service';
 import { EmployeeListItem } from '../../core/models/core-hr.model';
 import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
@@ -64,6 +65,7 @@ const ALL_SKILLS: AiSkillDef[] = [
   { code: 'duyet-don', label: '/duyet-don', description: 'Xem & xử lý nhanh các đơn đang chờ bạn duyệt', templateText: '/duyet-don Liệt kê các đơn đang chờ tôi duyệt', roles: ['SuperAdmin', 'HR', 'Manager'] },
   { code: 'soat-luong', label: '/soat-luong', description: 'Đối soát biến động lương, OT & công bất thường', templateText: '/soat-luong Rà soát bảng lương tháng này giúp tôi', roles: ['SuperAdmin', 'HR', 'CB'] },
   { code: 'nhac-viec', label: '/nhac-viec', description: 'Soạn thông báo nhắc việc gửi nhân viên', templateText: '/nhac-viec Nhắc nhân viên ', roles: ['SuperAdmin', 'HR', 'Manager'] },
+  { code: 'giao-viec', label: '/giao-viec', description: 'Giao công việc (Task) mới cho nhân viên kèm hạn chót', templateText: '/giao-viec Giao việc cho @' },
   { code: 'hoi-quy-che', label: '/hoi-quy-che', description: 'Tra cứu quy chế, chính sách & lịch nghỉ lễ', templateText: '/hoi-quy-che Quy định về ' }
 ];
 
@@ -201,6 +203,22 @@ const ALL_SKILLS: AiSkillDef[] = [
                       <div class="pt-1">
                         <a routerLink="/approvals" class="text-[12px] font-medium text-lark-primary hover:underline">
                           Mở Trung tâm Phê duyệt →
+                        </a>
+                      </div>
+                    } @else if (msg.actionStatus === 'Confirmed' && card.type === 'SendDirectMessage') {
+                      <div class="pt-1">
+                        <button
+                          type="button"
+                          (click)="openDirectRoom(msg, card)"
+                          class="px-3 py-1.5 rounded-[6px] bg-lark-primary hover:bg-lark-hover text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
+                        >
+                          Mở hộp thoại →
+                        </button>
+                      </div>
+                    } @else if (msg.actionStatus === 'Confirmed' && card.type === 'CreateTask') {
+                      <div class="pt-1">
+                        <a routerLink="/tasks" class="text-[12px] font-medium text-lark-primary hover:underline">
+                          Mở Lark Tasks →
                         </a>
                       </div>
                     }
@@ -405,9 +423,12 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
   private readonly aiService = inject(AiAgentService);
   private readonly authService = inject(AuthService);
   private readonly coreHrService = inject(CoreHrService);
+  private readonly chatSignalRService = inject(ChatSignalRService);
   private readonly adminSettingsService = inject(AdminSettingsService);
+  private readonly router = inject(Router);
   private readonly toastService = inject(ToastService);
   private readonly sanitizer = inject(DomSanitizer);
+  private readonly confirmedRoomIds = signal<Record<number, number>>({});
 
   @Input() conversationId: number | null = null;
   @Input() readOnly = false;
@@ -727,6 +748,10 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
       next: (res) => {
         this.actingMsgId.set(null);
         if (res.success) {
+          const roomId = (res.data?.result as { roomId?: number } | null)?.roomId;
+          if (roomId) {
+            this.confirmedRoomIds.update((map) => ({ ...map, [msg.id]: roomId }));
+          }
           this.messages.update((list) =>
             list.map((m) => (m.id === msg.id ? { ...m, actionStatus: 'Confirmed' } : m))
           );
@@ -810,8 +835,43 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
       const recips = (p['recipients'] as { fullName: string; department: string }[]) || [];
       if (recips.length > 0) rows.push({ label: 'Người nhận', value: recips.map((r) => `${r.fullName} (${r.department})`).join(', ') });
       if (p['message']) rows.push({ label: 'Nội dung', value: String(p['message']) });
+    } else if (card.type === 'SendDirectMessage') {
+      const name = p['fullName'] ? String(p['fullName']) : 'Đồng nghiệp';
+      const dept = p['department'] ? ` · ${p['department']}` : '';
+      const email = p['email'] ? ` (${p['email']})` : '';
+      rows.push({ label: 'Người nhận', value: `${name}${dept}${email}` });
+      if (p['message']) rows.push({ label: 'Nội dung tin nhắn', value: String(p['message']) });
+      rows.push({ label: 'Lưu ý', value: 'Gửi dưới danh nghĩa tài khoản của bạn' });
+    } else if (card.type === 'CreateTask') {
+      if (p['title']) rows.push({ label: 'Tiêu đề', value: String(p['title']) });
+      if (p['assigneeName']) rows.push({ label: 'Người thực hiện', value: `${p['assigneeName']}${p['department'] ? ' · ' + p['department'] : ''}` });
+      if (p['dueDate']) rows.push({ label: 'Hạn chót', value: new Date(String(p['dueDate'])).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) });
+      if (p['priority']) rows.push({ label: 'Mức ưu tiên', value: String(p['priority']) });
     }
     return rows;
+  }
+
+  openDirectRoom(msg: AiMessageItem, card: AiActionCard): void {
+    const knownRoomId = this.confirmedRoomIds()[msg.id];
+    if (knownRoomId) {
+      this.router.navigate(['/messages'], { queryParams: { roomId: knownRoomId } });
+      return;
+    }
+    const targetUserId = Number(card.payload?.['targetUserId']);
+    if (targetUserId > 0) {
+      this.chatSignalRService.getOrCreateDirectRoom(targetUserId).subscribe({
+        next: (res) => {
+          if (res.success && res.data) {
+            this.router.navigate(['/messages'], { queryParams: { roomId: res.data.id } });
+          } else {
+            this.router.navigate(['/messages']);
+          }
+        },
+        error: () => this.router.navigate(['/messages'])
+      });
+      return;
+    }
+    this.router.navigate(['/messages']);
   }
 
   renderMarkdown(raw: string): SafeHtml {

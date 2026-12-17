@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   ArrowLeft,
   CalendarClock,
@@ -14,12 +14,14 @@ import {
   KeyRound,
   Laptop,
   LucideAngularModule,
+  MessageSquare,
   Upload,
   User
 } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { FaceVerificationService } from '../../core/services/face-verification.service';
+import { ChatSignalRService } from '../../core/services/chat-signalr.service';
 import { ToastService } from '../../core/services/toast.service';
 import { Department, Employee360, EmployeeAssetItem, PositionLookup } from '../../core/models/core-hr.model';
 import { environment } from '../../../environments/environment';
@@ -94,8 +96,14 @@ interface ChecklistRow {
             </div>
           </div>
 
-          @if (canManage()) {
-            <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            @if (employee()!.userId && employee()!.userId !== currentUser()?.userId) {
+              <lark-button variant="secondary" (click)="messageEmployee()">
+                <lucide-icon [img]="MessageSquareIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
+                Nhắn tin
+              </lark-button>
+            }
+            @if (canManage()) {
               @if (employee()!.userId) {
                 <lark-button variant="secondary" (click)="resetUserPassword()">
                   <lucide-icon [img]="KeyIcon" class="w-4 h-4"></lucide-icon>
@@ -114,8 +122,8 @@ interface ChecklistRow {
                 <lucide-icon [img]="FilePlusIcon" class="w-4 h-4"></lucide-icon>
                 Tạo hợp đồng
               </lark-button>
-            </div>
-          }
+            }
+          </div>
         </div>
 
         <!-- Horizontal Tabs -->
@@ -611,9 +619,11 @@ interface ChecklistRow {
 })
 export class EmployeeDetailComponent implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly coreHrService = inject(CoreHrService);
   private readonly authService = inject(AuthService);
   private readonly faceService = inject(FaceVerificationService);
+  private readonly chatSignalRService = inject(ChatSignalRService);
   private readonly toastService = inject(ToastService);
 
   readonly ArrowLeftIcon = ArrowLeft;
@@ -623,6 +633,7 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
   readonly UploadIcon = Upload;
   readonly CameraIcon = Camera;
   readonly KeyIcon = KeyRound;
+  readonly MessageSquareIcon = MessageSquare;
   readonly backendOrigin = environment.apiUrl.replace(/\/api$/, '');
 
   readonly employee = signal<Employee360 | null>(null);
@@ -644,6 +655,22 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
 
   readonly isManagerRole = computed(() => this.authService.userRole() === 'Manager');
   readonly canManage = computed(() => this.authService.hasPermission('employees.manage'));
+  readonly currentUser = this.authService.currentUser;
+
+  messageEmployee(): void {
+    const uid = this.employee()?.userId;
+    if (!uid) return;
+    this.chatSignalRService.getOrCreateDirectRoom(uid).subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          this.router.navigate(['/messages'], { queryParams: { roomId: res.data.id } });
+        }
+      },
+      error: (err) => {
+        this.toastService.show('Lỗi', err?.error?.message || 'Không thể mở hộp thoại.', 'danger');
+      }
+    });
+  }
 
   editForm = {
     fullName: '',

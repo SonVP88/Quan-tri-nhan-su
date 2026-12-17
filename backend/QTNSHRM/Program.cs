@@ -63,6 +63,9 @@ builder.Services.AddScoped<IPayrollService, PayrollService>();
 builder.Services.AddScoped<IAnalyticsService, AnalyticsService>();
 builder.Services.AddScoped<IExcelPdfService, ExcelPdfService>();
 builder.Services.AddScoped<IWorkTaskService, WorkTaskService>();
+builder.Services.AddScoped<IChatTaskService, ChatTaskService>();
+builder.Services.AddSingleton<ChatPresenceTracker>();
+builder.Services.AddScoped<IChatService, ChatService>();
 builder.Services.AddHostedService<ReminderBackgroundService>();
 
 builder.Services.AddControllers()
@@ -102,7 +105,8 @@ builder.Services.AddAuthentication(options =>
         {
             var accessToken = context.Request.Query["access_token"];
             var path = context.HttpContext.Request.Path;
-            if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs/notifications"))
+            if (!string.IsNullOrEmpty(accessToken) &&
+                (path.StartsWithSegments("/hubs/notifications") || path.StartsWithSegments("/hubs/chat")))
             {
                 context.Token = accessToken;
             }
@@ -168,7 +172,9 @@ using (var scope = app.Services.CreateScope())
     {
         var workTaskService = scope.ServiceProvider.GetRequiredService<IWorkTaskService>();
         await workTaskService.EnsureSchemaAsync();
-        logger.LogInformation("WorkHub schema verified and up to date.");
+        var chatService = scope.ServiceProvider.GetRequiredService<IChatService>();
+        await chatService.EnsureSchemaAsync();
+        logger.LogInformation("WorkHub and Chat schemas verified and up to date.");
     }
     catch (Exception ex)
     {
@@ -195,5 +201,6 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHub<NotificationHub>("/hubs/notifications");
+app.MapHub<ChatHub>("/hubs/chat");
 
 app.Run();

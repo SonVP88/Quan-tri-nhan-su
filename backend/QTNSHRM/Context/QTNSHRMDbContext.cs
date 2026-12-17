@@ -39,6 +39,9 @@ public class QTNSHRMDbContext : DbContext
     public DbSet<WorkTaskComment> WorkTaskComments => Set<WorkTaskComment>();
     public DbSet<WorkTaskChecklistItem> WorkTaskChecklistItems => Set<WorkTaskChecklistItem>();
     public DbSet<WorkTaskHistory> WorkTaskHistories => Set<WorkTaskHistory>();
+    public DbSet<ChatRoom> ChatRooms => Set<ChatRoom>();
+    public DbSet<ChatRoomMember> ChatRoomMembers => Set<ChatRoomMember>();
+    public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -622,6 +625,44 @@ public class QTNSHRMDbContext : DbContext
             e.Property(x => x.NewValue).HasMaxLength(500);
             e.HasOne(x => x.Task).WithMany(t => t.Histories).HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.ChangedByUser).WithMany().HasForeignKey(x => x.ChangedBy).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<ChatRoom>(e =>
+        {
+            e.ToTable("ChatRooms");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.RoomType).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(255);
+            e.Property(x => x.AvatarUrl).HasMaxLength(500);
+            e.Property(x => x.LastMessagePreview).HasMaxLength(500);
+            e.HasIndex(x => x.DepartmentId).IsUnique().HasFilter("[DepartmentId] IS NOT NULL");
+            e.HasOne(x => x.Department).WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.CreatedByUser).WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<ChatRoomMember>(e =>
+        {
+            e.ToTable("ChatRoomMembers");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.MemberRole).HasMaxLength(20).IsRequired();
+            e.HasIndex(x => new { x.RoomId, x.UserId }).IsUnique();
+            e.HasIndex(x => x.UserId);
+            e.HasOne(x => x.Room).WithMany(r => r.Members).HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<ChatMessage>(e =>
+        {
+            e.ToTable("ChatMessages");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.MessageType).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Content).IsRequired();
+            e.Property(x => x.ActionStatus).HasMaxLength(20);
+            e.HasIndex(x => new { x.RoomId, x.CreatedAt });
+            e.HasOne(x => x.Room).WithMany(r => r.Messages).HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.SenderUser).WithMany().HasForeignKey(x => x.SenderUserId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.ActionRequestedByUser).WithMany().HasForeignKey(x => x.ActionRequestedByUserId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.ReplyToMessage).WithMany().HasForeignKey(x => x.ReplyToMessageId).OnDelete(DeleteBehavior.NoAction);
         });
     }
 }

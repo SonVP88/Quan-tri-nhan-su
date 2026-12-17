@@ -19,10 +19,12 @@ public interface IDepartmentService
 public class DepartmentService : IDepartmentService
 {
     private readonly QTNSHRMDbContext _dbContext;
+    private readonly IChatService? _chatService;
 
-    public DepartmentService(QTNSHRMDbContext dbContext)
+    public DepartmentService(QTNSHRMDbContext dbContext, IChatService? chatService = null)
     {
         _dbContext = dbContext;
+        _chatService = chatService;
     }
 
     public async Task<IReadOnlyList<DepartmentDto>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -158,6 +160,9 @@ public class DepartmentService : IDepartmentService
 
         _dbContext.Departments.Add(entity);
         await _dbContext.SaveChangesAsync(cancellationToken);
+
+        if (_chatService is not null)
+            await _chatService.EnsureDepartmentRoomAsync(entity.Id, entity.DepartmentName, null, cancellationToken);
 
         return await GetByIdAsync(entity.Id, cancellationToken);
     }

@@ -25,7 +25,8 @@ public interface ILlmRouterService
         string? mode,
         Func<AiThinkingStepDto, Task> onThinkingStep,
         Func<string, Task> onChunk,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool isPublicGroup = false);
 }
 
 public class LlmRouterService : ILlmRouterService
@@ -54,7 +55,8 @@ public class LlmRouterService : ILlmRouterService
         string? mode,
         Func<AiThinkingStepDto, Task> onThinkingStep,
         Func<string, Task> onChunk,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool isPublicGroup = false)
     {
         var settings = await _clientFactory.GetSettingsAsync(cancellationToken);
         var providers = await _clientFactory.GetActiveProvidersAsync(cancellationToken);
@@ -67,7 +69,7 @@ public class LlmRouterService : ILlmRouterService
             skillCode is "soat-luong" or "hoan-ung";
 
         var trimmedHistory = recentMessages.TakeLast(8).ToList();
-        var allowedDecls = _toolRegistry.GetAllowedFunctionDeclarations(settings.ExecutionMode);
+        var allowedDecls = _toolRegistry.GetAllowedFunctionDeclarations(settings.ExecutionMode, isPublicGroup);
 
         Exception? lastException = null;
         for (int pIdx = 0; pIdx < providers.Count; pIdx++)
@@ -101,7 +103,8 @@ public class LlmRouterService : ILlmRouterService
                                 allowedDecls,
                                 onThinkingStep,
                                 onChunk,
-                                attemptCts.Token);
+                                attemptCts.Token,
+                                isPublicGroup);
                         }
                         else
                         {
@@ -114,7 +117,8 @@ public class LlmRouterService : ILlmRouterService
                                 allowedDecls,
                                 onThinkingStep,
                                 onChunk,
-                                attemptCts.Token);
+                                attemptCts.Token,
+                                isPublicGroup);
                         }
                     }
                     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -170,7 +174,8 @@ public class LlmRouterService : ILlmRouterService
         IReadOnlyList<FunctionDeclaration> allowedDecls,
         Func<AiThinkingStepDto, Task> onThinkingStep,
         Func<string, Task> onChunk,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool isPublicGroup = false)
     {
         var client = _clientFactory.CreateGeminiClient(provider.ApiKey);
         var contents = new List<Content>();
@@ -243,7 +248,7 @@ public class LlmRouterService : ILlmRouterService
                 IDictionary<string, object?> args = fc.Args is null
                     ? new Dictionary<string, object?>()
                     : fc.Args.ToDictionary(kv => kv.Key, kv => (object?)kv.Value);
-                var result = await _toolRegistry.ExecuteToolAsync(fc.Name ?? "", args, executionMode, cancellationToken);
+                var result = await _toolRegistry.ExecuteToolAsync(fc.Name ?? "", args, executionMode, cancellationToken, isPublicGroup);
 
                 var step = new AiThinkingStepDto(result.ThinkingType, result.ThinkingLabel);
                 thinkingSteps.Add(step);
@@ -291,7 +296,8 @@ public class LlmRouterService : ILlmRouterService
         IReadOnlyList<FunctionDeclaration> allowedDecls,
         Func<AiThinkingStepDto, Task> onThinkingStep,
         Func<string, Task> onChunk,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool isPublicGroup = false)
     {
         var http = _httpClientFactory.CreateClient();
         var url = $"{provider.BaseUrl?.TrimEnd('/')}/chat/completions";

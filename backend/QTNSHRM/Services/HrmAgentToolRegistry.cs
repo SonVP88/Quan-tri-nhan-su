@@ -18,12 +18,13 @@ public record ToolExecutionResult(
 
 public interface IHrmAgentToolRegistry
 {
-    IReadOnlyList<FunctionDeclaration> GetAllowedFunctionDeclarations(string executionMode);
+    IReadOnlyList<FunctionDeclaration> GetAllowedFunctionDeclarations(string executionMode, bool isPublicGroup = false);
     Task<ToolExecutionResult> ExecuteToolAsync(
         string toolName,
         IDictionary<string, object?> args,
         string executionMode,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool isPublicGroup = false);
 }
 
 public class HrmAgentToolRegistry : IHrmAgentToolRegistry
@@ -37,6 +38,7 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
     private readonly IPayrollService _payrollService;
     private readonly IEmployeeService _employeeService;
     private readonly IApprovalService _approvalService;
+    private readonly IServiceProvider _serviceProvider;
 
     public HrmAgentToolRegistry(
         QTNSHRMDbContext dbContext,
@@ -45,7 +47,8 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
         ILeaveService leaveService,
         IPayrollService payrollService,
         IEmployeeService employeeService,
-        IApprovalService approvalService)
+        IApprovalService approvalService,
+        IServiceProvider serviceProvider)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
@@ -54,9 +57,10 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
         _payrollService = payrollService;
         _employeeService = employeeService;
         _approvalService = approvalService;
+        _serviceProvider = serviceProvider;
     }
 
-    public IReadOnlyList<FunctionDeclaration> GetAllowedFunctionDeclarations(string executionMode)
+    public IReadOnlyList<FunctionDeclaration> GetAllowedFunctionDeclarations(string executionMode, bool isPublicGroup = false)
     {
         var isApprover = _currentUser.Role == "SuperAdmin"
             || _currentUser.Permissions.Contains(Permissions.ApprovalsApprove, StringComparer.OrdinalIgnoreCase);
@@ -75,17 +79,6 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
                     {
                         ["month"] = IntSchema("Tháng (1-12), mặc định tháng hiện tại."),
                         ["year"] = IntSchema("Năm (VD: 2026), mặc định năm hiện tại.")
-                    })
-            },
-            new()
-            {
-                Name = "GetMyLatestPayslip",
-                Description = "Lấy phiếu lương đã phát hành (Paid) của chính người dùng hiện tại kèm chi tiết cách tính BHXH, BHYT, BHTN, Thuế TNCN.",
-                Parameters = ObjectSchema(
-                    new Dictionary<string, Schema>
-                    {
-                        ["month"] = IntSchema("Tháng cần tra cứu (tùy chọn)."),
-                        ["year"] = IntSchema("Năm cần tra cứu (tùy chọn).")
                     })
             },
             new()
@@ -111,6 +104,33 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
                     required: new[] { "query" })
             }
         };
+
+        if (!isPublicGroup)
+        {
+            list.Add(new FunctionDeclaration
+            {
+                Name = "GetMyLatestPayslip",
+                Description = "Lấy phiếu lương đã phát hành (Paid) của chính người dùng hiện tại kèm chi tiết cách tính BHXH, BHYT, BHTN, Thuế TNCN.",
+                Parameters = ObjectSchema(
+                    new Dictionary<string, Schema>
+                    {
+                        ["month"] = IntSchema("Tháng cần tra cứu (tùy chọn)."),
+                        ["year"] = IntSchema("Năm cần tra cứu (tùy chọn).")
+                    })
+            });
+        }
+
+        list.Add(new FunctionDeclaration
+        {
+            Name = "GetWorkTasks",
+            Description = "Tra cứu danh sách công việc (Tasks) của người dùng hoặc team theo phạm vi phân quyền: việc được giao, việc tự tạo, việc theo dõi hoặc việc quá hạn.",
+            Parameters = ObjectSchema(
+                new Dictionary<string, Schema>
+                {
+                    ["scope"] = StrSchema("Phạm vi lọc: assigned_to_me, created_by_me, following, team (tùy chọn)."),
+                    ["onlyOverdue"] = new Schema { Type = Google.GenAI.Types.Type.Boolean, Description = "Chỉ lấy các công việc đang quá hạn (true/false)." }
+                })
+        });
 
         if (isApprover)
         {
@@ -159,6 +179,35 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
                     required: new[] { "requestType", "title", "reason" })
             });
 
+            list.Add(new FunctionDeclaration
+            {
+                Name = "DraftSendDirectMessage",
+                Description = "Tạo thẻ xác nhận trước khi gửi tin nhắn trực tiếp (1-1) dưới danh nghĩa tài khoản của người dùng tới một đồng nghiệp.",
+                Parameters = ObjectSchema(
+                    new Dictionary<string, Schema>
+                    {
+                        ["targetEmployeeId"] = IntSchema("EmployeeId của đồng nghiệp nhận tin nhắn."),
+                        ["message"] = StrSchema("Nội dung tin nhắn cần gửi.")
+                    },
+                    required: new[] { "targetEmployeeId", "message" })
+            });
+
+            list.Add(new FunctionDeclaration
+            {
+                Name = "DraftCreateTask",
+                Description = "Tạo thẻ xác nhận trước khi giao công việc (Task) mới cho một nhân viên.",
+                Parameters = ObjectSchema(
+                    new Dictionary<string, Schema>
+                    {
+                        ["title"] = StrSchema("Tiêu đề công việc cần giao."),
+                        ["assigneeEmployeeId"] = IntSchema("EmployeeId của người được giao việc."),
+                        ["dueDate"] = StrSchema("Hạn chót hoàn thành theo định dạng ISO YYYY-MM-DD hoặc YYYY-MM-DDTHH:mm:ss (tùy chọn)."),
+                        ["priority"] = StrSchema("Mức ưu tiên: Low, Medium, High, Urgent (mặc định Medium)."),
+                        ["description"] = StrSchema("Mô tả chi tiết công việc (tùy chọn).")
+                    },
+                    required: new[] { "title", "assigneeEmployeeId" })
+            });
+
             if (isApprover)
             {
                 list.Add(new FunctionDeclaration
@@ -198,7 +247,8 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
         string toolName,
         IDictionary<string, object?> args,
         string executionMode,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool isPublicGroup = false)
     {
         var isApprover = _currentUser.Role == "SuperAdmin"
             || _currentUser.Permissions.Contains(Permissions.ApprovalsApprove, StringComparer.OrdinalIgnoreCase);
@@ -255,6 +305,14 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
 
             case "GetMyLatestPayslip":
             {
+                if (isPublicGroup)
+                {
+                    return new ToolExecutionResult(
+                        toolName,
+                        "Đã chặn tra cứu lương trong nhóm công khai...",
+                        "policy",
+                        new { blocked = true, message = "Thông tin lương là dữ liệu bảo mật, vui lòng nhắn riêng với Trợ lý AI để tra cứu." });
+                }
                 var month = GetInt(args, "month");
                 var year = GetInt(args, "year");
                 var slips = await _payrollService.GetMyPayslipsAsync(cancellationToken);
@@ -570,6 +628,118 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
                     $"Đang chuẩn bị danh sách {recipients.Count} người nhận...",
                     "tool",
                     new { drafted = true, recipients },
+                    card);
+            }
+
+            case "DraftSendDirectMessage":
+            {
+                if (string.Equals(executionMode, "ReadOnly", StringComparison.OrdinalIgnoreCase))
+                    throw new AppException("Hệ thống AI đang ở chế độ Chỉ đọc.");
+
+                var targetEmpId = GetInt(args, "targetEmployeeId")
+                    ?? throw new AppException("Vui lòng chọn nhân viên nhận tin nhắn.");
+                var message = (GetString(args, "message") ?? "").Trim();
+                if (string.IsNullOrWhiteSpace(message))
+                    throw new AppException("Vui lòng nhập nội dung tin nhắn.");
+
+                var emp = await _dbContext.Employees.AsNoTracking()
+                    .Include(e => e.Department)
+                    .Include(e => e.User)
+                    .FirstOrDefaultAsync(e => e.Id == targetEmpId, cancellationToken)
+                    ?? throw new NotFoundException($"Không tìm thấy nhân viên Id = {targetEmpId}.");
+
+                if (emp.User is null || !emp.User.IsActive)
+                    throw new AppException($"Nhân viên {emp.FullName} chưa có tài khoản hoạt động để nhận tin nhắn.");
+
+                var card = new AiActionCardDto(
+                    "SendDirectMessage",
+                    $"Gửi tin nhắn 1-1 tới {emp.FullName}",
+                    $"Tin nhắn sẽ được gửi dưới danh nghĩa tài khoản của bạn vào hộp thoại 1-1 với {emp.FullName}",
+                    new
+                    {
+                        targetEmployeeId = emp.Id,
+                        targetUserId = emp.User.Id,
+                        fullName = emp.FullName,
+                        department = emp.Department.DepartmentName,
+                        email = emp.Email,
+                        message
+                    });
+
+                return new ToolExecutionResult(
+                    toolName,
+                    $"Đang chuẩn bị thẻ xác nhận gửi tin nhắn tới {emp.FullName}...",
+                    "tool",
+                    new { drafted = true, targetEmployeeId = emp.Id, targetUserId = emp.User.Id, emp.FullName, department = emp.Department.DepartmentName, emp.Email, message },
+                    card);
+            }
+
+            case "GetWorkTasks":
+            {
+                var scope = GetString(args, "scope");
+                var onlyOverdue = args.TryGetValue("onlyOverdue", out var ovObj)
+                    && ovObj is not null
+                    && bool.TryParse(ovObj.ToString(), out var ov)
+                    && ov;
+
+                var taskSvc = _serviceProvider.GetRequiredService<IChatTaskService>();
+                var uid = _currentUser.UserId ?? throw new UnauthorizedException();
+                var res = await taskSvc.GetTasksForAgentAsync(uid, _currentUser.Role ?? "Employee", _currentUser.EmployeeId, scope, onlyOverdue, cancellationToken);
+                return new ToolExecutionResult(
+                    toolName,
+                    "Đang tra cứu danh sách công việc...",
+                    "tool",
+                    new { res.Summary, items = res.Items.Take(15).ToList() });
+            }
+
+            case "DraftCreateTask":
+            {
+                if (string.Equals(executionMode, "ReadOnly", StringComparison.OrdinalIgnoreCase))
+                    throw new AppException("Hệ thống AI đang ở chế độ Chỉ đọc.");
+
+                var title = (GetString(args, "title") ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(title))
+                    throw new AppException("Vui lòng nhập tiêu đề công việc.");
+
+                var assigneeEmpId = GetInt(args, "assigneeEmployeeId")
+                    ?? throw new AppException("Vui lòng chọn nhân viên được giao việc.");
+                var emp = await _dbContext.Employees
+                    .AsNoTracking()
+                    .Include(e => e.Department)
+                    .Include(e => e.User)
+                    .FirstOrDefaultAsync(e => e.Id == assigneeEmpId, cancellationToken)
+                    ?? throw new AppException($"Không tìm thấy nhân viên #{assigneeEmpId}.");
+                if (emp.User is null || !emp.User.IsActive)
+                    throw new AppException($"Nhân viên {emp.FullName} chưa có tài khoản hoạt động.");
+
+                var dueDateStr = GetString(args, "dueDate");
+                DateTime? dueDate = null;
+                if (!string.IsNullOrWhiteSpace(dueDateStr) && DateTime.TryParse(dueDateStr, out var parsedDue))
+                    dueDate = parsedDue;
+
+                var priority = GetString(args, "priority") ?? "Medium";
+                var description = GetString(args, "description");
+
+                var card = new AiActionCardDto(
+                    "CreateTask",
+                    $"Giao việc: {title}",
+                    $"Xác nhận giao công việc cho {emp.FullName} ({emp.Department.DepartmentName})",
+                    new
+                    {
+                        title,
+                        assigneeEmployeeId = emp.Id,
+                        assigneeUserId = emp.User.Id,
+                        assigneeName = emp.FullName,
+                        department = emp.Department.DepartmentName,
+                        dueDate = dueDate?.ToString("O"),
+                        priority,
+                        description
+                    });
+
+                return new ToolExecutionResult(
+                    toolName,
+                    $"Đang chuẩn bị thẻ xác nhận giao việc cho {emp.FullName}...",
+                    "tool",
+                    new { drafted = true, title, assigneeEmployeeId = emp.Id, assigneeName = emp.FullName, priority, dueDate },
                     card);
             }
 

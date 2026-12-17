@@ -220,8 +220,33 @@ public class WorkTaskService : IWorkTaskService
             EnsureColumnSql("WorkTasks", "ProjectId", "INT NULL REFERENCES dbo.WorkProjects(Id)"),
             EnsureColumnSql("WorkTasks", "PhaseId", "INT NULL REFERENCES dbo.WorkProjectPhases(Id)"),
             EnsureColumnSql("WorkTasks", "Source", "NVARCHAR(50) NOT NULL DEFAULT 'Internal'"),
+            EnsureColumnSql("WorkTasks", "FollowerUserIdsJson", "NVARCHAR(MAX) NULL"),
+            EnsureColumnSql("WorkTasks", "SourceRoomId", "INT NULL"),
+            EnsureColumnSql("WorkTasks", "SourceMessageId", "INT NULL"),
+            EnsureColumnSql("WorkTasks", "DueDate", "DATETIME2 NULL"),
+            EnsureColumnSql("WorkTasks", "ReminderSentAt", "DATETIME2 NULL"),
             EnsureColumnSql("WorkTasks", "UpdatedAt", "DATETIME2 NOT NULL DEFAULT GETUTCDATE()"),
             EnsureColumnSql("WorkTasks", "CompletedAt", "DATETIME2 NULL"),
+            """
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_WorkTasks_Assignee_Status_DueDate' AND object_id = OBJECT_ID('dbo.WorkTasks'))
+            CREATE NONCLUSTERED INDEX IX_WorkTasks_Assignee_Status_DueDate ON dbo.WorkTasks(AssigneeId, Status, DueDate);
+            """,
+            """
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_WorkTasks_SourceMessageId' AND object_id = OBJECT_ID('dbo.WorkTasks'))
+            CREATE NONCLUSTERED INDEX IX_WorkTasks_SourceMessageId ON dbo.WorkTasks(SourceMessageId) WHERE SourceMessageId IS NOT NULL;
+            """,
+            """
+            IF NOT EXISTS (SELECT 1 FROM dbo.WorkTasks)
+               AND EXISTS (SELECT 1 FROM dbo.Users WHERE Id = 1)
+            BEGIN
+                DECLARE @empUid INT = COALESCE((SELECT TOP 1 Id FROM dbo.Users WHERE Id > 1 AND IsActive = 1 ORDER BY Id), 1);
+                INSERT INTO dbo.WorkTasks (Title, Description, AssigneeId, CreatedBy, Status, Priority, DueDate, Deadline, Source, CreatedAt, UpdatedAt)
+                VALUES
+                (N'Hoàn thiện báo cáo nhân sự tuần', N'Tổng hợp số liệu biến động nhân sự và chuyên cần tuần này', @empUid, 1, N'Todo', N'High', DATEADD(MINUTE, 90, GETUTCDATE()), CAST(GETUTCDATE() AS DATE), N'Chat', GETUTCDATE(), GETUTCDATE()),
+                (N'Rà soát hồ sơ thử việc tháng 12', N'Kiểm tra đánh giá thử việc cho nhân viên mới', @empUid, 1, N'InProgress', N'Medium', DATEADD(DAY, 2, GETUTCDATE()), DATEADD(DAY, 2, CAST(GETUTCDATE() AS DATE)), N'Internal', GETUTCDATE(), GETUTCDATE()),
+                (N'Cập nhật nội quy làm việc từ xa', N'Ban hành quy chế WFH mới trên cổng nội bộ', 1, 1, N'Done', N'Low', DATEADD(DAY, -1, GETUTCDATE()), DATEADD(DAY, -1, CAST(GETUTCDATE() AS DATE)), N'Internal', DATEADD(DAY, -3, GETUTCDATE()), GETUTCDATE());
+            END
+            """,
 
             EnsureColumnSql("WorkTaskAssignees", "Kind", "NVARCHAR(10) NOT NULL DEFAULT 'Co'"),
 

@@ -38,19 +38,22 @@ public class EmployeeService : IEmployeeService
     private readonly IWebHostEnvironment? _env;
     private readonly IEmailService? _emailService;
     private readonly ISystemSettingService? _settingService;
+    private readonly IChatService? _chatService;
 
     public EmployeeService(
         QTNSHRMDbContext dbContext,
         ICurrentUserProvider currentUser,
         IWebHostEnvironment? env = null,
         IEmailService? emailService = null,
-        ISystemSettingService? settingService = null)
+        ISystemSettingService? settingService = null,
+        IChatService? chatService = null)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
         _env = env;
         _emailService = emailService;
         _settingService = settingService;
+        _chatService = chatService;
     }
 
     public async Task<PagedResult<EmployeeListDto>> GetPagedAsync(
@@ -378,6 +381,9 @@ public class EmployeeService : IEmployeeService
                 }
 
                 provisioned = new ProvisionedAccountDto(newUser.Id, newUser.Email, tempPassword, true);
+
+                if (_chatService is not null)
+                    await _chatService.SyncEmployeeDepartmentRoomAsync(newUser.Id, employee.FullName, null, employee.DepartmentId, cancellationToken);
             }
         }
         else
@@ -402,6 +408,7 @@ public class EmployeeService : IEmployeeService
         var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
         var nowUtc = DateTime.UtcNow;
 
+        var oldDepartmentId = employee.DepartmentId;
         if (employee.DepartmentId != request.DepartmentId)
         {
             _dbContext.EmployeeHistories.Add(new EmployeeHistory
@@ -515,6 +522,10 @@ public class EmployeeService : IEmployeeService
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+
+        if (_chatService is not null && employee.User is not null && oldDepartmentId != request.DepartmentId)
+            await _chatService.SyncEmployeeDepartmentRoomAsync(employee.User.Id, employee.FullName, oldDepartmentId, request.DepartmentId, cancellationToken);
+
         var dto = await GetByIdAsync(employee.Id, cancellationToken);
 
         if (string.Equals(employee.Status, "Resigned", StringComparison.OrdinalIgnoreCase))

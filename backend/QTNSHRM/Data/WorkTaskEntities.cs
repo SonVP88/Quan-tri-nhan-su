@@ -69,6 +69,11 @@ public class WorkTask
     public int? ProjectId { get; set; }
     public int? PhaseId { get; set; }
     public string Source { get; set; } = "Internal";
+    public string? FollowerUserIdsJson { get; set; }
+    public int? SourceRoomId { get; set; }
+    public int? SourceMessageId { get; set; }
+    public DateTime? DueDate { get; set; }
+    public DateTime? ReminderSentAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? CompletedAt { get; set; }

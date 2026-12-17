@@ -54,11 +54,13 @@ public class DepartmentsController : ControllerBase
             .AsNoTracking()
             .Include(e => e.Department)
             .Include(e => e.Position)
+            .Include(e => e.User)
             .Where(e => e.DepartmentId == id && e.Status != "Resigned")
             .OrderBy(e => e.EmployeeCode)
             .Select(e => new
             {
                 e.Id,
+                UserId = e.User != null ? (int?)e.User.Id : null,
                 e.EmployeeCode,
                 e.FullName,
                 e.Email,

@@ -20,6 +20,8 @@ import { MyPayslipsComponent } from './features/payroll/my-payslips.component';
 import { AnalyticsComponent } from './features/analytics/analytics.component';
 import { SystemSettingsComponent } from './features/system/system-settings.component';
 import { AiAssistantComponent } from './features/ai-assistant/ai-assistant.component';
+import { MessagesComponent } from './features/messages/messages.component';
+import { TasksComponent } from './features/tasks/tasks.component';
 import { WorkHubComponent } from './features/work-hub/work-hub.component';
 import { ProfileComponent } from './features/profile/profile.component';
 import { ForbiddenComponent } from './shared/components/error-pages/forbidden.component';
@@ -36,6 +38,8 @@ export const routes: Routes = [
     children: [
       { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
       { path: 'dashboard', component: DashboardComponent },
+      { path: 'messages', component: MessagesComponent },
+      { path: 'tasks', component: TasksComponent },
       { path: 'work-hub', component: WorkHubComponent },
       { path: 'ai-assistant', component: AiAssistantComponent },
       { path: 'profile', component: ProfileComponent },

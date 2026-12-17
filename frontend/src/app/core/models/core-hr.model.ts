@@ -38,6 +38,7 @@ export interface DepartmentTree {
 
 export interface EmployeeListItem {
   id: number;
+  userId?: number | null;
   employeeCode: string;
   fullName: string;
   email: string;

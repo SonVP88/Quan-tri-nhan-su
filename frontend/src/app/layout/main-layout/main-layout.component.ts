@@ -33,6 +33,7 @@ import {
   LucideIconData,
   Maximize2,
   Menu,
+  MessageSquare,
   Plus,
   Search,
   Settings,
@@ -46,6 +47,8 @@ import { AuthService } from '../../core/services/auth.service';
 import { AiAgentService, AiConversationItem } from '../../core/services/ai-agent.service';
 import { ApprovalService } from '../../core/services/approval.service';
 import { SignalRService } from '../../core/services/signalr.service';
+import { ChatSignalRService } from '../../core/services/chat-signalr.service';
+import { ChatTaskService } from '../../core/services/chat-task.service';
 import { ToastService } from '../../core/services/toast.service';
 import { LarkModalComponent } from '../../shared/lark-ui/lark-modal.component';
 import { LarkButtonComponent } from '../../shared/lark-ui/lark-button.component';
@@ -58,7 +61,7 @@ interface NavItem {
   icon: LucideIconData;
   roles?: string[];
   permissions?: string[];
-  badgeType?: 'approval' | 'contract';
+  badgeType?: 'approval' | 'contract' | 'messages' | 'tasks';
 }
 
 interface NavGroup {
@@ -147,6 +150,16 @@ interface NotificationView {
                             {{ pendingApprovalCount() }}
                           </span>
                         }
+                        @if (item.badgeType === 'messages' && chatUnreadCount() > 0) {
+                          <span class="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-lark-danger text-white leading-none">
+                            {{ chatUnreadCount() > 99 ? '99+' : chatUnreadCount() }}
+                          </span>
+                        }
+                        @if (item.badgeType === 'tasks' && taskPendingCount() > 0) {
+                          <span class="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-lark-primary text-white leading-none">
+                            {{ taskPendingCount() > 99 ? '99+' : taskPendingCount() }}
+                          </span>
+                        }
                       }
                     </a>
                   </li>
@@ -230,6 +243,20 @@ interface NotificationView {
             >
               <lucide-icon [img]="SparklesIcon" class="w-[18px] h-[18px]"></lucide-icon>
             </button>
+
+            <!-- Internal Messages Button -->
+            <a
+              routerLink="/messages"
+              class="relative w-9 h-9 rounded-[6px] flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
+              title="Tin nhắn nội bộ"
+            >
+              <lucide-icon [img]="MessageSquareIcon" class="w-[18px] h-[18px]"></lucide-icon>
+              @if (chatUnreadCount() > 0) {
+                <span class="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-lark-danger text-white text-[10px] font-semibold flex items-center justify-center">
+                  {{ chatUnreadCount() > 99 ? '99+' : chatUnreadCount() }}
+                </span>
+              }
+            </a>
 
             <!-- Notification Bell -->
             <div class="relative">
@@ -466,6 +493,8 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   private readonly aiAgentService = inject(AiAgentService);
   private readonly approvalService = inject(ApprovalService);
   private readonly signalRService = inject(SignalRService);
+  private readonly chatSignalRService = inject(ChatSignalRService);
+  private readonly chatTaskService = inject(ChatTaskService);
   private readonly router = inject(Router);
   readonly toastService = inject(ToastService);
 
@@ -503,6 +532,9 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   readonly XIcon = X;
   readonly SparklesIcon = Sparkles;
   readonly ExpandIcon = Maximize2;
+  readonly MessageSquareIcon = MessageSquare;
+  readonly chatUnreadCount = this.chatSignalRService.totalUnreadCount;
+  readonly taskPendingCount = this.chatTaskService.myPendingCount;
 
   readonly notifications = signal<NotificationView[]>([]);
 
@@ -527,7 +559,9 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       groupTitle: 'Không gian cá nhân (ESS)',
       items: [
         { label: 'Trang chủ', route: '/dashboard', icon: Home },
-        { label: 'Công việc (Tasks)', route: '/work-hub', icon: FolderKanban },
+        { label: 'Tin nhắn', route: '/messages', icon: MessageSquare, badgeType: 'messages' },
+        { label: 'Công việc', route: '/tasks', icon: CheckSquare, badgeType: 'tasks' },
+        { label: 'Dự án (WorkHub)', route: '/work-hub', icon: FolderKanban },
         { label: 'Trợ lý AI', route: '/ai-assistant', icon: Sparkles },
         { label: 'Chấm công của tôi', route: '/attendance/my-timesheet', icon: Clock },
         { label: 'Phê duyệt', route: '/approvals', icon: CheckSquare, badgeType: 'approval' },
@@ -611,12 +645,15 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     this.fetchNotifications();
     this.loadPendingApprovalsCount();
     this.signalRService.startConnection();
+    this.chatSignalRService.startConnection();
+    this.chatTaskService.refreshMyPendingCount();
     this.pollTimer = setInterval(() => this.fetchNotifications(), 30000);
   }
 
   ngOnDestroy(): void {
     if (this.pollTimer) clearInterval(this.pollTimer);
     this.signalRService.stopConnection();
+    this.chatSignalRService.stopConnection();
   }
 
   private updateBreadcrumb(url: string): void {
@@ -627,6 +664,8 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     else if (url.startsWith('/hr/contracts') || url.startsWith('/contracts')) this.currentBreadcrumb.set('Quản lý hợp đồng');
     else if (url.startsWith('/analytics')) this.currentBreadcrumb.set('HR Analytics');
     else if (url.startsWith('/attendance')) this.currentBreadcrumb.set('Bảng chấm công');
+    else if (url.startsWith('/messages')) this.currentBreadcrumb.set('Tin nhắn nội bộ');
+    else if (url.startsWith('/tasks')) this.currentBreadcrumb.set('Công việc (Lark Tasks)');
     else if (url.startsWith('/leaves')) this.currentBreadcrumb.set('Quỹ phép & Ca làm việc');
     else if (url.startsWith('/approvals')) this.currentBreadcrumb.set('Trung tâm phê duyệt');
     else if (url.startsWith('/my-payslips')) this.currentBreadcrumb.set('Phiếu lương của tôi');

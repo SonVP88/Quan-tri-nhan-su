@@ -17,6 +17,7 @@ import {
   CalendarPlus,
   Camera,
   Check,
+  CheckSquare,
   Clock,
   Download,
   FileCheck2,
@@ -33,6 +34,8 @@ import {
   X
 } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
+import { ChatTaskService } from '../../core/services/chat-task.service';
+import { ChatTask } from '../../core/models/chat-task.model';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
 import { ApprovalService } from '../../core/services/approval.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
@@ -313,6 +316,46 @@ Chart.register(...registerables);
 
         <!-- CỘT PHẢI (4/12 ~ 33%) -->
         <div class="lg:col-span-4 space-y-5">
+          <!-- Card Công việc sắp đến hạn -->
+          <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-lark-border flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <lucide-icon [img]="CheckSquareIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
+                <h2 class="text-[14px] font-semibold text-lark-text">Công việc sắp đến hạn</h2>
+              </div>
+              <a routerLink="/tasks" class="text-[12px] font-medium text-lark-primary hover:underline">
+                Xem tất cả →
+              </a>
+            </div>
+            @if (upcomingTasks().length === 0) {
+              <div class="px-5 py-6 text-center text-[12.5px] text-lark-muted">
+                Bạn không có công việc nào sắp đến hạn.
+              </div>
+            } @else {
+              <div class="divide-y divide-lark-border/70">
+                @for (t of upcomingTasks(); track t.id) {
+                  <div class="px-4 py-2.5 flex items-start gap-2.5 hover:bg-lark-rowHover/60 transition-colors">
+                    <button
+                      type="button"
+                      (click)="completeDashboardTask(t)"
+                      class="w-4 h-4 mt-0.5 rounded-full border border-slate-300 hover:border-lark-primary flex items-center justify-center shrink-0"
+                      title="Đánh dấu hoàn thành"
+                    ></button>
+                    <div class="min-w-0 flex-1">
+                      <a [routerLink]="['/tasks']" [queryParams]="{ taskId: t.id }" class="text-[13px] font-medium text-lark-text hover:text-lark-primary line-clamp-1">
+                        {{ t.title }}
+                      </a>
+                      <div class="text-[11.5px] mt-0.5" [ngClass]="t.isOverdue ? 'text-lark-danger font-semibold' : 'text-lark-muted'">
+                        {{ t.dueDate ? (t.dueDate | date:'dd/MM HH:mm') : 'Không có hạn' }}
+                        @if (t.isOverdue) { · Quá hạn }
+                      </div>
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+
           <!-- Card Thông báo & Quy chế công ty -->
           <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
             <div class="px-5 py-3.5 border-b border-lark-border flex items-center justify-between">
@@ -676,6 +719,7 @@ Chart.register(...registerables);
 })
 export class DashboardComponent implements OnInit, OnDestroy {
   private readonly authService = inject(AuthService);
+  private readonly chatTaskService = inject(ChatTaskService);
   private readonly attendanceService = inject(AttendanceLeaveService);
   private readonly approvalService = inject(ApprovalService);
   private readonly coreHrService = inject(CoreHrService);
@@ -773,6 +817,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private charts: Chart[] = [];
 
   readonly announcements = signal<CompanyAnnouncement[]>([]);
+  readonly upcomingTasks = signal<ChatTask[]>([]);
+  readonly CheckSquareIcon = CheckSquare;
   readonly selectedAnnouncement = signal<CompanyAnnouncement | null>(null);
   readonly showAnnouncementModal = signal(false);
   readonly annUploading = signal(false);
@@ -788,6 +834,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.loadNetworkStatus();
     this.loadLeaveBalance();
     this.loadApprovalCenter();
+    this.loadUpcomingTasks();
     this.announcementService.getAll().subscribe((r) => r.success && this.announcements.set(r.data));
     this.adminSettingsService.getPublicSettings().subscribe((r) => {
       if (r.success && r.data) {
@@ -802,6 +849,31 @@ export class DashboardComponent implements OnInit, OnDestroy {
         if (r.success && r.data) setTimeout(() => this.renderCharts(r.data), 0);
       });
     }
+  }
+
+  private loadUpcomingTasks(): void {
+    this.chatTaskService.getTasks({ scope: 'assigned_to_me' }).subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          const open = res.data.items
+            .filter((t) => t.status === 'Todo' || t.status === 'InProgress')
+            .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
+            .slice(0, 5);
+          this.upcomingTasks.set(open);
+        }
+      }
+    });
+  }
+
+  completeDashboardTask(t: ChatTask): void {
+    this.chatTaskService.updateStatus(t.id, 'Done').subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.upcomingTasks.update((list) => list.filter((x) => x.id !== t.id));
+          this.toastService.show('Hoàn thành', `Đã hoàn thành "${t.title}".`, 'success');
+        }
+      }
+    });
   }
 
   ngOnDestroy(): void {

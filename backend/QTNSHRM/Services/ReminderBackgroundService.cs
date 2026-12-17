@@ -26,9 +26,17 @@ public class ReminderBackgroundService : BackgroundService
     {
         _logger.LogInformation("ReminderBackgroundService started.");
 
-        // Wait briefly on startup then run initial scan, afterwards schedule daily at 08:00 AM VN time
+        // Wait briefly on startup then run daily HR reminders & 15-min Task due reminders concurrently
         await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
 
+        await Task.WhenAll(
+            RunDailyLoopAsync(stoppingToken),
+            RunTaskDueReminderLoopAsync(stoppingToken)
+        );
+    }
+
+    private async Task RunDailyLoopAsync(CancellationToken stoppingToken)
+    {
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -44,6 +52,111 @@ public class ReminderBackgroundService : BackgroundService
             _logger.LogInformation("Next HR reminder scan scheduled in {Delay}.", delay);
             await Task.Delay(delay, stoppingToken);
         }
+    }
+
+    private async Task RunTaskDueReminderLoopAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await RunTaskDueRemindersAsync(stoppingToken);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                _logger.LogError(ex, "Error occurred during 15-minute task due reminder scan.");
+            }
+
+            await Task.Delay(TimeSpan.FromMinutes(15), stoppingToken);
+        }
+    }
+
+    private async Task RunTaskDueRemindersAsync(CancellationToken ct)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QTNSHRMDbContext>();
+        var notifHub = scope.ServiceProvider.GetRequiredService<IHubContext<NotificationHub>>();
+        var chatHub = scope.ServiceProvider.GetRequiredService<IHubContext<ChatHub>>();
+
+        var nowUtc = DateTime.UtcNow;
+        var thresholdUtc = nowUtc.AddHours(2);
+
+        var dueTasks = await dbContext.WorkTasks
+            .Where(t => (t.Status == "Todo" || t.Status == "InProgress")
+                        && t.DueDate != null
+                        && t.DueDate <= thresholdUtc
+                        && t.ReminderSentAt == null)
+            .ToListAsync(ct);
+
+        if (dueTasks.Count == 0) return;
+
+        foreach (var t in dueTasks)
+        {
+            var dueVn = t.DueDate!.Value.AddHours(7);
+            var reminderText = t.DueDate.Value <= nowUtc
+                ? $"Nhắc việc: {t.Title} đã quá hạn vào lúc {dueVn:HH:mm dd/MM}"
+                : $"Nhắc việc: {t.Title} sắp đến hạn vào lúc {dueVn:HH:mm dd/MM}";
+
+            var targetUserId = t.AssigneeId ?? t.CreatedBy;
+            var notif = new Notification
+            {
+                UserId = targetUserId,
+                Title = "Nhắc nhở công việc",
+                Message = reminderText,
+                Type = "TaskReminder",
+                ReferenceId = t.Id,
+                ActionUrl = t.SourceRoomId.HasValue ? $"/messages?roomId={t.SourceRoomId.Value}" : "/work-hub",
+                IsRead = false,
+                CreatedAt = nowUtc
+            };
+            dbContext.Notifications.Add(notif);
+
+            if (t.SourceRoomId.HasValue)
+            {
+                var room = await dbContext.ChatRooms.FirstOrDefaultAsync(r => r.Id == t.SourceRoomId.Value && !r.IsDissolved, ct);
+                if (room is not null)
+                {
+                    var botMsg = new ChatMessage
+                    {
+                        RoomId = room.Id,
+                        SenderUserId = null,
+                        IsBotMessage = true,
+                        MessageType = "Text",
+                        Content = $"⏰ {reminderText}",
+                        CreatedAt = nowUtc
+                    };
+                    dbContext.ChatMessages.Add(botMsg);
+                    room.LastMessagePreview = botMsg.Content.Length > 180 ? botMsg.Content[..180] + "..." : botMsg.Content;
+                    room.LastMessageAt = nowUtc;
+                    await dbContext.SaveChangesAsync(ct);
+
+                    await chatHub.Clients.Group($"room_{room.Id}").SendAsync("ReceiveMessage", new Models.ChatMessageDto(
+                        botMsg.Id,
+                        botMsg.RoomId,
+                        null,
+                        "QTNSHRM AI Bot",
+                        null,
+                        true,
+                        "Text",
+                        botMsg.Content,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        botMsg.CreatedAt
+                    ), ct);
+                }
+            }
+
+            t.ReminderSentAt = nowUtc;
+        }
+
+        await dbContext.SaveChangesAsync(ct);
+        await notifHub.Clients.All.SendAsync("NotificationsUpdated", dueTasks.Count, ct);
+        _logger.LogInformation("Sent due reminders for {Count} tasks.", dueTasks.Count);
     }
 
     private async Task RunDailyRemindersAsync(CancellationToken cancellationToken)

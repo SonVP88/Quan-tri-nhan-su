@@ -31,6 +31,9 @@ BEGIN
 END
 GO
 
+DROP TABLE IF EXISTS dbo.ChatMessages;
+DROP TABLE IF EXISTS dbo.ChatRoomMembers;
+DROP TABLE IF EXISTS dbo.ChatRooms;
 DROP TABLE IF EXISTS dbo.AiMessages;
 DROP TABLE IF EXISTS dbo.AiConversations;
 DROP TABLE IF EXISTS dbo.CompanyAnnouncements;
@@ -1024,6 +1027,111 @@ INSERT INTO dbo.CompanyAnnouncements (Title, Content, IsPinned, TargetDepartment
 VALUES
     (N'Quy chế làm việc & Chấm công năm 2026', N'Toàn thể CBNV vui lòng thực hiện chấm công bằng khuôn mặt kết nối Wi-Fi văn phòng trước 08:30 hàng ngày. Trường hợp đi công tác hoặc làm việc tại nhà (WFH), vui lòng tạo đơn trên Trung tâm Phê duyệt trước giờ làm việc.', 1, NULL, 1),
     (N'Thông báo lịch nghỉ lễ & Chuyển phép tồn cuối năm', N'Phép năm còn dư sẽ được chuyển tối đa 05 ngày sang năm mới và sử dụng hết trước ngày 31/03. CBNV có thể theo dõi số phép chuyển trong mục Quỹ phép.', 1, NULL, 4);
+GO
+
+/* ============================================================================
+ * 7. INTERNAL REALTIME CHAT (Lark Messenger)
+ * ============================================================================ */
+CREATE TABLE dbo.ChatRooms (
+    Id                 INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    RoomType           NVARCHAR(20)      NOT NULL DEFAULT N'Direct', -- Direct, Department, Group
+    Name               NVARCHAR(255)     NULL,
+    Description        NVARCHAR(500)     NULL,
+    DepartmentId       INT               NULL REFERENCES dbo.Departments(Id),
+    AvatarUrl          NVARCHAR(500)     NULL,
+    OnlyAdminCanSend   BIT               NOT NULL DEFAULT 0,
+    AllowMemberInvite  BIT               NOT NULL DEFAULT 1,
+    PinnedMessageId    INT               NULL,
+    IsDissolved        BIT               NOT NULL DEFAULT 0,
+    LastMessagePreview NVARCHAR(500)     NULL,
+    LastMessageAt      DATETIME2         NULL,
+    CreatedBy          INT               NULL REFERENCES dbo.Users(Id),
+    CreatedAt          DATETIME2         NOT NULL DEFAULT GETUTCDATE()
+);
+CREATE UNIQUE NONCLUSTERED INDEX UX_ChatRooms_DepartmentId
+    ON dbo.ChatRooms(DepartmentId)
+    WHERE DepartmentId IS NOT NULL;
+
+CREATE TABLE dbo.ChatRoomMembers (
+    Id                INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    RoomId            INT               NOT NULL REFERENCES dbo.ChatRooms(Id) ON DELETE CASCADE,
+    UserId            INT               NOT NULL REFERENCES dbo.Users(Id),
+    MemberRole        NVARCHAR(20)      NOT NULL DEFAULT N'Member', -- Owner, Admin, Member
+    LastReadMessageId INT               NULL,
+    IsMuted           BIT               NOT NULL DEFAULT 0,
+    JoinedAt          DATETIME2         NOT NULL DEFAULT GETUTCDATE(),
+    CONSTRAINT UQ_ChatRoomMembers_Room_User UNIQUE (RoomId, UserId)
+);
+CREATE NONCLUSTERED INDEX IX_ChatRoomMembers_UserId ON dbo.ChatRoomMembers(UserId);
+
+CREATE TABLE dbo.ChatMessages (
+    Id                      INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    RoomId                  INT               NOT NULL REFERENCES dbo.ChatRooms(Id) ON DELETE CASCADE,
+    SenderUserId            INT               NULL REFERENCES dbo.Users(Id),
+    IsBotMessage            BIT               NOT NULL DEFAULT 0,
+    MessageType             NVARCHAR(20)      NOT NULL DEFAULT N'Text', -- Text, Image, File, System, AiActionCard, TaskCard
+    Content                 NVARCHAR(MAX)     NOT NULL,
+    AttachmentsJson         NVARCHAR(MAX)     NULL,
+    MentionedUserIdsJson    NVARCHAR(MAX)     NULL,
+    ReplyToMessageId        INT               NULL REFERENCES dbo.ChatMessages(Id),
+    ActionCardJson          NVARCHAR(MAX)     NULL,
+    ActionRequestedByUserId INT               NULL REFERENCES dbo.Users(Id),
+    ActionStatus            NVARCHAR(20)      NULL, -- Pending, Confirmed, Cancelled
+    IsRecalled              BIT               NOT NULL DEFAULT 0,
+    CreatedAt               DATETIME2         NOT NULL DEFAULT GETUTCDATE()
+);
+CREATE NONCLUSTERED INDEX IX_ChatMessages_RoomId_CreatedAt ON dbo.ChatMessages(RoomId, CreatedAt DESC);
+GO
+
+-- 7.1 Seed Department ChatRooms & Members for all existing Departments
+INSERT INTO dbo.ChatRooms (RoomType, Name, DepartmentId, LastMessagePreview, LastMessageAt, CreatedBy)
+SELECT N'Department', d.DepartmentName, d.Id, N'Nhóm phòng ban đã được khởi tạo', GETUTCDATE(), 1
+FROM dbo.Departments d
+WHERE d.IsActive = 1;
+
+INSERT INTO dbo.ChatRoomMembers (RoomId, UserId, MemberRole)
+SELECT cr.Id, u.Id,
+    CASE WHEN d.ManagerId = e.Id THEN N'Owner' ELSE N'Member' END
+FROM dbo.ChatRooms cr
+JOIN dbo.Departments d ON cr.DepartmentId = d.Id
+JOIN dbo.Employees e ON e.DepartmentId = d.Id AND e.Status <> N'Resigned'
+JOIN dbo.Users u ON u.EmployeeId = e.Id AND u.IsActive = 1
+WHERE cr.RoomType = N'Department';
+GO
+
+/* ============================================================================
+ * 8. CHAT-TO-TASK (Lark Tasks)
+ * ============================================================================ */
+CREATE TABLE dbo.WorkTasks (
+    Id                  INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    Title               NVARCHAR(300)     NOT NULL,
+    Description         NVARCHAR(MAX)     NULL,
+    CreatedBy           INT               NOT NULL REFERENCES dbo.Users(Id),
+    AssigneeId          INT               NULL REFERENCES dbo.Users(Id),
+    FollowerUserIdsJson NVARCHAR(MAX)     NULL,
+    SourceRoomId        INT               NULL REFERENCES dbo.ChatRooms(Id),
+    SourceMessageId     INT               NULL REFERENCES dbo.ChatMessages(Id),
+    Priority            NVARCHAR(20)      NOT NULL DEFAULT N'Medium', -- Low, Medium, High, Urgent
+    Status              NVARCHAR(30)      NOT NULL DEFAULT N'Todo',   -- Todo, InProgress, Done, Cancelled
+    TaskType            NVARCHAR(30)      NOT NULL DEFAULT N'Task',
+    DueDate             DATETIME2         NULL,
+    Deadline            DATE              NULL,
+    CompletedAt         DATETIME2         NULL,
+    ReminderSentAt      DATETIME2         NULL,
+    Source              NVARCHAR(50)      NOT NULL DEFAULT N'Internal',
+    CreatedAt           DATETIME2         NOT NULL DEFAULT GETUTCDATE(),
+    UpdatedAt           DATETIME2         NOT NULL DEFAULT GETUTCDATE()
+);
+CREATE NONCLUSTERED INDEX IX_WorkTasks_Assignee_Status_DueDate ON dbo.WorkTasks(AssigneeId, Status, DueDate);
+CREATE NONCLUSTERED INDEX IX_WorkTasks_SourceMessageId ON dbo.WorkTasks(SourceMessageId) WHERE SourceMessageId IS NOT NULL;
+GO
+
+-- 8.1 Seed 3 WorkTasks mẫu (1 Todo sắp đến hạn, 1 InProgress, 1 Done)
+INSERT INTO dbo.WorkTasks (Title, Description, CreatedBy, AssigneeId, Priority, Status, DueDate, Deadline, Source)
+VALUES
+(N'Hoàn thiện báo cáo nhân sự tuần', N'Tổng hợp số liệu biến động nhân sự và chuyên cần tuần này', 1, COALESCE((SELECT TOP 1 Id FROM dbo.Users WHERE Id > 1 AND IsActive = 1 ORDER BY Id), 1), N'High', N'Todo', DATEADD(MINUTE, 90, GETUTCDATE()), CAST(GETUTCDATE() AS DATE), N'Chat'),
+(N'Rà soát hồ sơ thử việc tháng 12', N'Kiểm tra đánh giá thử việc cho nhân viên mới', 1, COALESCE((SELECT TOP 1 Id FROM dbo.Users WHERE Id > 1 AND IsActive = 1 ORDER BY Id), 1), N'Medium', N'InProgress', DATEADD(DAY, 2, GETUTCDATE()), DATEADD(DAY, 2, CAST(GETUTCDATE() AS DATE)), N'Internal'),
+(N'Cập nhật nội quy làm việc từ xa', N'Ban hành quy chế WFH mới trên cổng nội bộ', 1, 1, N'Low', N'Done', DATEADD(DAY, -1, GETUTCDATE()), DATEADD(DAY, -1, CAST(GETUTCDATE() AS DATE)), N'Internal');
 GO
 
 PRINT N'=== Database initialized successfully! ===';

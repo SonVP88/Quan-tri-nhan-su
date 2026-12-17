@@ -24,7 +24,7 @@ public class AiSettingsData
     public bool EnableAutoFailover { get; set; } = true;
     public List<string> EnabledSkills { get; set; } = new()
     {
-        "nghi-phep", "hoan-ung", "tra-luong", "duyet-don", "soat-luong", "nhac-viec", "hoi-quy-che"
+        "nghi-phep", "hoan-ung", "tra-luong", "duyet-don", "soat-luong", "nhac-viec", "hoi-quy-che", "giao-viec"
     };
     public int DailyLimitPerUser { get; set; } = 50;
 }

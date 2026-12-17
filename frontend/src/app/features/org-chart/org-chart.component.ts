@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import {
   Building2,
   ChevronDown,
@@ -10,6 +10,7 @@ import {
   GitFork,
   ListTree,
   LucideAngularModule,
+  MessageSquare,
   Plus,
   Users,
   ZoomIn,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
+import { ChatSignalRService } from '../../core/services/chat-signalr.service';
 import { ToastService } from '../../core/services/toast.service';
 import { DepartmentTree, EmployeeListItem } from '../../core/models/core-hr.model';
 import {
@@ -230,6 +232,16 @@ import {
                         <lark-badge [variant]="emp.status === 'Official' ? 'success' : 'warning'">
                           {{ emp.status === 'Official' ? 'Chính thức' : 'Thử việc' }}
                         </lark-badge>
+                        @if (emp.userId && emp.userId !== currentUser()?.userId) {
+                          <button
+                            type="button"
+                            (click)="messageEmployee(emp)"
+                            class="px-2.5 py-1 rounded-[6px] text-[12px] font-medium text-lark-text border border-lark-border bg-white hover:bg-lark-rowHover inline-flex items-center gap-1 transition-colors"
+                          >
+                            <lucide-icon [img]="MessageSquareIcon" class="w-3.5 h-3.5 text-lark-primary"></lucide-icon>
+                            Nhắn tin
+                          </button>
+                        }
                         @if (canViewProfiles()) {
                           <a
                             [routerLink]="['/hr/employees', emp.id]"
@@ -357,6 +369,24 @@ export class OrgChartComponent implements OnInit {
   deptForm = { id: 0, departmentCode: '', departmentName: '', parentId: null as number | null, managerId: null as number | null };
 
   readonly canManage = computed(() => this.authService.hasPermission('orgchart.manage'));
+  readonly currentUser = this.authService.currentUser;
+  private readonly router = inject(Router);
+  private readonly chatSignalRService = inject(ChatSignalRService);
+  readonly MessageSquareIcon = MessageSquare;
+
+  messageEmployee(emp: EmployeeListItem): void {
+    if (!emp.userId) return;
+    this.chatSignalRService.getOrCreateDirectRoom(emp.userId).subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          this.router.navigate(['/messages'], { queryParams: { roomId: res.data.id } });
+        }
+      },
+      error: (err) => {
+        this.toastService.show('Lỗi', err?.error?.message || 'Không thể mở hộp thoại.', 'danger');
+      }
+    });
+  }
 
   ngOnInit(): void {
     this.loadTree();

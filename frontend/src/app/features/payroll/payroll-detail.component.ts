@@ -497,6 +497,7 @@ export class PayrollDetailComponent implements OnInit {
         this.calculating.set(false);
         if (res.success) {
           this.payslips.set(res.data);
+          this.period.update((p) => (p && p.status === 'Draft' ? { ...p, status: 'Calculated' } : p));
           this.toastService.show('Thành công', res.message, 'success');
         }
       },

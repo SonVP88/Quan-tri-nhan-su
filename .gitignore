@@ -28,6 +28,14 @@ frontend/.angular/
 npm-debug.log*
 yarn-error.log*
 
+# Playwright E2E Tests & Reports
+frontend/e2e/
+frontend/playwright.config.ts
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/playwright/.cache/
+
 # OS Files
 .DS_Store
 Thumbs.db

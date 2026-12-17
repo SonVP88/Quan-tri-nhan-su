@@ -28,6 +28,7 @@ public class AiAgentController : ControllerBase
     private readonly ILlmRouterService _llmRouter;
     private readonly IApprovalService _approvalService;
     private readonly IHubContext<NotificationHub>? _hubContext;
+    private readonly IChatService? _chatService;
 
     public AiAgentController(
         QTNSHRMDbContext dbContext,
@@ -35,7 +36,8 @@ public class AiAgentController : ControllerBase
         ILlmClientFactory clientFactory,
         ILlmRouterService llmRouter,
         IApprovalService approvalService,
-        IHubContext<NotificationHub>? hubContext = null)
+        IHubContext<NotificationHub>? hubContext = null,
+        IChatService? chatService = null)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
@@ -43,6 +45,7 @@ public class AiAgentController : ControllerBase
         _llmRouter = llmRouter;
         _approvalService = approvalService;
         _hubContext = hubContext;
+        _chatService = chatService;
     }
 
     [HttpGet("active-model")]
@@ -391,6 +394,28 @@ public class AiAgentController : ControllerBase
                     }
                 }
                 executionResult = new { sentCount = createdIds.Count };
+                break;
+            }
+            case "SendDirectMessage":
+            {
+                if (_chatService is null)
+                    throw new AppException("Dịch vụ Chat nội bộ chưa được kích hoạt.");
+                var targetUid = payload.GetProperty("targetUserId").GetInt32();
+                var messageText = payload.GetProperty("message").GetString() ?? "";
+                var (dmRoomId, dmMsg) = await _chatService.SendDirectMessageAsync(userId, targetUid, messageText, cancellationToken);
+                executionResult = new { roomId = dmRoomId, messageId = dmMsg.Id };
+                break;
+            }
+            case "CreateTask":
+            {
+                var taskSvc = HttpContext.RequestServices.GetRequiredService<IChatTaskService>();
+                var title = payload.GetProperty("title").GetString() ?? "";
+                var assigneeUid = payload.GetProperty("assigneeUserId").GetInt32();
+                var priority = payload.TryGetProperty("priority", out var pEl) ? pEl.GetString() : "Medium";
+                var desc = payload.TryGetProperty("description", out var dEl) ? dEl.GetString() : null;
+                DateTime? dueDate = payload.TryGetProperty("dueDate", out var ddEl) && ddEl.ValueKind == JsonValueKind.String && DateTime.TryParse(ddEl.GetString(), out var dt) ? dt : null;
+                var created = await taskSvc.CreateTaskAsUserAsync(userId, new CreateChatTaskRequest(title, desc, assigneeUid, null, null, null, priority, dueDate), cancellationToken);
+                executionResult = new { taskId = created.Id, title = created.Title, status = created.Status };
                 break;
             }
             default:

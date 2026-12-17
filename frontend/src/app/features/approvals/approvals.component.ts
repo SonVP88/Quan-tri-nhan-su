@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import {
   Banknote,
   Briefcase,
@@ -18,6 +19,7 @@ import {
   Home,
   Info,
   Laptop,
+  MessageSquare,
   Paperclip,
   Plane,
   Plus,
@@ -47,6 +49,7 @@ import { ApprovalService } from '../../core/services/approval.service';
 import { AdminSettingsService } from '../../core/services/admin-settings.service';
 import { AuthService } from '../../core/services/auth.service';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
+import { ChatSignalRService } from '../../core/services/chat-signalr.service';
 import { ToastService } from '../../core/services/toast.service';
 import { ConfirmModalComponent } from '../../shared/components/confirm-modal/confirm-modal.component';
 import {
@@ -302,6 +305,14 @@ interface ApprovalTemplate {
                   <lark-badge [variant]="statusVariant(selectedRequest()!.status)">
                     {{ statusLabel(selectedRequest()!.status) }}
                   </lark-badge>
+                  <button
+                    type="button"
+                    (click)="messageRequester()"
+                    class="h-[30px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-text inline-flex items-center gap-1"
+                  >
+                    <lucide-icon [img]="MessageSquareIcon" class="w-3.5 h-3.5 text-lark-primary"></lucide-icon>
+                    Nhắn tin
+                  </button>
                   <button
                     type="button"
                     (click)="exportSelectedPdf()"
@@ -1063,6 +1074,8 @@ export class ApprovalsComponent implements OnInit {
   private readonly adminSettingsService = inject(AdminSettingsService);
   private readonly leaveService = inject(AttendanceLeaveService);
   private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly chatSignalRService = inject(ChatSignalRService);
   private readonly toastService = inject(ToastService);
 
   readonly PlusIcon = Plus;
@@ -1082,6 +1095,22 @@ export class ApprovalsComponent implements OnInit {
   readonly WalletIcon = Wallet;
   readonly DownloadIcon = Download;
   readonly XIcon = X;
+  readonly MessageSquareIcon = MessageSquare;
+
+  messageRequester(): void {
+    const req = this.selectedRequest();
+    if (!req?.requesterId) return;
+    this.chatSignalRService.getOrCreateDirectRoomByEmployee(req.requesterId).subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          this.router.navigate(['/messages'], { queryParams: { roomId: res.data.id } });
+        }
+      },
+      error: (err) => {
+        this.toastService.show('Lỗi', err?.error?.message || 'Không thể mở hộp thoại.', 'danger');
+      }
+    });
+  }
 
   readonly templates: ApprovalTemplate[] = [
     { type: 'Leave', category: 'Attendance', title: 'Xin nghỉ phép', desc: 'Nghỉ phép năm, nghỉ ốm, nghỉ không lương', icon: CalendarPlus, iconBg: 'bg-blue-50', iconColor: 'text-blue-600' },
