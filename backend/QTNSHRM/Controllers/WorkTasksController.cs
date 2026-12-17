@@ -120,5 +120,32 @@ public class WorkTasksController : ControllerBase
         await _service.DeleteChecklistItemAsync(id, itemId, ct);
         return Ok(ApiResponse<object>.Ok(new { ok = true }));
     }
+
+    [HttpGet("dashboard")]
+    public async Task<ActionResult<ApiResponse<WorkHubDashboardDto>>> GetDashboard(CancellationToken ct)
+        => Ok(ApiResponse<WorkHubDashboardDto>.Ok(await _service.GetDashboardAsync(ct)));
+
+    [HttpPost("tasks/{id:int}/trigger-recurrence")]
+    public async Task<ActionResult<ApiResponse<WorkTaskDto>>> TriggerRecurrence(int id, CancellationToken ct)
+        => Ok(ApiResponse<WorkTaskDto>.Ok(await _service.TriggerRecurrenceAsync(id, ct), "Đã tạo kỳ lặp mới cho công việc."));
+
+    [HttpGet("automations")]
+    public async Task<ActionResult<ApiResponse<List<WorkTaskAutomationDto>>>> GetAutomations(CancellationToken ct)
+        => Ok(ApiResponse<List<WorkTaskAutomationDto>>.Ok(await _service.GetAutomationsAsync(ct)));
+
+    [HttpPost("automations")]
+    public async Task<ActionResult<ApiResponse<WorkTaskAutomationDto>>> CreateAutomation([FromBody] CreateWorkTaskAutomationRequest r, CancellationToken ct)
+        => Ok(ApiResponse<WorkTaskAutomationDto>.Ok(await _service.CreateAutomationAsync(r, ct), "Đã tạo quy tắc tự động hóa."));
+
+    [HttpPut("automations/{id:int}/toggle")]
+    public async Task<ActionResult<ApiResponse<WorkTaskAutomationDto>>> ToggleAutomation(int id, CancellationToken ct)
+        => Ok(ApiResponse<WorkTaskAutomationDto>.Ok(await _service.ToggleAutomationAsync(id, ct), "Đã cập nhật trạng thái quy tắc."));
+
+    [HttpDelete("automations/{id:int}")]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteAutomation(int id, CancellationToken ct)
+    {
+        await _service.DeleteAutomationAsync(id, ct);
+        return Ok(ApiResponse<object>.Ok(new { ok = true }, "Đã xóa quy tắc tự động hóa."));
+    }
 }
 

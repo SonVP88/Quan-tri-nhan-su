@@ -57,7 +57,7 @@ public static class Permissions
         {
             EmployeesView, OrgChartView, ContractsView,
             AttendanceView, AttendanceManage,
-            ApprovalsView, ApprovalsSubmit,
+            ApprovalsView, ApprovalsSubmit, ApprovalsApprove,
             PayrollViewSelf, PayrollManage, AnalyticsView
         },
         "Manager" => new[]

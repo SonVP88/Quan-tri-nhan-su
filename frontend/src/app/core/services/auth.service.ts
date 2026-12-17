@@ -89,6 +89,14 @@ export class AuthService {
     return localStorage.getItem(TOKEN_KEY);
   }
 
+  updateStoredLanguage(lang: 'vi' | 'en'): void {
+    const user = this._currentUser();
+    if (!user) return;
+    const updated = { ...user, preferredLanguage: lang };
+    this._currentUser.set(updated);
+    localStorage.setItem(USER_KEY, JSON.stringify(updated));
+  }
+
   getRefreshToken(): string | null {
     return localStorage.getItem(REFRESH_TOKEN_KEY);
   }

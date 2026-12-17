@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <Content Include="..\..\database\init_lark_hrm.sql" Link="database\init_lark_hrm.sql" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="Resources\Localization\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

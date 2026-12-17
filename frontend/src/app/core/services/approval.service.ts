@@ -7,6 +7,7 @@ import {
   ApprovalCenterResponse,
   ApprovalDelegationItem,
   ApprovalRequestItem,
+  ApproverCandidateItem,
   AttachmentItem,
   NotificationItem,
   PreviewApprovalFlowResponse
@@ -95,5 +96,36 @@ export class ApprovalService {
       results: { requestId: number; requestCode: string; success: boolean; message: string }[];
     }>>(`${this.baseUrl}/approvals/batch-action`, { requestIds, action, comment });
   }
-}
 
+  transferStep(id: number, targetEmployeeId: number, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
+    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/transfer`, { targetEmployeeId, comment });
+  }
+
+  returnStep(id: number, targetStepOrder?: number, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
+    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/return`, { targetStepOrder, comment });
+  }
+
+  addApprover(id: number, targetEmployeeId: number, afterStepOrder?: number, stepRole?: string, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
+    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/add-approver`, {
+      targetEmployeeId,
+      afterStepOrder,
+      stepRole,
+      comment
+    });
+  }
+
+  removeApprover(id: number, stepId: number, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
+    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/remove-approver`, { stepId, comment });
+  }
+
+  getApproverCandidates(): Observable<ApiResponse<ApproverCandidateItem[]>> {
+    return this.http.get<ApiResponse<ApproverCandidateItem[]>>(`${this.baseUrl}/approvals/approver-candidates`);
+  }
+
+  handoverApprovals(fromEmployeeId: number, toEmployeeId: number): Observable<ApiResponse<{ transferredSteps: number; affectedRequests: number }>> {
+    return this.http.post<ApiResponse<{ transferredSteps: number; affectedRequests: number }>>(`${this.baseUrl}/approvals/handover`, {
+      fromEmployeeId,
+      toEmployeeId
+    });
+  }
+}

@@ -122,6 +122,9 @@ public class WorkTaskRequest
     public int? ProjectId { get; set; }
     public int? PhaseId { get; set; }
     public string? Source { get; set; }
+    public string? RecurrenceRule { get; set; }
+    public int? RecurrenceInterval { get; set; }
+    public string? CustomFieldsJson { get; set; }
 }
 
 public class WorkTaskStatusRequest
@@ -178,7 +181,43 @@ public class WorkTaskDto
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
+    public string? RecurrenceRule { get; set; }
+    public int RecurrenceInterval { get; set; } = 1;
+    public string? CustomFieldsJson { get; set; }
 }
+
+public record WorkHubDashboardDto(
+    int TotalTasks,
+    int TodoCount,
+    int InProgressCount,
+    int ReviewCount,
+    int DoneCount,
+    int OverdueCount,
+    double CompletionRate,
+    Dictionary<string, int> ByPriority,
+    List<WorkHubProjectProgressDto> ProjectProgress
+);
+
+public record WorkHubProjectProgressDto(int ProjectId, string ProjectName, int Total, int Done);
+
+public record WorkTaskAutomationDto(
+    int Id,
+    string Name,
+    string TriggerEvent,
+    string? ConditionStatus,
+    string ActionType,
+    string? ActionPayloadJson,
+    bool IsActive,
+    DateTime CreatedAt
+);
+
+public record CreateWorkTaskAutomationRequest(
+    string Name,
+    string TriggerEvent,
+    string? ConditionStatus,
+    string ActionType,
+    string? ActionPayloadJson = null
+);
 
 public class WorkTaskCommentDto
 {

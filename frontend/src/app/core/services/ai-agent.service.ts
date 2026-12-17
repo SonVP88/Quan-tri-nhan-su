@@ -175,13 +175,19 @@ export class AiAgentService {
     signal?: AbortSignal
   ): Promise<void> {
     const token = this.authService.getAccessToken();
+    const rawLang = (typeof document !== 'undefined' && document.documentElement.lang)
+      || (typeof localStorage !== 'undefined' && localStorage.getItem('lark_hrm_lang'))
+      || 'vi';
+    const lang = rawLang.startsWith('en') ? 'en' : 'vi';
+
     const res = await fetch(`${this.baseUrl}/chat/stream`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Accept-Language': lang,
         ...(token ? { Authorization: `Bearer ${token}` } : {})
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, language: lang }),
       signal
     });
 
@@ -268,6 +274,38 @@ export class AiAgentService {
     dailyLimitPerUser: number;
   }): Observable<ApiResponse<AiGeneralSettings>> {
     return this.http.put<ApiResponse<AiGeneralSettings>>(`${this.adminUrl}/settings`, payload);
+  }
+
+  getQuota(): Observable<ApiResponse<{ dailyLimit: number; usedToday: number; remainingToday: number; totalCreditsUsed: number }>> {
+    return this.http.get<ApiResponse<{ dailyLimit: number; usedToday: number; remainingToday: number; totalCreditsUsed: number }>>(`${this.baseUrl}/quota`);
+  }
+
+  getKnowledge(): Observable<ApiResponse<any[]>> {
+    return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/knowledge`);
+  }
+
+  searchKnowledge(query: string): Observable<ApiResponse<any[]>> {
+    return this.http.post<ApiResponse<any[]>>(`${this.baseUrl}/knowledge/search`, { query });
+  }
+
+  getMemories(): Observable<ApiResponse<any[]>> {
+    return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/memory`);
+  }
+
+  upsertMemory(memoryKey: string, memoryValue: string): Observable<ApiResponse<any>> {
+    return this.http.put<ApiResponse<any>>(`${this.baseUrl}/memory`, { memoryKey, memoryValue });
+  }
+
+  getMcpContext(): Observable<ApiResponse<any>> {
+    return this.http.get<ApiResponse<any>>(`${this.baseUrl}/mcp/context`);
+  }
+
+  evaluateWorkflowNode(payload: { requestId?: number; requestType: string; title: string; reason?: string; amount?: number }): Observable<ApiResponse<any>> {
+    return this.http.post<ApiResponse<any>>(`${this.baseUrl}/workflow-node/evaluate`, payload);
+  }
+
+  getAiAuditLogs(): Observable<ApiResponse<any[]>> {
+    return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/audit`);
   }
 }
 

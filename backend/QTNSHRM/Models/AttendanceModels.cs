@@ -6,7 +6,9 @@ public record CheckInRequest(
     double? Longitude = null,
     string? Notes = null,
     string? PhotoBase64 = null,
-    double[]? FaceDescriptor = null
+    double[]? FaceDescriptor = null,
+    int? ShiftId = null,
+    string? WifiBssid = null
 );
 
 public record CheckOutRequest(
@@ -14,7 +16,8 @@ public record CheckOutRequest(
     double? Longitude = null,
     string? Notes = null,
     string? PhotoBase64 = null,
-    double[]? FaceDescriptor = null
+    double[]? FaceDescriptor = null,
+    string? WifiBssid = null
 );
 
 public record AttendanceLogDto(
@@ -80,7 +83,8 @@ public record OfficeLocationDto(
     int RadiusMeters,
     bool RequireFaceMatch,
     decimal FaceMatchThreshold,
-    bool IsActive
+    bool IsActive,
+    IReadOnlyList<string>? WifiBssids = null
 );
 
 public record UpsertOfficeLocationRequest(
@@ -92,7 +96,8 @@ public record UpsertOfficeLocationRequest(
     int RadiusMeters = 200,
     bool RequireFaceMatch = true,
     decimal FaceMatchThreshold = 80.00m,
-    bool IsActive = true
+    bool IsActive = true,
+    IReadOnlyList<string>? WifiBssids = null
 );
 
 public record NetworkCheckDto(
@@ -136,3 +141,82 @@ public record ManualAttendanceLogRequest(
     string? Notes
 );
 
+public record AttendanceGroupShiftDto(
+    int Id,
+    int WorkShiftId,
+    string ShiftCode,
+    string ShiftName,
+    string StartTime,
+    string EndTime,
+    bool IsDefault
+);
+
+public record AttendanceGroupScheduleDayDto(
+    int DayOfWeek,
+    bool IsWorkingDay,
+    int? WorkShiftId,
+    string? ShiftName
+);
+
+public record AttendanceGroupMemberDto(
+    int EmployeeId,
+    string EmployeeCode,
+    string FullName,
+    string DepartmentName
+);
+
+public record AttendanceGroupDto(
+    int Id,
+    string GroupCode,
+    string GroupName,
+    string? Description,
+    string Timezone,
+    bool? RequireFaceMatch,
+    decimal? FaceMatchThreshold,
+    bool? RequireOfficeNetwork,
+    bool? AllowWfhBypassNetwork,
+    bool? AllowGps,
+    bool? AllowWifi,
+    bool AllowMultiplePunches,
+    bool RequireOvertimeApproval,
+    bool IsActive,
+    IReadOnlyList<AttendanceGroupShiftDto> Shifts,
+    IReadOnlyList<AttendanceGroupScheduleDayDto> Schedule,
+    IReadOnlyList<AttendanceGroupMemberDto> Members
+);
+
+public record UpsertAttendanceGroupRequest(
+    string GroupCode,
+    string GroupName,
+    string? Description = null,
+    string Timezone = "Asia/Ho_Chi_Minh",
+    bool? RequireFaceMatch = null,
+    decimal? FaceMatchThreshold = null,
+    bool? RequireOfficeNetwork = null,
+    bool? AllowWfhBypassNetwork = null,
+    bool? AllowGps = null,
+    bool? AllowWifi = null,
+    bool AllowMultiplePunches = true,
+    bool RequireOvertimeApproval = true,
+    bool IsActive = true,
+    IReadOnlyList<int>? ShiftIds = null,
+    int? DefaultShiftId = null,
+    IReadOnlyList<int>? EmployeeIds = null,
+    IReadOnlyList<UpsertAttendanceGroupScheduleDay>? Schedule = null
+);
+
+public record UpsertAttendanceGroupScheduleDay(
+    int DayOfWeek,
+    bool IsWorkingDay,
+    int? WorkShiftId = null
+);
+
+public record AttendanceAnomalyDto(
+    int EmployeeId,
+    string EmployeeCode,
+    string FullName,
+    DateOnly WorkDate,
+    string Type,
+    string Detail,
+    string Status
+);

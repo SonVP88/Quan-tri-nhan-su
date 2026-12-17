@@ -14,7 +14,34 @@ public class AuditLogInterceptor : SaveChangesInterceptor
         typeof(Employee),
         typeof(Contract),
         typeof(AttendanceLog),
-        typeof(Payslip)
+        typeof(Payslip),
+        typeof(Role),
+        typeof(User),
+        typeof(ApprovalRequest),
+        typeof(ApprovalStep),
+        typeof(ApprovalDelegation),
+        typeof(WorkProject),
+        typeof(WorkProjectPhase),
+        typeof(WorkTask),
+        typeof(WorkTaskAssignee),
+        typeof(WorkTaskComment),
+        typeof(WorkTaskChecklistItem),
+        typeof(ChatRoom),
+        typeof(ChatRoomMember),
+        typeof(ChatMessage)
+    };
+
+    // Không ghi giá trị nhạy cảm/khối lượng lớn vào AuditLog
+    private static readonly HashSet<string> ExcludedProperties = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PasswordHash",
+        "RefreshToken",
+        "PasswordResetToken",
+        "FaceDescriptorJson",
+        "Content",
+        "AttachmentsJson",
+        "MentionedUserIdsJson",
+        "ActionCardJson"
     };
 
     private readonly ICurrentUserProvider _currentUser;
@@ -112,6 +139,8 @@ public class AuditLogInterceptor : SaveChangesInterceptor
                     continue;
 
                 var propName = prop.Metadata.Name;
+                if (ExcludedProperties.Contains(propName))
+                    continue;
                 switch (entry.State)
                 {
                     case EntityState.Added:
@@ -143,4 +172,3 @@ public class AuditLogInterceptor : SaveChangesInterceptor
         public Dictionary<string, object?> NewValues { get; } = new();
     }
 }
-

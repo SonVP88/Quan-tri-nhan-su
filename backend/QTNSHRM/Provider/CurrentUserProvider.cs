@@ -8,25 +8,26 @@ public interface ICurrentUserProvider
     int? EmployeeId { get; }
     string? Email { get; }
     string? Role { get; }
+    string? DataScope { get; }
     string? IpAddress { get; }
     string? UserAgent { get; }
     IReadOnlyList<string> Permissions { get; }
-    void SetScopeOverride(int userId, int? employeeId, string role, IReadOnlyList<string> permissions);
+    void SetScopeOverride(int userId, int? employeeId, string role, IReadOnlyList<string> permissions, string? dataScope = null);
 }
 
 public class CurrentUserProvider : ICurrentUserProvider
 {
     private readonly IHttpContextAccessor _httpContextAccessor;
-    private (int UserId, int? EmployeeId, string Role, IReadOnlyList<string> Permissions)? _override;
+    private (int UserId, int? EmployeeId, string Role, IReadOnlyList<string> Permissions, string? DataScope)? _override;
 
     public CurrentUserProvider(IHttpContextAccessor httpContextAccessor)
     {
         _httpContextAccessor = httpContextAccessor;
     }
 
-    public void SetScopeOverride(int userId, int? employeeId, string role, IReadOnlyList<string> permissions)
+    public void SetScopeOverride(int userId, int? employeeId, string role, IReadOnlyList<string> permissions, string? dataScope = null)
     {
-        _override = (userId, employeeId, role, permissions);
+        _override = (userId, employeeId, role, permissions, dataScope);
     }
 
     public int? UserId
@@ -56,6 +57,9 @@ public class CurrentUserProvider : ICurrentUserProvider
         ?? _httpContextAccessor.HttpContext?.User?.FindFirstValue("Role")
         ?? _httpContextAccessor.HttpContext?.User?.FindFirstValue(ClaimTypes.Role);
 
+    public string? DataScope => _override?.DataScope
+        ?? _httpContextAccessor.HttpContext?.User?.FindFirstValue("DataScope");
+
     public string? IpAddress
     {
         get
@@ -82,4 +86,3 @@ public class CurrentUserProvider : ICurrentUserProvider
             .Select(c => c.Value)
             .ToList() ?? [];
 }
-

@@ -94,5 +94,81 @@ public class LeavesController : ControllerBase
 
         return Ok(ApiResponse<ValidateLeaveBalanceResponse>.Ok(result, result.Message));
     }
+
+    [HttpGet("policies")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<LeavePolicyDto>>>> GetPolicies(CancellationToken cancellationToken)
+    {
+        var data = await _leaveService.GetPoliciesAsync(cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<LeavePolicyDto>>.Ok(data));
+    }
+
+    [HttpPost("policies")]
+    [RequirePermission(Permissions.EmployeesManage)]
+    public async Task<ActionResult<ApiResponse<LeavePolicyDto>>> CreatePolicy(
+        [FromBody] UpsertLeavePolicyRequest request,
+        CancellationToken cancellationToken)
+    {
+        var created = await _leaveService.UpsertPolicyAsync(null, request, cancellationToken);
+        return Ok(ApiResponse<LeavePolicyDto>.Ok(created, "Tạo chính sách phép thành công."));
+    }
+
+    [HttpPut("policies/{id:int}")]
+    [RequirePermission(Permissions.EmployeesManage)]
+    public async Task<ActionResult<ApiResponse<LeavePolicyDto>>> UpdatePolicy(
+        int id,
+        [FromBody] UpsertLeavePolicyRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _leaveService.UpsertPolicyAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<LeavePolicyDto>.Ok(updated, "Cập nhật chính sách phép thành công."));
+    }
+
+    [HttpDelete("policies/{id:int}")]
+    [RequirePermission(Permissions.EmployeesManage)]
+    public async Task<ActionResult<ApiResponse<object>>> DeletePolicy(int id, CancellationToken cancellationToken)
+    {
+        await _leaveService.DeletePolicyAsync(id, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { }, "Đã xóa chính sách phép."));
+    }
+
+    [HttpGet("ledger")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<LeaveLedgerDto>>>> GetLedger(
+        [FromQuery] int? employeeId = null,
+        [FromQuery] int? year = null,
+        [FromQuery] int? leaveTypeId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var data = await _leaveService.GetLedgerAsync(employeeId, year, leaveTypeId, cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<LeaveLedgerDto>>.Ok(data));
+    }
+
+    [HttpGet("holidays")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<HolidayCalendarItemDto>>>> GetHolidays(
+        [FromQuery] int? year = null,
+        CancellationToken cancellationToken = default)
+    {
+        var data = await _leaveService.GetHolidaysAsync(year, cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<HolidayCalendarItemDto>>.Ok(data));
+    }
+
+    [HttpPost("holidays")]
+    [RequirePermission(Permissions.EmployeesManage)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<HolidayCalendarItemDto>>>> UpsertHoliday(
+        [FromBody] HolidayCalendarItemDto request,
+        CancellationToken cancellationToken)
+    {
+        var data = await _leaveService.UpsertHolidayAsync(request, cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<HolidayCalendarItemDto>>.Ok(data, "Cập nhật lịch nghỉ lễ thành công."));
+    }
+
+    [HttpDelete("holidays/{date}")]
+    [RequirePermission(Permissions.EmployeesManage)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<HolidayCalendarItemDto>>>> DeleteHoliday(
+        string date,
+        CancellationToken cancellationToken)
+    {
+        var data = await _leaveService.DeleteHolidayAsync(date, cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<HolidayCalendarItemDto>>.Ok(data, "Đã xóa ngày nghỉ lễ."));
+    }
 }
 

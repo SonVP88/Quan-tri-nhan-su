@@ -19,6 +19,7 @@ public class AnalyticsController : ControllerBase
     }
 
     [HttpGet("dashboard")]
+    [RequirePermission(Permissions.AnalyticsView)]
     public async Task<ActionResult<ApiResponse<HrAnalyticsDashboardDto>>> GetDashboard(
         [FromQuery] int? year = null,
         [FromQuery] int? month = null,
@@ -29,4 +30,3 @@ public class AnalyticsController : ControllerBase
         return Ok(ApiResponse<HrAnalyticsDashboardDto>.Ok(data));
     }
 }
-

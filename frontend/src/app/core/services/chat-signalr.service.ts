@@ -438,5 +438,27 @@ export class ChatSignalRService {
       return [room, ...others];
     });
   }
+
+  toggleReaction(messageId: number, emoji: string): Observable<ApiResponse<any[]>> {
+    return this.http.post<ApiResponse<any[]>>(`${this.baseUrl}/messages/${messageId}/reactions`, { emoji });
+  }
+
+  getThread(roomId: number, messageId: number): Observable<ApiResponse<{ parent: ChatMessage; replies: ChatMessage[] }>> {
+    return this.http.get<ApiResponse<{ parent: ChatMessage; replies: ChatMessage[] }>>(
+      `${this.baseUrl}/rooms/${roomId}/messages/${messageId}/thread`
+    );
+  }
+
+  searchMessages(roomId: number, q: string): Observable<ApiResponse<ChatMessage[]>> {
+    const params = new HttpParams().set('q', q);
+    return this.http.get<ApiResponse<ChatMessage[]>>(`${this.baseUrl}/rooms/${roomId}/search`, { params });
+  }
+
+  summarizeRoom(roomId: number): Observable<ApiResponse<{ roomId: number; messageCount: number; summary: string; generatedAt: string }>> {
+    return this.http.post<ApiResponse<{ roomId: number; messageCount: number; summary: string; generatedAt: string }>>(
+      `${this.baseUrl}/rooms/${roomId}/ai-summary`,
+      {}
+    );
+  }
 }
 

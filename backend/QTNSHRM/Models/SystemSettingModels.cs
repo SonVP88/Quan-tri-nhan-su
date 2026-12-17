@@ -10,6 +10,7 @@ public class CompanyProfileSettings
     public string Address { get; set; } = "Tầng 12, Tòa nhà TechHub, Cầu Giấy, Hà Nội";
     public string LogoUrl { get; set; } = "";
     public string Hotline { get; set; } = "1900 6868";
+    public string DefaultLanguage { get; set; } = "vi";
 }
 
 public class CompanySmtpSettings
@@ -44,6 +45,10 @@ public class AttendanceRulesSettings
     public int AnnualLeaveSeniorityYears { get; set; } = 5;
     public decimal MaxLeaveCarryOverDays { get; set; } = 5m;
     public string CarryOverExpireMonthDay { get; set; } = "03-31";
+    public decimal OtMaxHoursPerDay { get; set; } = 4m;
+    public decimal OtMaxHoursPerMonth { get; set; } = 40m;
+    public bool OtRequireBeforehand { get; set; } = false;
+    public int CompOffExpiryDays { get; set; } = 90;
     public List<HolidayRuleItem> Holidays { get; set; } = new();
 }
 
@@ -51,6 +56,18 @@ public class ApprovalTemplateRuleItem
 {
     public string RequestType { get; set; } = string.Empty;
     public bool IsEnabled { get; set; } = true;
+    public List<string>? Steps { get; set; }
+    public List<string>? AutoCcRoles { get; set; }
+    public List<ApprovalFormFieldRule>? FormFields { get; set; }
+}
+
+public class ApprovalFormFieldRule
+{
+    public string Key { get; set; } = string.Empty;
+    public string Label { get; set; } = string.Empty;
+    public string FieldType { get; set; } = "text"; // text | textarea | number | date | select | checkbox
+    public bool Required { get; set; }
+    public List<string> Options { get; set; } = new();
 }
 
 public class FinanceTierRule
@@ -63,19 +80,19 @@ public class ApprovalWorkflowRulesSettings
 {
     public List<ApprovalTemplateRuleItem> Templates { get; set; } = new()
     {
-        new() { RequestType = "Leave", IsEnabled = true },
-        new() { RequestType = "OT", IsEnabled = true },
-        new() { RequestType = "LateEarly", IsEnabled = true },
-        new() { RequestType = "AttendanceFix", IsEnabled = true },
-        new() { RequestType = "WFH", IsEnabled = true },
-        new() { RequestType = "BusinessTrip", IsEnabled = true },
-        new() { RequestType = "Payment", IsEnabled = true },
-        new() { RequestType = "Reimbursement", IsEnabled = true },
-        new() { RequestType = "CashAdvance", IsEnabled = true },
-        new() { RequestType = "Recruitment", IsEnabled = true },
-        new() { RequestType = "Resignation", IsEnabled = true },
-        new() { RequestType = "Purchase", IsEnabled = true },
-        new() { RequestType = "General", IsEnabled = true }
+        new() { RequestType = "Leave", IsEnabled = true, Steps = new() { "DirectManager", "HR" }, AutoCcRoles = new() { "HR" } },
+        new() { RequestType = "OT", IsEnabled = true, Steps = new() { "DirectManager", "HR" }, AutoCcRoles = new() },
+        new() { RequestType = "LateEarly", IsEnabled = true, Steps = new() { "DirectManager", "HR" }, AutoCcRoles = new() },
+        new() { RequestType = "AttendanceFix", IsEnabled = true, Steps = new() { "DirectManager", "HR" }, AutoCcRoles = new() },
+        new() { RequestType = "WFH", IsEnabled = true, Steps = new() { "DirectManager" }, AutoCcRoles = new() { "HR" } },
+        new() { RequestType = "BusinessTrip", IsEnabled = true, Steps = new() { "DirectManager", "HR", "SuperAdmin" }, AutoCcRoles = new() { "CB" } },
+        new() { RequestType = "Payment", IsEnabled = true, Steps = new() { "DirectManager", "CB" }, AutoCcRoles = new() },
+        new() { RequestType = "Reimbursement", IsEnabled = true, Steps = new() { "DirectManager", "CB" }, AutoCcRoles = new() },
+        new() { RequestType = "CashAdvance", IsEnabled = true, Steps = new() { "DirectManager", "CB" }, AutoCcRoles = new() },
+        new() { RequestType = "Recruitment", IsEnabled = true, Steps = new() { "DirectManager", "HR", "SuperAdmin" }, AutoCcRoles = new() },
+        new() { RequestType = "Resignation", IsEnabled = true, Steps = new() { "DirectManager", "HR", "SuperAdmin" }, AutoCcRoles = new() },
+        new() { RequestType = "Purchase", IsEnabled = true, Steps = new() { "DirectManager", "CB" }, AutoCcRoles = new() },
+        new() { RequestType = "General", IsEnabled = true, Steps = new() { "DirectManager" }, AutoCcRoles = new() }
     };
     public int LeaveManagerMaxDays { get; set; } = 2;
     public decimal OtManagerMaxHours { get; set; } = 4m;
@@ -89,6 +106,20 @@ public class ApprovalWorkflowRulesSettings
     };
     public bool AllowDelegation { get; set; } = true;
     public bool AutoMergeDuplicateApprover { get; set; } = true;
+
+    /// <summary>
+    /// Auto-trigger sau khi đơn đi đến trạng thái cuối.
+    /// Hiện hỗ trợ Event: Approved | Rejected | Withdrawn; Action: NotifyRoles.
+    /// </summary>
+    public List<ApprovalAutoTriggerRule> AutoTriggers { get; set; } = new();
+}
+
+public class ApprovalAutoTriggerRule
+{
+    public string Event { get; set; } = "Approved";
+    public string Action { get; set; } = "NotifyRoles";
+    public List<string> Roles { get; set; } = new();
+    public string? Message { get; set; }
 }
 
 public class TaxBracketRule
@@ -119,6 +150,7 @@ public class PayrollRulesSettings
     public decimal PersonalDeduction { get; set; } = 11_000_000m;
     public decimal DependentDeduction { get; set; } = 4_400_000m;
     public decimal ProbationDefaultRate { get; set; } = 85m;
+    public bool RequireLockedAttendance { get; set; } = true;
     public decimal FlatTaxThreshold { get; set; } = 2_000_000m;
     public decimal FlatTaxRate { get; set; } = 10m;
     public decimal OtWeekdayRate { get; set; } = 150m;
@@ -205,4 +237,3 @@ public class UpsertRoleRequestValidator : AbstractValidator<UpsertRoleRequest>
             .WithMessage("DataScope chỉ chấp nhận All, DepartmentSubtree hoặc Self.");
     }
 }
-

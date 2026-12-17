@@ -76,6 +76,7 @@ public record HrFinalizeProbationRequest(
     bool Approved,
     decimal? FinalBaseSalary = null,
     decimal? FinalInsuranceSalary = null,
-    string? HrNote = null
+    string? HrNote = null,
+    DateOnly? OfficialEffectiveDate = null
 );
 

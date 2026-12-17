@@ -23,17 +23,20 @@ public class AuthService : IAuthService
     private readonly IJwtProvider _jwtProvider;
     private readonly JwtSettings _jwtSettings;
     private readonly IEmailService? _emailService;
+    private readonly IMessageLocalizer? _localizer;
 
     public AuthService(
         QTNSHRMDbContext dbContext,
         IJwtProvider jwtProvider,
         IOptions<JwtSettings> jwtSettings,
-        IEmailService? emailService = null)
+        IEmailService? emailService = null,
+        IMessageLocalizer? localizer = null)
     {
         _dbContext = dbContext;
         _jwtProvider = jwtProvider;
         _jwtSettings = jwtSettings.Value;
         _emailService = emailService;
+        _localizer = localizer;
     }
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
@@ -47,10 +50,10 @@ public class AuthService : IAuthService
             .FirstOrDefaultAsync(u => u.Email == request.Email.Trim(), cancellationToken);
 
         if (user is null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
-            throw new UnauthorizedException("Email hoặc mật khẩu không chính xác.");
+            throw new UnauthorizedException(_localizer?.Get("Auth.InvalidCredentials") ?? "Email hoặc mật khẩu không chính xác.");
 
-        if (!user.IsActive)
-            throw new ForbiddenException("Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ HR/Admin.");
+        if (!user.IsActive || !user.Role.IsActive)
+            throw new ForbiddenException(_localizer?.Get("Auth.AccountLocked") ?? "Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ HR/Admin.");
 
         var permissions = Permissions.Resolve(user.Role.RoleCode, user.Role.PermissionsJson);
         var (accessToken, expiresAt) = _jwtProvider.GenerateAccessToken(user, permissions);
@@ -79,7 +82,7 @@ public class AuthService : IAuthService
         if (user is null || user.RefreshTokenExpiry is null || user.RefreshTokenExpiry <= DateTime.UtcNow)
             throw new UnauthorizedException("Refresh token không hợp lệ hoặc đã hết hạn.");
 
-        if (!user.IsActive)
+        if (!user.IsActive || !user.Role.IsActive)
             throw new ForbiddenException("Tài khoản đã bị vô hiệu hóa.");
 
         var permissions = Permissions.Resolve(user.Role.RoleCode, user.Role.PermissionsJson);
@@ -122,6 +125,9 @@ public class AuthService : IAuthService
 
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword, workFactor: 11);
         user.MustChangePassword = false;
+        user.TokenVersion++;
+        user.RefreshToken = null;
+        user.RefreshTokenExpiry = null;
         user.UpdatedAt = DateTime.UtcNow;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -137,6 +143,7 @@ public class AuthService : IAuthService
         var tempPassword = $"Qtns@{Guid.NewGuid().ToString("N")[..6]}";
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(tempPassword, workFactor: 11);
         user.MustChangePassword = true;
+        user.TokenVersion++;
         user.RefreshToken = null;
         user.RefreshTokenExpiry = null;
         user.UpdatedAt = DateTime.UtcNow;
@@ -167,6 +174,7 @@ public class AuthService : IAuthService
         DepartmentName: user.Employee?.Department?.DepartmentName,
         PositionName: user.Employee?.Position?.PositionName,
         MustChangePassword: user.MustChangePassword,
-        Permissions: permissions
+        Permissions: permissions,
+        PreferredLanguage: string.IsNullOrWhiteSpace(user.PreferredLanguage) ? "vi" : user.PreferredLanguage
     );
 }

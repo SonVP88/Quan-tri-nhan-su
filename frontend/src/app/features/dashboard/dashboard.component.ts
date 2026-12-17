@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { TranslateModule } from '@ngx-translate/core';
 import { Chart, registerables } from 'chart.js';
 import {
   AlertTriangle,
@@ -69,6 +70,7 @@ Chart.register(...registerables);
     CommonModule,
     FormsModule,
     RouterLink,
+    TranslateModule,
     LucideAngularModule,
     LarkButtonComponent,
     LarkBadgeComponent,
@@ -103,12 +105,12 @@ Chart.register(...registerables);
               <lucide-icon [img]="ClipboardCheckIcon" class="w-5 h-5"></lucide-icon>
             </div>
             <div class="text-[13px] text-[#1F2329]">
-              Bạn có phiếu đánh giá thử việc cần hoàn thành trước ngày
+              {{ 'DASHBOARD.PROBATION_BANNER' | translate }}
               <strong class="text-lark-primary">{{ prv.probationEndDate | date:'dd/MM/yyyy' }}</strong>.
             </div>
           </div>
           <lark-button variant="primary" (click)="openSelfProbationDrawer()">
-            Tự đánh giá ngay
+            {{ 'DASHBOARD.SELF_REVIEW_NOW' | translate }}
           </lark-button>
         </div>
       }

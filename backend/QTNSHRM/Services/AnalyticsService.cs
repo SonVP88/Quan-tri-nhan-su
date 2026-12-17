@@ -36,6 +36,32 @@ public class AnalyticsService : IAnalyticsService
             .Include(e => e.Department)
             .AsQueryable();
 
+        var dataScope = GetEffectiveDataScope();
+        var isAllScope = dataScope.Equals("All", StringComparison.OrdinalIgnoreCase);
+        if (dataScope.Equals("Self", StringComparison.OrdinalIgnoreCase))
+        {
+            var selfId = _currentUser.EmployeeId;
+            employeesQuery = selfId.HasValue
+                ? employeesQuery.Where(e => e.Id == selfId.Value)
+                : employeesQuery.Where(e => false);
+        }
+        else if (dataScope.Equals("DepartmentSubtree", StringComparison.OrdinalIgnoreCase))
+        {
+            var managerEmpId = _currentUser.EmployeeId;
+            if (!managerEmpId.HasValue)
+            {
+                employeesQuery = employeesQuery.Where(e => false);
+            }
+            else
+            {
+                var managedDeptIds = await GetManagedDepartmentIdsAsync(managerEmpId.Value, cancellationToken);
+                employeesQuery = employeesQuery.Where(e =>
+                    managedDeptIds.Contains(e.DepartmentId) ||
+                    e.ManagerId == managerEmpId.Value ||
+                    e.Id == managerEmpId.Value);
+            }
+        }
+
         if (departmentId.HasValue)
             employeesQuery = employeesQuery.Where(e => e.DepartmentId == departmentId.Value);
 
@@ -53,14 +79,21 @@ public class AnalyticsService : IAnalyticsService
             ? Math.Round((decimal)resignedThisYear / totalEmployees * 100m, 1)
             : 0m;
 
-        int pendingApprovals = await _dbContext.ApprovalRequests
+        var scopedEmployeeIds = employees.Select(e => e.Id).ToList();
+        var pendingApprovalQuery = _dbContext.ApprovalRequests
             .AsNoTracking()
-            .CountAsync(r => r.Status == "Pending", cancellationToken);
+            .Where(r => r.Status == "Pending");
+        if (!isAllScope)
+            pendingApprovalQuery = pendingApprovalQuery.Where(r => scopedEmployeeIds.Contains(r.RequesterId));
+        int pendingApprovals = await pendingApprovalQuery.CountAsync(cancellationToken);
 
         var contractThreshold = today.AddDays(30);
-        int expiringContractsCount = await _dbContext.Contracts
+        var expiringContractQuery = _dbContext.Contracts
             .AsNoTracking()
-            .CountAsync(c => c.Status == "Active" && c.EndDate != null && c.EndDate <= contractThreshold, cancellationToken);
+            .Where(c => c.Status == "Active" && c.EndDate != null && c.EndDate <= contractThreshold);
+        if (!isAllScope)
+            expiringContractQuery = expiringContractQuery.Where(c => scopedEmployeeIds.Contains(c.EmployeeId));
+        int expiringContractsCount = await expiringContractQuery.CountAsync(cancellationToken);
 
         // Chart 1: Department Distribution
         var deptDist = activeEmployees
@@ -86,6 +119,11 @@ public class AnalyticsService : IAnalyticsService
             .AsNoTracking()
             .Where(a => a.WorkDate >= monthStart && a.WorkDate <= monthEnd)
             .ToListAsync(cancellationToken);
+        if (!isAllScope)
+        {
+            var scopedSet = scopedEmployeeIds.ToHashSet();
+            monthLogs = monthLogs.Where(a => scopedSet.Contains(a.EmployeeId)).ToList();
+        }
 
         var attendanceBreakdown = new AttendanceBreakdownDto(
             OnTimeCount: monthLogs.Count(a => a.Status is "Present" or "WFH"),
@@ -108,11 +146,16 @@ public class AnalyticsService : IAnalyticsService
                 .ToListAsync(cancellationToken);
 
             payrollTrend = periods
-                .Select(p => new MonthlyPayrollPointDto(
-                    $"T{p.Month:00}/{p.Year}",
-                    p.Payslips.Sum(ps => ps.GrossSalary),
-                    p.Payslips.Sum(ps => ps.NetSalary)
-                ))
+                .Select(p =>
+                {
+                    var slips = isAllScope
+                        ? p.Payslips
+                        : p.Payslips.Where(ps => scopedEmployeeIds.Contains(ps.EmployeeId)).ToList();
+                    return new MonthlyPayrollPointDto(
+                        $"T{p.Month:00}/{p.Year}",
+                        slips.Sum(ps => ps.GrossSalary),
+                        slips.Sum(ps => ps.NetSalary));
+                })
                 .ToList();
         }
 
@@ -123,5 +166,36 @@ public class AnalyticsService : IAnalyticsService
             attendanceBreakdown,
             payrollTrend
         );
+    }
+
+    private string GetEffectiveDataScope()
+    {
+        var scope = _currentUser.DataScope;
+        if (!string.IsNullOrWhiteSpace(scope))
+            return scope.Trim();
+
+        var role = _currentUser.Role ?? string.Empty;
+        if (role.Equals("Employee", StringComparison.OrdinalIgnoreCase)) return "Self";
+        if (role.Equals("Manager", StringComparison.OrdinalIgnoreCase)) return "DepartmentSubtree";
+        return "All";
+    }
+
+    private async Task<HashSet<int>> GetManagedDepartmentIdsAsync(int managerEmployeeId, CancellationToken cancellationToken)
+    {
+        var allDepts = await _dbContext.Departments
+            .AsNoTracking()
+            .Select(d => new { d.Id, d.ParentId, d.ManagerId })
+            .ToListAsync(cancellationToken);
+
+        var result = new HashSet<int>();
+        var queue = new Queue<int>(allDepts.Where(d => d.ManagerId == managerEmployeeId).Select(d => d.Id));
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            if (!result.Add(current)) continue;
+            foreach (var child in allDepts.Where(d => d.ParentId == current))
+                queue.Enqueue(child.Id);
+        }
+        return result;
     }
 }

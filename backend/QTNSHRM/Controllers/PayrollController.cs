@@ -168,6 +168,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpGet("payslips/{payslipId:int}/export-pdf")]
+    [HttpGet("payslips/{payslipId:int}/pdf")]
     [RequirePermission(Permissions.PayrollViewSelf)]
     public async Task<IActionResult> ExportPayslipPdf(int payslipId, CancellationToken cancellationToken)
     {

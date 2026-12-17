@@ -51,7 +51,30 @@ public record ChatMessageDto(
     int? ActionRequestedByUserId,
     string? ActionStatus,
     bool IsRecalled,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    List<ChatMessageReactionDto>? Reactions = null,
+    int ThreadCount = 0
+);
+
+public record ChatMessageReactionDto(
+    string Emoji,
+    int Count,
+    bool ReactedByMe,
+    List<string> UserNames
+);
+
+public record ToggleReactionRequest(string Emoji);
+
+public record ChatThreadResponse(
+    ChatMessageDto Parent,
+    List<ChatMessageDto> Replies
+);
+
+public record ChatAiSummaryResponse(
+    int RoomId,
+    int MessageCount,
+    string Summary,
+    DateTime GeneratedAt
 );
 
 public record CreateGroupRoomRequest(

@@ -429,7 +429,10 @@ export class PayrollDetailComponent implements OnInit {
   breakdownRows(): { label: string; formula: string; amount: number }[] {
     const raw = this.breakdownSlip()?.calculationBreakdownJson;
     if (!raw) return [];
-    try { return JSON.parse(raw); }
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : (parsed.items ?? []);
+    }
     catch { return []; }
   }
 

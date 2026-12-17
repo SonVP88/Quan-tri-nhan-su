@@ -40,13 +40,18 @@ import {
 import {
   ApprovalCenterResponse,
   ApprovalRequestItem,
+  ApproverCandidateItem,
   AttachmentItem,
   ExpenseLineItem,
   PreviewApprovalFlowResponse
 } from '../../core/models/approval.model';
 import { LeaveBalanceItem, LeaveTypeItem } from '../../core/models/attendance-leave.model';
 import { ApprovalService } from '../../core/services/approval.service';
-import { AdminSettingsService } from '../../core/services/admin-settings.service';
+import {
+  AdminSettingsService,
+  ApprovalFormFieldRule,
+  ApprovalTemplateRuleItem
+} from '../../core/services/admin-settings.service';
 import { AuthService } from '../../core/services/auth.service';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
 import { ChatSignalRService } from '../../core/services/chat-signalr.service';
@@ -100,10 +105,15 @@ interface ApprovalTemplate {
           </p>
         </div>
 
-        <lark-button variant="primary" (click)="openTemplateGallery()">
-          <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
-          Tạo đơn mới
-        </lark-button>
+        <div class="flex items-center gap-2">
+          @if (canHandoverApprovals()) {
+            <lark-button variant="secondary" (click)="openHandoverModal()">Bàn giao đơn</lark-button>
+          }
+          <lark-button variant="primary" (click)="openTemplateGallery()">
+            <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+            Tạo đơn mới
+          </lark-button>
+        </div>
       </div>
 
       <!-- Master-Detail 2-Column Split-View -->
@@ -547,6 +557,42 @@ interface ApprovalTemplate {
                       Phê duyệt
                     </button>
                   }
+                  @if (canActOnSelected()) {
+                    <div class="flex flex-wrap gap-2 w-full pt-1">
+                      <button
+                        type="button"
+                        [disabled]="acting()"
+                        (click)="openStepAction('transfer')"
+                        class="h-[32px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext"
+                      >
+                        Chuyển người duyệt
+                      </button>
+                      <button
+                        type="button"
+                        [disabled]="acting()"
+                        (click)="handleReturnStep()"
+                        class="h-[32px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext"
+                      >
+                        Trả lại bước trước
+                      </button>
+                      <button
+                        type="button"
+                        [disabled]="acting()"
+                        (click)="openStepAction('add')"
+                        class="h-[32px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext"
+                      >
+                        Thêm người duyệt
+                      </button>
+                      <button
+                        type="button"
+                        [disabled]="acting()"
+                        (click)="openStepAction('remove')"
+                        class="h-[32px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext"
+                      >
+                        Bỏ người duyệt
+                      </button>
+                    </div>
+                  }
                   @if (canWithdrawSelected()) {
                     <button
                       type="button"
@@ -947,6 +993,77 @@ interface ApprovalTemplate {
             <textarea [(ngModel)]="form.reason" rows="2" placeholder="Nhập lý do chi tiết..." class="w-full p-2.5 border border-lark-border rounded-[6px]"></textarea>
           </div>
 
+          @if (getCustomFormFields().length > 0) {
+            <div class="space-y-3 p-3.5 rounded-[8px] border border-lark-border bg-lark-canvas/30">
+              <div class="text-[12.5px] font-semibold text-lark-text">Thông tin bổ sung</div>
+              @for (field of getCustomFormFields(); track field.key) {
+                <div>
+                  <label class="block text-[12.5px] font-medium mb-1">
+                    {{ field.label || field.key }}
+                    @if (field.required) { <span class="text-lark-danger">*</span> }
+                  </label>
+                  @switch (field.fieldType) {
+                    @case ('textarea') {
+                      <textarea
+                        [ngModel]="form.extraFields[field.key] ?? ''"
+                        (ngModelChange)="setExtraField(field.key, $event)"
+                        rows="2"
+                        class="w-full p-2.5 border border-lark-border rounded-[6px] text-[13px]"
+                      ></textarea>
+                    }
+                    @case ('select') {
+                      <select
+                        [ngModel]="form.extraFields[field.key] ?? ''"
+                        (ngModelChange)="setExtraField(field.key, $event)"
+                        class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] text-[13px] bg-white"
+                      >
+                        <option value="">-- Chọn --</option>
+                        @for (opt of (field.options || []); track opt) {
+                          <option [value]="opt">{{ opt }}</option>
+                        }
+                      </select>
+                    }
+                    @case ('checkbox') {
+                      <label class="inline-flex items-center gap-2 text-[13px] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          [ngModel]="form.extraFields[field.key] === 'true'"
+                          (ngModelChange)="setExtraField(field.key, $event ? 'true' : 'false')"
+                          class="rounded border-lark-border text-lark-primary"
+                        />
+                        Có
+                      </label>
+                    }
+                    @case ('number') {
+                      <input
+                        type="number"
+                        [ngModel]="form.extraFields[field.key] ?? ''"
+                        (ngModelChange)="setExtraField(field.key, $event)"
+                        class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] text-[13px]"
+                      />
+                    }
+                    @case ('date') {
+                      <input
+                        type="date"
+                        [ngModel]="form.extraFields[field.key] ?? ''"
+                        (ngModelChange)="setExtraField(field.key, $event)"
+                        class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] text-[13px]"
+                      />
+                    }
+                    @default {
+                      <input
+                        type="text"
+                        [ngModel]="form.extraFields[field.key] ?? ''"
+                        (ngModelChange)="setExtraField(field.key, $event)"
+                        class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] text-[13px]"
+                      />
+                    }
+                  }
+                </div>
+              }
+            </div>
+          }
+
           <!-- Drag & Drop Attachments -->
           <div class="space-y-2">
             <label class="block font-medium">Đính kèm chứng từ / Hóa đơn (PDF, Ảnh, Excel, Word ≤ 10MB)</label>
@@ -983,7 +1100,7 @@ interface ApprovalTemplate {
             </div>
             @if (previewFlow()) {
               <div class="flex items-center gap-2 text-[12px] text-lark-subtext flex-wrap">
-                @for (step of previewFlow()!.steps; track step.stepOrder; let last = $last) {
+                @for (step of previewFlow()!.steps; track $index; let last = $last) {
                   <span class="px-2.5 py-1 rounded bg-white border border-lark-border font-medium text-lark-text">
                     Bước {{ step.stepOrder }}: {{ step.approverName }} ({{ step.stepRole }})
                   </span>
@@ -1057,6 +1174,107 @@ interface ApprovalTemplate {
       </lark-modal>
 
       <!-- Confirm Reject Modal -->
+      <lark-modal
+        [open]="showHandoverModal()"
+        title="Bàn giao đơn phê duyệt đang chờ"
+        (closed)="showHandoverModal.set(false)"
+      >
+        <div class="space-y-3">
+          <p class="text-[12.5px] text-lark-subtext">
+            Chuyển toàn bộ bước duyệt đang chờ của một nhân viên sang người khác (dùng khi nghỉ việc, thay đổi công việc...).
+          </p>
+          <div>
+            <label class="block text-[12px] font-medium text-lark-subtext mb-1">Từ nhân viên</label>
+            <select
+              [(ngModel)]="handoverFromEmployeeId"
+              class="w-full h-[36px] px-2.5 text-[13px] rounded-[6px] border border-lark-border bg-white"
+            >
+              <option [ngValue]="null">Chọn người bàn giao</option>
+              @for (candidate of approverCandidates(); track candidate.employeeId) {
+                <option [ngValue]="candidate.employeeId">
+                  {{ candidate.fullName }}{{ candidate.departmentName ? ' · ' + candidate.departmentName : '' }}
+                </option>
+              }
+            </select>
+          </div>
+          <div>
+            <label class="block text-[12px] font-medium text-lark-subtext mb-1">Sang nhân viên</label>
+            <select
+              [(ngModel)]="handoverToEmployeeId"
+              class="w-full h-[36px] px-2.5 text-[13px] rounded-[6px] border border-lark-border bg-white"
+            >
+              <option [ngValue]="null">Chọn người nhận</option>
+              @for (candidate of approverCandidates(); track candidate.employeeId) {
+                <option [ngValue]="candidate.employeeId">
+                  {{ candidate.fullName }}{{ candidate.departmentName ? ' · ' + candidate.departmentName : '' }}
+                </option>
+              }
+            </select>
+          </div>
+          @if (handoverError()) {
+            <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12px]">{{ handoverError() }}</div>
+          }
+          <div class="flex justify-end gap-2 pt-2">
+            <lark-button variant="secondary" (click)="showHandoverModal.set(false)">Hủy</lark-button>
+            <lark-button variant="primary" [loading]="handoverLoading()" (click)="submitHandover()">Bàn giao</lark-button>
+          </div>
+        </div>
+      </lark-modal>
+
+      <lark-modal
+        [open]="!!stepActionMode()"
+        [title]="stepActionTitle()"
+        (closed)="closeStepAction()"
+      >
+        <div class="space-y-3">
+          @if (stepActionMode() === 'remove') {
+            <div>
+              <label class="block text-[12px] font-medium text-lark-subtext mb-1">Chọn bước duyệt cần bỏ</label>
+              <select
+                [(ngModel)]="stepActionRemoveStepId"
+                class="w-full h-[36px] px-2.5 text-[13px] rounded-[6px] border border-lark-border bg-white"
+              >
+                <option [ngValue]="null">Chọn bước duyệt</option>
+                @for (step of removableSteps(); track step.id) {
+                  <option [ngValue]="step.id">Bước {{ step.stepOrder }} · {{ step.approverName }} ({{ step.status }})</option>
+                }
+              </select>
+            </div>
+          } @else {
+            <div>
+              <label class="block text-[12px] font-medium text-lark-subtext mb-1">Chọn nhân viên</label>
+              <select
+                [(ngModel)]="stepActionTargetEmployeeId"
+                class="w-full h-[36px] px-2.5 text-[13px] rounded-[6px] border border-lark-border bg-white"
+              >
+                <option [ngValue]="null">Chọn nhân viên</option>
+                @for (candidate of approverCandidates(); track candidate.employeeId) {
+                  <option [ngValue]="candidate.employeeId">
+                    {{ candidate.fullName }}{{ candidate.departmentName ? ' · ' + candidate.departmentName : '' }}
+                  </option>
+                }
+              </select>
+            </div>
+          }
+          <div>
+            <label class="block text-[12px] font-medium text-lark-subtext mb-1">Ghi chú</label>
+            <input
+              type="text"
+              [(ngModel)]="stepActionComment"
+              placeholder="Nhập ghi chú (không bắt buộc)..."
+              class="w-full h-[36px] px-3 text-[13px] rounded-[6px] border border-lark-border bg-white"
+            />
+          </div>
+          @if (stepActionError()) {
+            <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12px]">{{ stepActionError() }}</div>
+          }
+          <div class="flex justify-end gap-2 pt-2">
+            <lark-button variant="secondary" (click)="closeStepAction()">Hủy</lark-button>
+            <lark-button variant="primary" [loading]="stepActionLoading()" (click)="submitStepAction()">Xác nhận</lark-button>
+          </div>
+        </div>
+      </lark-modal>
+
       <app-confirm-modal
         [open]="showRejectConfirm()"
         title="Xác nhận từ chối đơn"
@@ -1157,11 +1375,37 @@ export class ApprovalsComponent implements OnInit {
   readonly markPaidProofUrl = signal<string | null>(null);
   readonly lightboxUrl = signal<string | null>(null);
   readonly lightboxTitle = signal<string>('');
+  readonly stepActionMode = signal<'transfer' | 'add' | 'remove' | null>(null);
+  readonly approverCandidates = signal<ApproverCandidateItem[]>([]);
+  readonly stepActionError = signal<string | null>(null);
+  readonly stepActionLoading = signal(false);
+  readonly showHandoverModal = signal(false);
+  readonly handoverLoading = signal(false);
+  readonly handoverError = signal<string | null>(null);
+  readonly stepActionTitle = computed(() => {
+    switch (this.stepActionMode()) {
+      case 'transfer': return 'Chuyển người duyệt bước hiện tại';
+      case 'add': return 'Thêm người duyệt vào quy trình';
+      case 'remove': return 'Bỏ người duyệt khỏi quy trình';
+      default: return '';
+    }
+  });
+  readonly removableSteps = computed(() =>
+    (this.selectedRequest()?.steps ?? []).filter((s) => s.status === 'Pending' || s.status === 'Waiting'));
+  readonly canHandoverApprovals = computed(() =>
+    this.authService.userRole() === 'SuperAdmin'
+    || this.authService.hasPermission('employees.manage')
+    || this.authService.hasPermission('system.roles_manage'));
 
   searchText = '';
   templateSearch = '';
   actionComment = '';
   markPaidNote = '';
+  stepActionTargetEmployeeId: number | null = null;
+  stepActionRemoveStepId: number | null = null;
+  stepActionComment = '';
+  handoverFromEmployeeId: number | null = null;
+  handoverToEmployeeId: number | null = null;
 
   form: {
     requestType: string;
@@ -1195,6 +1439,7 @@ export class ApprovalsComponent implements OnInit {
     handoverNote: string;
     items: ExpenseLineItem[];
     attachments: AttachmentItem[];
+    extraFields: Record<string, string>;
   } = this.createDefaultForm();
 
   readonly isFinancePayer = computed(() => this.authService.hasPermission('payroll.manage'));
@@ -1204,6 +1449,7 @@ export class ApprovalsComponent implements OnInit {
   );
 
   readonly disabledTemplateTypes = signal<Set<string>>(new Set());
+  readonly approvalTemplateRules = signal<ApprovalTemplateRuleItem[]>([]);
 
   readonly filteredTemplateGroups = computed(() => {
     const q = this.templateSearch.trim().toLowerCase();
@@ -1318,9 +1564,17 @@ export class ApprovalsComponent implements OnInit {
     };
     try {
       const obj = JSON.parse(req.payloadJson) as Record<string, unknown>;
-      return Object.entries(obj)
+      const baseEntries = Object.entries(obj)
         .filter(([k, val]) => labelMap[k] !== undefined && val !== '' && val !== null)
         .map(([k, val]) => ({ label: labelMap[k], value: String(val) }));
+      const extraFields = obj['extraFields'];
+      const extraLabels = (obj['extraFieldLabels'] ?? {}) as Record<string, string>;
+      const extraEntries = extraFields && typeof extraFields === 'object'
+        ? Object.entries(extraFields as Record<string, unknown>)
+            .filter(([, val]) => val !== '' && val !== null && val !== undefined)
+            .map(([k, val]) => ({ label: extraLabels[k] || k, value: String(val) }))
+        : [];
+      return [...baseEntries, ...extraEntries];
     } catch {
       return [];
     }
@@ -1356,6 +1610,7 @@ export class ApprovalsComponent implements OnInit {
         if (res.success && res.data?.approvalTemplates) {
           const disabled = new Set(res.data.approvalTemplates.filter((t) => !t.isEnabled).map((t) => t.requestType));
           this.disabledTemplateTypes.set(disabled);
+          this.approvalTemplateRules.set(res.data.approvalTemplates);
         }
       }
     });
@@ -1394,8 +1649,18 @@ export class ApprovalsComponent implements OnInit {
       lastWorkingDate: today,
       handoverNote: '',
       items: [{ description: '', quantity: 1, unitPrice: 0, amount: 0 }],
-      attachments: []
+      attachments: [],
+      extraFields: {}
     };
+  }
+
+  getCustomFormFields(): ApprovalFormFieldRule[] {
+    return this.approvalTemplateRules()
+      .find((tpl) => tpl.requestType === this.form.requestType)?.formFields ?? [];
+  }
+
+  setExtraField(key: string, value: string): void {
+    this.form.extraFields = { ...this.form.extraFields, [key]: value };
   }
 
   switchTab(tab: ApprovalTab): void {
@@ -1709,6 +1974,133 @@ export class ApprovalsComponent implements OnInit {
       error: (err) => {
         this.acting.set(false);
         this.drawerError.set(err?.error?.message || 'Không thể hủy đơn.');
+      }
+    });
+  }
+
+  openStepAction(mode: 'transfer' | 'add' | 'remove'): void {
+    this.stepActionMode.set(mode);
+    this.stepActionError.set(null);
+    this.stepActionTargetEmployeeId = null;
+    this.stepActionRemoveStepId = null;
+    this.stepActionComment = '';
+    if (mode !== 'remove' && this.approverCandidates().length === 0) {
+      this.approvalService.getApproverCandidates().subscribe({
+        next: (res) => {
+          if (res.success && res.data) this.approverCandidates.set(res.data);
+        },
+        error: (err) => this.stepActionError.set(err?.error?.message || 'Không tải được danh sách người duyệt.')
+      });
+    }
+  }
+
+  closeStepAction(): void {
+    this.stepActionMode.set(null);
+    this.stepActionError.set(null);
+  }
+
+  submitStepAction(): void {
+    const req = this.selectedRequest();
+    const mode = this.stepActionMode();
+    if (!req || !mode) return;
+    if (mode !== 'remove' && !this.stepActionTargetEmployeeId) {
+      this.stepActionError.set('Vui lòng chọn nhân viên.');
+      return;
+    }
+    if (mode === 'remove' && !this.stepActionRemoveStepId) {
+      this.stepActionError.set('Vui lòng chọn bước duyệt cần bỏ.');
+      return;
+    }
+
+    this.stepActionLoading.set(true);
+    this.stepActionError.set(null);
+    const activeStep = req.steps.find((s) => s.status === 'Pending');
+    const request$ = mode === 'transfer'
+      ? this.approvalService.transferStep(req.id, this.stepActionTargetEmployeeId!, this.stepActionComment)
+      : mode === 'add'
+        ? this.approvalService.addApprover(req.id, this.stepActionTargetEmployeeId!, activeStep?.stepOrder, undefined, this.stepActionComment)
+        : this.approvalService.removeApprover(req.id, this.stepActionRemoveStepId!, this.stepActionComment);
+
+    request$.subscribe({
+      next: (res) => {
+        this.stepActionLoading.set(false);
+        if (res.success) {
+          this.selectedRequest.set(res.data);
+          this.closeStepAction();
+          this.toastService.show('Thành công', res.message, 'success');
+          this.loadCenter();
+        }
+      },
+      error: (err) => {
+        this.stepActionLoading.set(false);
+        this.stepActionError.set(err?.error?.message || 'Không thể cập nhật người duyệt.');
+      }
+    });
+  }
+
+  handleReturnStep(): void {
+    const req = this.selectedRequest();
+    if (!req) return;
+    this.acting.set(true);
+    this.drawerError.set(null);
+    this.approvalService.returnStep(req.id, undefined, this.actionComment).subscribe({
+      next: (res) => {
+        this.acting.set(false);
+        if (res.success) {
+          this.selectedRequest.set(res.data);
+          this.toastService.show('Đã trả lại bước trước', res.message, 'info');
+          this.loadCenter();
+        }
+      },
+      error: (err) => {
+        this.acting.set(false);
+        this.drawerError.set(err?.error?.message || 'Không thể trả lại bước duyệt.');
+      }
+    });
+  }
+
+  openHandoverModal(): void {
+    this.showHandoverModal.set(true);
+    this.handoverError.set(null);
+    this.handoverFromEmployeeId = null;
+    this.handoverToEmployeeId = null;
+    if (this.approverCandidates().length === 0) {
+      this.approvalService.getApproverCandidates().subscribe({
+        next: (res) => {
+          if (res.success && res.data) this.approverCandidates.set(res.data);
+        },
+        error: (err) => this.handoverError.set(err?.error?.message || 'Không tải được danh sách nhân viên.')
+      });
+    }
+  }
+
+  submitHandover(): void {
+    if (!this.handoverFromEmployeeId || !this.handoverToEmployeeId) {
+      this.handoverError.set('Vui lòng chọn đủ nhân viên bàn giao và nhân viên nhận.');
+      return;
+    }
+    if (this.handoverFromEmployeeId === this.handoverToEmployeeId) {
+      this.handoverError.set('Người nhận bàn giao phải khác người bàn giao.');
+      return;
+    }
+    this.handoverLoading.set(true);
+    this.handoverError.set(null);
+    this.approvalService.handoverApprovals(this.handoverFromEmployeeId, this.handoverToEmployeeId).subscribe({
+      next: (res) => {
+        this.handoverLoading.set(false);
+        if (res.success && res.data) {
+          this.showHandoverModal.set(false);
+          this.toastService.show(
+            'Đã bàn giao đơn',
+            `Đã chuyển ${res.data.transferredSteps} bước duyệt thuộc ${res.data.affectedRequests} đơn.`,
+            'success'
+          );
+          this.loadCenter();
+        }
+      },
+      error: (err) => {
+        this.handoverLoading.set(false);
+        this.handoverError.set(err?.error?.message || 'Không thể bàn giao đơn.');
       }
     });
   }

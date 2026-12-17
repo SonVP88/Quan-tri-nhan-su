@@ -75,3 +75,53 @@ public record LeaveRolloverResultDto(
     decimal TotalDaysCarriedOver
 );
 
+public record LeavePolicyDto(
+    int Id,
+    string PolicyName,
+    string? TargetEmploymentType,
+    int? TargetDepartmentId,
+    string? TargetDepartmentName,
+    int LeaveTypeId,
+    string LeaveTypeCode,
+    string LeaveTypeName,
+    decimal AnnualQuotaDays,
+    decimal MonthlyAccrualDays,
+    int SeniorityBonusEveryYears,
+    decimal SeniorityBonusDays,
+    bool AllowProbationUse,
+    bool IsActive
+);
+
+public record UpsertLeavePolicyRequest(
+    string PolicyName,
+    string? TargetEmploymentType,
+    int? TargetDepartmentId,
+    int LeaveTypeId,
+    decimal AnnualQuotaDays,
+    decimal MonthlyAccrualDays,
+    int SeniorityBonusEveryYears = 5,
+    decimal SeniorityBonusDays = 1m,
+    bool AllowProbationUse = false,
+    bool IsActive = true
+);
+
+public record LeaveLedgerDto(
+    int Id,
+    int EmployeeId,
+    string EmployeeCode,
+    string EmployeeName,
+    int LeaveTypeId,
+    string LeaveTypeCode,
+    string LeaveTypeName,
+    int Year,
+    string TransactionType,
+    decimal DeltaDays,
+    decimal BalanceAfter,
+    string? ReferenceType,
+    int? ReferenceId,
+    string? Note,
+    DateTime CreatedAt
+);
+
+public record HolidayCalendarItemDto(string Date, string Name);
+

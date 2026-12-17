@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using System.Text.Json;
 using QTNSHRM.Common;
 using QTNSHRM.Context;
 using QTNSHRM.Models;
@@ -73,14 +74,24 @@ public class SystemController : ControllerBase
 
     [HttpPut("roles/{roleCode}/permissions")]
     [RequirePermission(Permissions.SystemRolesManage)]
-    public ActionResult<ApiResponse<RolePermissionsDto>> UpdateRolePermissions(
+    public async Task<ActionResult<ApiResponse<RolePermissionsDto>>> UpdateRolePermissions(
         string roleCode,
-        [FromBody] UpdateRolePermissionsRequest request)
+        [FromBody] UpdateRolePermissionsRequest request,
+        CancellationToken cancellationToken = default)
     {
-        Permissions.SetRolePermissions(roleCode, request.Permissions);
+        var role = await _dbContext.Roles.FirstOrDefaultAsync(r => r.RoleCode == roleCode, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy vai trò '{roleCode}'.");
+        if (string.Equals(role.RoleCode, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
+            throw new ForbiddenException("Không được phép chỉnh sửa vai trò SuperAdmin.");
+
+        role.PermissionsJson = JsonSerializer.Serialize(request.Permissions.Distinct());
+        role.UpdatedAt = DateTime.UtcNow;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        Permissions.SetRolePermissions(role.RoleCode, request.Permissions);
+
         return Ok(ApiResponse<RolePermissionsDto>.Ok(
-            new RolePermissionsDto(roleCode, roleCode, Permissions.GetByRole(roleCode)),
-            $"Đã cập nhật ma trận phân quyền cho vai trò {roleCode}."));
+            new RolePermissionsDto(role.RoleCode, role.RoleName, Permissions.Resolve(role.RoleCode, role.PermissionsJson)),
+            $"Đã cập nhật ma trận phân quyền cho vai trò {role.RoleCode}."));
     }
 
     [HttpGet("settings")]

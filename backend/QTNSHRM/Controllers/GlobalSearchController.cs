@@ -40,8 +40,8 @@ public class GlobalSearchController : ControllerBase
                 new GlobalSearchResponse([], [], [], [])));
         }
 
-        var employeesTask = SearchEmployeesAsync(kw, employeeId, role, permissions, ct);
-        var approvalsTask = SearchApprovalsAsync(kw, employeeId, role, permissions, ct);
+        var employeesTask = SearchEmployeesAsync(kw, employeeId, role, permissions, _currentUser.DataScope, ct);
+        var approvalsTask = SearchApprovalsAsync(kw, employeeId, role, permissions, _currentUser.DataScope, ct);
         var tasksTask = SearchTasksAsync(kw, userId, employeeId, role, ct);
         var chatRoomsTask = SearchChatRoomsAsync(kw, userId, ct);
 
@@ -60,15 +60,20 @@ public class GlobalSearchController : ControllerBase
         int? employeeId,
         string role,
         IReadOnlyList<string> permissions,
+        string? dataScope,
         CancellationToken ct)
     {
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<QTNSHRMDbContext>();
 
-        var isAll = role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)
-            || role.Equals("HR", StringComparison.OrdinalIgnoreCase)
-            || role.Equals("CB", StringComparison.OrdinalIgnoreCase)
+        var effectiveScope = !string.IsNullOrWhiteSpace(dataScope)
+            ? dataScope!
+            : role.Equals("Employee", StringComparison.OrdinalIgnoreCase) ? "Self"
+            : role.Equals("Manager", StringComparison.OrdinalIgnoreCase) ? "DepartmentSubtree"
+            : "All";
+        var canView = role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)
             || permissions.Contains(Permissions.EmployeesView, StringComparer.OrdinalIgnoreCase);
+        var isAll = canView && effectiveScope.Equals("All", StringComparison.OrdinalIgnoreCase);
 
         var query = db.Employees
             .AsNoTracking()
@@ -82,13 +87,23 @@ public class GlobalSearchController : ControllerBase
 
         if (!isAll)
         {
-            if (role.Equals("Manager", StringComparison.OrdinalIgnoreCase) && employeeId.HasValue)
+            if (canView && effectiveScope.Equals("DepartmentSubtree", StringComparison.OrdinalIgnoreCase) && employeeId.HasValue)
             {
-                var managedDeptIds = await db.Departments
+                var allDepts = await db.Departments
                     .AsNoTracking()
-                    .Where(d => d.ManagerId == employeeId.Value && d.IsActive)
-                    .Select(d => d.Id)
+                    .Select(d => new { d.Id, d.ParentId, d.ManagerId, d.IsActive })
                     .ToListAsync(ct);
+                var managedDeptIds = new HashSet<int>();
+                var queue = new Queue<int>(allDepts
+                    .Where(d => d.IsActive && d.ManagerId == employeeId.Value)
+                    .Select(d => d.Id));
+                while (queue.Count > 0)
+                {
+                    var id = queue.Dequeue();
+                    if (!managedDeptIds.Add(id)) continue;
+                    foreach (var child in allDepts.Where(d => d.ParentId == id))
+                        queue.Enqueue(child.Id);
+                }
 
                 query = query.Where(e =>
                     e.Id == employeeId.Value ||
@@ -124,14 +139,21 @@ public class GlobalSearchController : ControllerBase
         int? employeeId,
         string role,
         IReadOnlyList<string> permissions,
+        string? dataScope,
         CancellationToken ct)
     {
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<QTNSHRMDbContext>();
 
+        var effectiveScope = !string.IsNullOrWhiteSpace(dataScope)
+            ? dataScope!
+            : role.Equals("Employee", StringComparison.OrdinalIgnoreCase) ? "Self"
+            : role.Equals("Manager", StringComparison.OrdinalIgnoreCase) ? "DepartmentSubtree"
+            : "All";
         var isAdminOrHr = role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)
             || role.Equals("HR", StringComparison.OrdinalIgnoreCase)
-            || permissions.Contains(Permissions.ApprovalsApprove, StringComparer.OrdinalIgnoreCase);
+            || (permissions.Contains(Permissions.ApprovalsApprove, StringComparer.OrdinalIgnoreCase)
+                && effectiveScope.Equals("All", StringComparison.OrdinalIgnoreCase));
 
         var normalizedKw = kw.TrimStart('#');
         var query = db.ApprovalRequests

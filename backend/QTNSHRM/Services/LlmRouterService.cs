@@ -36,15 +36,18 @@ public class LlmRouterService : ILlmRouterService
     private readonly ILlmClientFactory _clientFactory;
     private readonly IHrmAgentToolRegistry _toolRegistry;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IMessageLocalizer? _localizer;
 
     public LlmRouterService(
         ILlmClientFactory clientFactory,
         IHrmAgentToolRegistry toolRegistry,
-        IHttpClientFactory httpClientFactory)
+        IHttpClientFactory httpClientFactory,
+        IMessageLocalizer? localizer = null)
     {
         _clientFactory = clientFactory;
         _toolRegistry = toolRegistry;
         _httpClientFactory = httpClientFactory;
+        _localizer = localizer;
     }
 
     public async Task<LlmTurnOutcome> ExecuteTurnAsync(
@@ -157,8 +160,12 @@ public class LlmRouterService : ILlmRouterService
         }
 
         var detail = lastException?.Message ?? "Tất cả API Key AI đều đang quá tải hoặc không hợp lệ.";
+        if (lastException is not null && IsRateLimitError(lastException))
+            throw new AppException(_localizer?.Get("Ai.RateLimited") ?? detail, 429);
+        if (lastException is not null && IsAuthOrPermissionError(lastException))
+            throw new AppException(_localizer?.Get("Ai.InvalidApiKey") ?? detail, 503);
         if (detail.Contains("FREE_TIER_VERIFICATION_REQUIRED", StringComparison.OrdinalIgnoreCase))
-            throw new AppException("API Key Gemini hiện tại yêu cầu xác minh Free Tier hoặc đã bị vô hiệu hóa.", 503);
+            throw new AppException(_localizer?.Get("Ai.InvalidApiKey") ?? "API Key Gemini hiện tại yêu cầu xác minh Free Tier hoặc đã bị vô hiệu hóa.", 503);
 
         throw new AppException($"Không thể kết nối AI Agent sau khi thử dự phòng: {detail}", 503);
     }

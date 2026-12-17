@@ -29,6 +29,7 @@ public class AiAgentController : ControllerBase
     private readonly IApprovalService _approvalService;
     private readonly IHubContext<NotificationHub>? _hubContext;
     private readonly IChatService? _chatService;
+    private readonly IMessageLocalizer? _localizer;
 
     public AiAgentController(
         QTNSHRMDbContext dbContext,
@@ -37,7 +38,8 @@ public class AiAgentController : ControllerBase
         ILlmRouterService llmRouter,
         IApprovalService approvalService,
         IHubContext<NotificationHub>? hubContext = null,
-        IChatService? chatService = null)
+        IChatService? chatService = null,
+        IMessageLocalizer? localizer = null)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
@@ -46,6 +48,7 @@ public class AiAgentController : ControllerBase
         _approvalService = approvalService;
         _hubContext = hubContext;
         _chatService = chatService;
+        _localizer = localizer;
     }
 
     [HttpGet("active-model")]
@@ -212,8 +215,15 @@ public class AiAgentController : ControllerBase
                 m.Role == "user" &&
                 m.CreatedAt >= todayUtc, cancellationToken);
 
+        var lang = !string.IsNullOrWhiteSpace(request.Language)
+            ? MessageLocalizer.NormalizeLanguage(request.Language)
+            : (_localizer?.CurrentLanguage ?? "vi");
+
         if (todayCount >= settings.DailyLimitPerUser)
-            throw new AppException($"Bạn đã đạt giới hạn {settings.DailyLimitPerUser} lượt hỏi AI trong ngày hôm nay.", 429);
+            throw new AppException(
+                _localizer?.GetForCulture(lang, "Ai.DailyQuotaExceeded", settings.DailyLimitPerUser)
+                    ?? $"Bạn đã đạt giới hạn {settings.DailyLimitPerUser} lượt hỏi AI trong ngày hôm nay.",
+                429);
 
         AiConversation conv;
         if (request.ConversationId.HasValue)
@@ -263,14 +273,19 @@ public class AiAgentController : ControllerBase
             .Select(m => new ValueTuple<string, string>(m.Role, m.Content))
             .ToListAsync(cancellationToken);
 
-        var systemPrompt = await BuildSystemPromptAsync(request, cancellationToken);
+        var systemPrompt = await BuildSystemPromptAsync(request, lang, cancellationToken);
 
         Response.StatusCode = 200;
         Response.Headers.ContentType = "text/event-stream; charset=utf-8";
         Response.Headers.CacheControl = "no-cache";
         Response.Headers["X-Accel-Buffering"] = "no";
 
-        await WriteSseEventAsync("status", new { state = "thinking", conversationId = conv.Id }, cancellationToken);
+        await WriteSseEventAsync("status", new
+        {
+            state = "thinking",
+            message = _localizer?.GetForCulture(lang, "Ai.Status.Thinking") ?? "Đang phân tích yêu cầu...",
+            conversationId = conv.Id
+        }, cancellationToken);
 
         var sw = Stopwatch.StartNew();
         try
@@ -329,6 +344,18 @@ public class AiAgentController : ControllerBase
     public async Task<ActionResult<ApiResponse<object>>> ConfirmAction(int messageId, CancellationToken cancellationToken)
     {
         var userId = _currentUser.UserId ?? throw new UnauthorizedException();
+
+        // Khóa dòng thẻ hành động trong transaction để tránh confirm 2 lần / thực thi trùng.
+        await using var tx = await _dbContext.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable, cancellationToken);
+        if (_dbContext.Database.IsSqlServer())
+        {
+            await _dbContext.Database.ExecuteSqlRawAsync(
+                "SELECT 1 FROM dbo.AiMessages WITH (UPDLOCK, HOLDLOCK) WHERE Id = {0}",
+                new object[] { messageId },
+                cancellationToken);
+        }
+
         var msg = await _dbContext.AiMessages
             .Include(m => m.Conversation)
             .FirstOrDefaultAsync(m => m.Id == messageId, cancellationToken)
@@ -433,6 +460,7 @@ public class AiAgentController : ControllerBase
             CreatedAt = DateTime.UtcNow
         });
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
 
         return Ok(ApiResponse<object>.Ok(new { messageId, actionStatus = "Confirmed", result = executionResult }, "Đã thực thi hành động thành công."));
     }
@@ -441,6 +469,16 @@ public class AiAgentController : ControllerBase
     public async Task<ActionResult<ApiResponse<object>>> CancelAction(int messageId, CancellationToken cancellationToken)
     {
         var userId = _currentUser.UserId ?? throw new UnauthorizedException();
+        await using var tx = await _dbContext.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable, cancellationToken);
+        if (_dbContext.Database.IsSqlServer())
+        {
+            await _dbContext.Database.ExecuteSqlRawAsync(
+                "SELECT 1 FROM dbo.AiMessages WITH (UPDLOCK, HOLDLOCK) WHERE Id = {0}",
+                new object[] { messageId },
+                cancellationToken);
+        }
+
         var msg = await _dbContext.AiMessages
             .Include(m => m.Conversation)
             .FirstOrDefaultAsync(m => m.Id == messageId, cancellationToken)
@@ -452,15 +490,26 @@ public class AiAgentController : ControllerBase
             throw new AppException("Thẻ hành động không ở trạng thái chờ xác nhận.");
 
         msg.ActionStatus = "Cancelled";
+        _dbContext.AuditLogs.Add(new AuditLog
+        {
+            UserId = userId,
+            Action = "AiActionCancel",
+            EntityName = "AiMessages",
+            EntityId = messageId.ToString(),
+            CreatedAt = DateTime.UtcNow
+        });
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
         return Ok(ApiResponse<object>.Ok(new { messageId, actionStatus = "Cancelled" }, "Đã hủy thẻ hành động."));
     }
 
-    private async Task<string> BuildSystemPromptAsync(AiChatStreamRequest request, CancellationToken cancellationToken)
+    private async Task<string> BuildSystemPromptAsync(AiChatStreamRequest request, string lang, CancellationToken cancellationToken)
     {
         var nowVn = VietnamTimeHelper.Now();
         var sb = new StringBuilder();
-        sb.AppendLine("Bạn là Trợ lý AI Nhân sự (QTNSHRM AI Agent) chuyên nghiệp, trả lời ngắn gọn, chính xác bằng tiếng Việt.");
+        var uiLangLabel = lang == "en" ? "English" : "Tiếng Việt";
+        sb.AppendLine("Bạn là Trợ lý AI Nhân sự (QTNSHRM AI Agent) chuyên nghiệp, trả lời ngắn gọn, chính xác.");
+        sb.AppendLine($"Ngôn ngữ giao diện hiện tại của người dùng là {uiLangLabel}. Hãy trả lời, giải thích bảng lương/quy chế và trình bày tiêu đề/nhãn của ActionCard bằng ngôn ngữ đó (trừ khi người dùng chủ động viết bằng ngôn ngữ khác).");
         sb.AppendLine($"Thời gian hiện tại (UTC+7): {nowVn:yyyy-MM-dd HH:mm}.");
         sb.AppendLine($"Người dùng hiện tại: Role={_currentUser.Role}, EmployeeId={_currentUser.EmployeeId?.ToString() ?? "N/A"}.");
         sb.AppendLine("Nguyên tắc bắt buộc:");
@@ -495,4 +544,3 @@ public class AiAgentController : ControllerBase
         await Response.Body.FlushAsync(cancellationToken);
     }
 }
-

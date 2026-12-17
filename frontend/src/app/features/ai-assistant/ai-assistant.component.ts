@@ -135,13 +135,49 @@ import { AiChatWorkspaceComponent } from './ai-chat-workspace.component';
             <div class="flex items-center gap-2">
               <lucide-icon [img]="SparklesIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
               <h1 class="text-[14px] font-semibold text-lark-text">HRM AI Assistant</h1>
+              @if (quota(); as q) {
+                <span class="px-2 py-0.5 rounded-full bg-lark-light text-lark-primary text-[11px] font-medium">
+                  Còn {{ q.remainingToday }}/{{ q.dailyLimit }} lượt hôm nay
+                </span>
+              }
             </div>
-            @if (viewingOtherUser()) {
-              <span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11.5px] text-amber-800 font-medium">
-                Đang xem lịch sử: {{ viewingOtherUser()!.fullName }} ({{ viewingOtherUser()!.roleCode }})
-              </span>
-            }
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                (click)="toggleKnowledgePanel()"
+                class="h-[28px] px-2.5 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[12px] text-lark-subtext"
+              >
+                Tri thức ACL &amp; Bộ nhớ
+              </button>
+              @if (viewingOtherUser()) {
+                <span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11.5px] text-amber-800 font-medium">
+                  Đang xem lịch sử: {{ viewingOtherUser()!.fullName }} ({{ viewingOtherUser()!.roleCode }})
+                </span>
+              }
+            </div>
           </div>
+          @if (showKnowledgePanel()) {
+            <div class="px-4 py-3 border-b border-lark-border bg-[#F8F9FB] grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px] shrink-0">
+              <div class="space-y-1.5">
+                <div class="font-semibold text-lark-text">Kho tri thức theo quyền ACL ({{ knowledgeDocs().length }})</div>
+                <div class="max-h-24 overflow-y-auto space-y-1">
+                  @for (d of knowledgeDocs(); track d.id) {
+                    <div class="px-2 py-1 rounded bg-white border border-lark-border truncate">
+                      <strong>{{ d.title }}</strong> · <span class="text-lark-muted">{{ d.category }}</span>
+                    </div>
+                  }
+                </div>
+              </div>
+              <div class="space-y-1.5">
+                <div class="font-semibold text-lark-text">Bộ nhớ AI cá nhân (MCP Memory)</div>
+                <div class="flex gap-1.5">
+                  <input type="text" [(ngModel)]="memKey" placeholder="Khóa (VD: phong_ban)" class="w-28 h-[26px] px-2 border border-lark-border rounded bg-white" />
+                  <input type="text" [(ngModel)]="memVal" placeholder="Giá trị ghi nhớ..." class="flex-1 h-[26px] px-2 border border-lark-border rounded bg-white" />
+                  <button type="button" (click)="saveMemory()" class="px-2.5 h-[26px] rounded bg-lark-primary text-white">Lưu</button>
+                </div>
+              </div>
+            </div>
+          }
           <div class="flex-1 min-h-0">
             <app-ai-chat-workspace
               [conversationId]="activeConversationId()"
@@ -170,6 +206,11 @@ export class AiAssistantComponent implements OnInit {
   readonly adminConversations = signal<AiAdminConversationItem[]>([]);
   readonly activeConversationId = signal<number | null>(null);
   readonly viewingOtherUser = signal<AiAdminConversationItem | null>(null);
+  readonly quota = signal<{ dailyLimit: number; usedToday: number; remainingToday: number } | null>(null);
+  readonly showKnowledgePanel = signal(false);
+  readonly knowledgeDocs = signal<any[]>([]);
+  memKey = '';
+  memVal = '';
 
   roleFilter = '';
   searchQuery = '';
@@ -181,6 +222,29 @@ export class AiAssistantComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadConversations();
+    this.aiService.getQuota().subscribe({
+      next: (res) => { if (res.success && res.data) this.quota.set(res.data); }
+    });
+  }
+
+  toggleKnowledgePanel(): void {
+    const next = !this.showKnowledgePanel();
+    this.showKnowledgePanel.set(next);
+    if (next) {
+      this.aiService.getKnowledge().subscribe({
+        next: (res) => { if (res.success && res.data) this.knowledgeDocs.set(res.data); }
+      });
+    }
+  }
+
+  saveMemory(): void {
+    if (!this.memKey.trim() || !this.memVal.trim()) return;
+    this.aiService.upsertMemory(this.memKey.trim(), this.memVal.trim()).subscribe({
+      next: () => {
+        this.memKey = '';
+        this.memVal = '';
+      }
+    });
   }
 
   loadConversations(): void {

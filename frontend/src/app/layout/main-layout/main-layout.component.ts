@@ -19,6 +19,7 @@ import {
   Bell,
   Building2,
   CalendarClock,
+  Check,
   CheckSquare,
   ChevronDown,
   ChevronRight,
@@ -26,6 +27,7 @@ import {
   Clock,
   FileText,
   FolderKanban,
+  Globe,
   History,
   Home,
   KeyRound,
@@ -44,7 +46,9 @@ import {
   Wallet,
   X
 } from 'lucide-angular';
+import { TranslateModule } from '@ngx-translate/core';
 import { AuthService } from '../../core/services/auth.service';
+import { LanguageService } from '../../core/services/language.service';
 import { AiAgentService, AiConversationItem } from '../../core/services/ai-agent.service';
 import { ApprovalService } from '../../core/services/approval.service';
 import { SignalRService } from '../../core/services/signalr.service';
@@ -90,6 +94,7 @@ interface NotificationView {
     RouterOutlet,
     RouterLink,
     RouterLinkActive,
+    TranslateModule,
     LucideAngularModule,
     LarkModalComponent,
     LarkButtonComponent,
@@ -131,8 +136,8 @@ interface NotificationView {
           @for (group of visibleNavGroups(); track group.groupTitle) {
             <div>
               @if (!sidebarCollapsed()) {
-                <div class="px-2.5 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-lark-muted">
-                  {{ group.groupTitle }}
+                <div class="px-2.5 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-lark-muted truncate">
+                  {{ group.groupTitle | translate }}
                 </div>
               }
               <ul class="space-y-0.5">
@@ -143,12 +148,12 @@ interface NotificationView {
                       [queryParams]="item.queryParams || null"
                       routerLinkActive="bg-lark-light text-lark-primary font-medium"
                       [routerLinkActiveOptions]="{ exact: item.route === '/dashboard' }"
-                      [title]="sidebarCollapsed() ? item.label : ''"
+                      [title]="sidebarCollapsed() ? (item.label | translate) : ''"
                       class="flex items-center gap-2.5 px-2.5 h-[36px] rounded-[6px] text-[13.5px] text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
                     >
                       <lucide-icon [img]="item.icon" class="w-[17px] h-[17px] shrink-0"></lucide-icon>
                       @if (!sidebarCollapsed()) {
-                        <span class="truncate flex-1">{{ item.label }}</span>
+                        <span class="truncate flex-1">{{ item.label | translate }}</span>
                         @if (item.badgeType === 'approval' && pendingApprovalCount() > 0) {
                           <span class="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-lark-danger text-white leading-none">
                             {{ pendingApprovalCount() }}
@@ -181,7 +186,7 @@ interface NotificationView {
         @if (!sidebarCollapsed() && currentUser()) {
           <div class="p-3 border-t border-lark-border bg-lark-canvas/50">
             <div class="flex items-center justify-between text-[12px]">
-              <span class="text-lark-muted">Vai trò</span>
+              <span class="text-lark-muted">{{ 'COMMON.ROLE' | translate }}</span>
               <span class="px-2 py-0.5 rounded-[5px] bg-lark-light text-lark-primary font-medium">
                 {{ currentUser()?.role }}
               </span>
@@ -214,7 +219,7 @@ interface NotificationView {
             <div class="hidden lg:flex items-center gap-1.5 text-[13px] text-lark-subtext whitespace-nowrap">
               <span>QTNSHRM</span>
               <lucide-icon [img]="ChevronRightIcon" class="w-3.5 h-3.5 text-lark-muted"></lucide-icon>
-              <span class="font-medium text-lark-text">{{ currentBreadcrumb() }}</span>
+              <span class="font-medium text-lark-text">{{ currentBreadcrumb() | translate }}</span>
             </div>
 
             <button
@@ -224,7 +229,7 @@ interface NotificationView {
             >
               <span class="inline-flex items-center gap-2">
                 <lucide-icon [img]="SearchIcon" class="w-4 h-4"></lucide-icon>
-                <span>Tìm kiếm nhanh...</span>
+                <span>{{ 'COMMON.QUICK_SEARCH' | translate }}</span>
               </span>
               <kbd class="px-1.5 py-0.5 text-[10px] font-medium text-lark-muted bg-white border border-lark-border rounded">
                 Ctrl K
@@ -239,15 +244,56 @@ interface NotificationView {
               class="inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[6px] bg-lark-light hover:bg-lark-primary text-lark-primary hover:text-white text-[13px] font-medium transition-colors"
             >
               <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
-              <span class="hidden sm:inline">Tạo đơn nhanh</span>
+              <span class="hidden sm:inline whitespace-nowrap">{{ 'NAV.QUICK_CREATE_REQUEST' | translate }}</span>
             </a>
+
+            <!-- Language Switcher (VI / EN) -->
+            <div class="relative">
+              <button
+                type="button"
+                (click)="showLangMenu.set(!showLangMenu()); showNotifications.set(false); showProfileMenu.set(false)"
+                class="h-9 px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12.5px] font-medium text-lark-text inline-flex items-center gap-1.5 transition-colors"
+                title="Language / Ngôn ngữ"
+              >
+                <lucide-icon [img]="GlobeIcon" class="w-4 h-4 text-lark-subtext"></lucide-icon>
+                <span>{{ langService.currentLang() === 'en' ? 'EN' : 'VI' }}</span>
+              </button>
+              @if (showLangMenu()) {
+                <div class="absolute right-0 mt-1.5 w-44 bg-white border border-lark-border rounded-[8px] shadow-lg py-1 z-50">
+                  <button
+                    type="button"
+                    (click)="selectLanguage('vi')"
+                    class="w-full px-3 py-2 text-left text-[13px] hover:bg-lark-rowHover flex items-center justify-between"
+                    [class.text-lark-primary]="langService.currentLang() === 'vi'"
+                    [class.font-medium]="langService.currentLang() === 'vi'"
+                  >
+                    <span>Tiếng Việt (VI)</span>
+                    @if (langService.currentLang() === 'vi') {
+                      <lucide-icon [img]="CheckIcon" class="w-4 h-4 text-[#3370FF]"></lucide-icon>
+                    }
+                  </button>
+                  <button
+                    type="button"
+                    (click)="selectLanguage('en')"
+                    class="w-full px-3 py-2 text-left text-[13px] hover:bg-lark-rowHover flex items-center justify-between"
+                    [class.text-lark-primary]="langService.currentLang() === 'en'"
+                    [class.font-medium]="langService.currentLang() === 'en'"
+                  >
+                    <span>English (EN)</span>
+                    @if (langService.currentLang() === 'en') {
+                      <lucide-icon [img]="CheckIcon" class="w-4 h-4 text-[#3370FF]"></lucide-icon>
+                    }
+                  </button>
+                </div>
+              }
+            </div>
 
             <!-- AI Copilot Sparkles Button -->
             <button
               type="button"
               (click)="toggleAiDrawer()"
               class="w-9 h-9 rounded-[6px] flex items-center justify-center bg-[#EBF2FF] text-lark-primary hover:bg-lark-primary hover:text-white transition-colors"
-              title="Trợ lý AI Nhân sự"
+              [title]="'AI_AGENT.TITLE' | translate"
             >
               <lucide-icon [img]="SparklesIcon" class="w-[18px] h-[18px]"></lucide-icon>
             </button>
@@ -256,7 +302,7 @@ interface NotificationView {
             <a
               routerLink="/messages"
               class="relative w-9 h-9 rounded-[6px] flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
-              title="Tin nhắn nội bộ"
+              [title]="'MESSAGES.TITLE' | translate"
             >
               <lucide-icon [img]="MessageSquareIcon" class="w-[18px] h-[18px]"></lucide-icon>
               @if (chatUnreadCount() > 0) {
@@ -402,7 +448,7 @@ interface NotificationView {
       <!-- Change Password Modal -->
       <lark-modal
         [open]="showPasswordModal()"
-        title="Đổi mật khẩu"
+        [title]="'AUTH.CHANGE_PASSWORD' | translate"
         maxWidth="420px"
         (closed)="showPasswordModal.set(false)"
       >
@@ -411,20 +457,20 @@ interface NotificationView {
             <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12px]">{{ pwdError() }}</div>
           }
           <div>
-            <label class="block font-medium mb-1">Mật khẩu hiện tại</label>
+            <label class="block font-medium mb-1">{{ 'AUTH.CURRENT_PASSWORD' | translate }}</label>
             <input type="password" [(ngModel)]="pwdForm.currentPassword" class="w-full px-3 border border-lark-border" />
           </div>
           <div>
-            <label class="block font-medium mb-1">Mật khẩu mới (≥ 6 ký tự)</label>
+            <label class="block font-medium mb-1">{{ 'AUTH.NEW_PASSWORD' | translate }}</label>
             <input type="password" [(ngModel)]="pwdForm.newPassword" class="w-full px-3 border border-lark-border" />
           </div>
           <div>
-            <label class="block font-medium mb-1">Xác nhận mật khẩu mới</label>
+            <label class="block font-medium mb-1">{{ 'AUTH.CONFIRM_PASSWORD' | translate }}</label>
             <input type="password" [(ngModel)]="pwdForm.confirmPassword" class="w-full px-3 border border-lark-border" />
           </div>
           <div class="pt-2 flex justify-end gap-2">
-            <lark-button variant="secondary" (click)="showPasswordModal.set(false)">Hủy</lark-button>
-            <lark-button variant="primary" [loading]="pwdSaving()" (click)="submitChangePassword()">Lưu mật khẩu</lark-button>
+            <lark-button variant="secondary" (click)="showPasswordModal.set(false)">{{ 'COMMON.CANCEL' | translate }}</lark-button>
+            <lark-button variant="primary" [loading]="pwdSaving()" (click)="submitChangePassword()">{{ 'AUTH.SAVE_PASSWORD' | translate }}</lark-button>
           </div>
         </div>
       </lark-modal>
@@ -449,16 +495,16 @@ interface NotificationView {
                   title="Đoạn chat mới"
                 >
                   <lucide-icon [img]="PlusIcon" class="w-3 h-3"></lucide-icon>
-                  Mới
+                  {{ 'AI_AGENT.NEW_CHAT' | translate }}
                 </button>
                 <a
                   routerLink="/ai-assistant"
                   (click)="showAiDrawer.set(false)"
                   class="h-[28px] px-2 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[11.5px] font-medium text-lark-subtext inline-flex items-center gap-1"
-                  title="Mở rộng toàn màn hình"
+                  [title]="'AI_AGENT.EXPAND' | translate"
                 >
                   <lucide-icon [img]="ExpandIcon" class="w-3.5 h-3.5"></lucide-icon>
-                  Mở rộng
+                  {{ 'AI_AGENT.EXPAND' | translate }}
                 </a>
                 <button
                   type="button"
@@ -471,13 +517,13 @@ interface NotificationView {
             </div>
             @if (drawerConversations().length > 0) {
               <div class="px-4 py-2 border-b border-lark-border bg-lark-canvas/50 flex items-center gap-2 shrink-0">
-                <span class="text-[11.5px] text-lark-muted shrink-0">Lịch sử:</span>
+                <span class="text-[11.5px] text-lark-muted shrink-0">{{ 'AI_AGENT.HISTORY' | translate }}:</span>
                 <select
                   [ngModel]="drawerConversationId()"
                   (ngModelChange)="drawerConversationId.set($event)"
                   class="flex-1 min-w-0 h-[28px] px-2 rounded-[5px] border border-lark-border bg-white text-[12px] text-lark-text"
                 >
-                  <option [ngValue]="null">— Đoạn chat mới —</option>
+                  <option [ngValue]="null">— {{ 'AI_AGENT.NEW_CHAT' | translate }} —</option>
                   @for (c of drawerConversations(); track c.id) {
                     <option [ngValue]="c.id">{{ c.title }} ({{ c.updatedAt | date:'dd/MM HH:mm' }})</option>
                   }
@@ -510,6 +556,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   private readonly probationReviewService = inject(ProbationReviewService);
   private readonly router = inject(Router);
   readonly toastService = inject(ToastService);
+  readonly langService = inject(LanguageService);
 
   @ViewChild('searchInput') searchInput?: ElementRef<HTMLInputElement>;
 
@@ -519,9 +566,10 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   readonly sidebarCollapsed = signal(false);
   readonly showNotifications = signal(false);
   readonly showProfileMenu = signal(false);
+  readonly showLangMenu = signal(false);
   readonly notifFilter = signal<'all' | 'unread'>('all');
   readonly pendingApprovalCount = signal(0);
-  readonly currentBreadcrumb = signal('Trang chủ');
+  readonly currentBreadcrumb = signal('NAV.DASHBOARD');
 
   readonly showPasswordModal = signal(false);
   readonly showCommandPalette = signal(false);
@@ -547,6 +595,8 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   readonly SparklesIcon = Sparkles;
   readonly ExpandIcon = Maximize2;
   readonly MessageSquareIcon = MessageSquare;
+  readonly GlobeIcon = Globe;
+  readonly CheckIcon = Check;
   readonly chatUnreadCount = this.chatSignalRService.totalUnreadCount;
   readonly taskPendingCount = this.chatTaskService.myPendingCount;
   readonly probationPendingCount = this.probationReviewService.pendingMyActionCount;
@@ -571,41 +621,41 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
 
   private readonly navGroups: NavGroup[] = [
     {
-      groupTitle: 'Không gian cá nhân (ESS)',
+      groupTitle: 'NAV.GROUP_ESS',
       items: [
-        { label: 'Trang chủ', route: '/dashboard', icon: Home },
-        { label: 'Tin nhắn', route: '/messages', icon: MessageSquare, badgeType: 'messages' },
-        { label: 'Công việc', route: '/tasks', icon: CheckSquare, badgeType: 'tasks' },
-        { label: 'Dự án (WorkHub)', route: '/work-hub', icon: FolderKanban },
-        { label: 'Trợ lý AI', route: '/ai-assistant', icon: Sparkles },
-        { label: 'Chấm công của tôi', route: '/attendance/my-timesheet', icon: Clock },
-        { label: 'Phê duyệt', route: '/approvals', icon: CheckSquare, badgeType: 'approval' },
-        { label: 'Phiếu lương của tôi', route: '/payroll/my-payslips', icon: Wallet }
+        { label: 'NAV.DASHBOARD', route: '/dashboard', icon: Home },
+        { label: 'NAV.MESSAGES', route: '/messages', icon: MessageSquare, badgeType: 'messages' },
+        { label: 'NAV.TASKS', route: '/tasks', icon: CheckSquare, badgeType: 'tasks' },
+        { label: 'NAV.WORK_HUB', route: '/work-hub', icon: FolderKanban },
+        { label: 'NAV.AI_ASSISTANT', route: '/ai-assistant', icon: Sparkles },
+        { label: 'NAV.MY_TIMESHEET', route: '/attendance/my-timesheet', icon: Clock },
+        { label: 'NAV.APPROVALS', route: '/approvals', icon: CheckSquare, badgeType: 'approval' },
+        { label: 'NAV.MY_PAYSLIPS', route: '/payroll/my-payslips', icon: Wallet }
       ]
     },
     {
-      groupTitle: 'Quản trị nhân sự (HR)',
+      groupTitle: 'NAV.GROUP_HR',
       items: [
-        { label: 'Hồ sơ nhân viên', route: '/hr/employees', icon: Users, permissions: ['employees.view'] },
-        { label: 'Đánh giá thử việc', route: '/hr/probation', icon: ClipboardCheck, roles: ['Manager', 'HR', 'SuperAdmin'], badgeType: 'probation' },
-        { label: 'Sơ đồ tổ chức', route: '/hr/org-chart', icon: Building2 },
-        { label: 'Quản lý hợp đồng', route: '/hr/contracts', icon: FileText, permissions: ['contracts.view'] }
+        { label: 'NAV.EMPLOYEES', route: '/hr/employees', icon: Users, permissions: ['employees.view'] },
+        { label: 'NAV.PROBATION', route: '/hr/probation', icon: ClipboardCheck, roles: ['Manager', 'HR', 'SuperAdmin'], badgeType: 'probation' },
+        { label: 'NAV.ORG_CHART', route: '/hr/org-chart', icon: Building2 },
+        { label: 'NAV.CONTRACTS', route: '/hr/contracts', icon: FileText, permissions: ['contracts.view'] }
       ]
     },
     {
-      groupTitle: 'Vận hành',
+      groupTitle: 'NAV.GROUP_OPS',
       items: [
-        { label: 'Bảng công tổng hợp', route: '/attendance/summary', icon: Clock, permissions: ['employees.view'] },
-        { label: 'Quỹ phép & Ca làm việc', route: '/attendance/settings', icon: CalendarClock },
-        { label: 'Kỳ lương & Bảng lương', route: '/payroll/periods', icon: Wallet, permissions: ['payroll.manage', 'payroll.approve'] }
+        { label: 'NAV.ATTENDANCE_SUMMARY', route: '/attendance/summary', icon: Clock, permissions: ['employees.view'] },
+        { label: 'NAV.ATTENDANCE_SETTINGS', route: '/attendance/settings', icon: CalendarClock },
+        { label: 'NAV.PAYROLL_PERIODS', route: '/payroll/periods', icon: Wallet, permissions: ['payroll.manage', 'payroll.approve'] }
       ]
     },
     {
-      groupTitle: 'Báo cáo & Hệ thống',
+      groupTitle: 'NAV.GROUP_SYSTEM',
       items: [
-        { label: 'HR Analytics', route: '/analytics', icon: BarChart3, permissions: ['analytics.view'] },
-        { label: 'Cài đặt & Phân quyền', route: '/admin/settings', icon: Settings, permissions: ['system.roles_manage'] },
-        { label: 'Nhật ký hệ thống', route: '/audit-logs', icon: History, permissions: ['system.audit_view'] }
+        { label: 'NAV.ANALYTICS', route: '/analytics', icon: BarChart3, permissions: ['analytics.view'] },
+        { label: 'NAV.ADMIN_SETTINGS', route: '/admin/settings', icon: Settings, permissions: ['system.roles_manage'] },
+        { label: 'NAV.AUDIT_LOGS', route: '/audit-logs', icon: History, permissions: ['system.audit_view'] }
       ]
     }
   ];
@@ -662,6 +712,9 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       this.updateBreadcrumb((e as NavigationEnd).urlAfterRedirects);
     });
 
+    // Đồng bộ lại role/quyền mới nhất từ server để menu/guard không dùng quyền cũ trong localStorage.
+    this.authService.fetchMe().subscribe();
+
     this.fetchNotifications();
     this.loadPendingApprovalsCount();
     this.signalRService.startConnection();
@@ -677,23 +730,31 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     this.chatSignalRService.stopConnection();
   }
 
+  selectLanguage(lang: 'vi' | 'en'): void {
+    this.langService.setLanguage(lang, true);
+    this.showLangMenu.set(false);
+  }
+
   private updateBreadcrumb(url: string): void {
-    if (url.startsWith('/profile')) this.currentBreadcrumb.set('Hồ sơ cá nhân');
-    else if (url.startsWith('/work-hub')) this.currentBreadcrumb.set('Quản lý công việc (Work Hub)');
-    else if (url.startsWith('/hr/probation')) this.currentBreadcrumb.set('Đánh giá thử việc');
-    else if (url.startsWith('/hr/employees') || url.startsWith('/employees')) this.currentBreadcrumb.set('Hồ sơ nhân viên');
-    else if (url.startsWith('/hr/org-chart') || url.startsWith('/org-chart')) this.currentBreadcrumb.set('Sơ đồ tổ chức');
-    else if (url.startsWith('/hr/contracts') || url.startsWith('/contracts')) this.currentBreadcrumb.set('Quản lý hợp đồng');
-    else if (url.startsWith('/analytics')) this.currentBreadcrumb.set('HR Analytics');
-    else if (url.startsWith('/attendance')) this.currentBreadcrumb.set('Bảng chấm công');
-    else if (url.startsWith('/messages')) this.currentBreadcrumb.set('Tin nhắn nội bộ');
-    else if (url.startsWith('/tasks')) this.currentBreadcrumb.set('Công việc (Lark Tasks)');
-    else if (url.startsWith('/leaves')) this.currentBreadcrumb.set('Quỹ phép & Ca làm việc');
-    else if (url.startsWith('/approvals')) this.currentBreadcrumb.set('Trung tâm phê duyệt');
-    else if (url.startsWith('/my-payslips')) this.currentBreadcrumb.set('Phiếu lương của tôi');
-    else if (url.startsWith('/payroll')) this.currentBreadcrumb.set('Kỳ lương & Bảng lương');
-    else if (url.startsWith('/settings') || url.startsWith('/audit-logs')) this.currentBreadcrumb.set('Cài đặt & Hệ thống');
-    else this.currentBreadcrumb.set('Trang chủ');
+    if (url.startsWith('/profile')) this.currentBreadcrumb.set('NAV.PROFILE');
+    else if (url.startsWith('/work-hub')) this.currentBreadcrumb.set('NAV.WORK_HUB');
+    else if (url.startsWith('/hr/probation')) this.currentBreadcrumb.set('NAV.PROBATION');
+    else if (url.startsWith('/hr/employees') || url.startsWith('/employees')) this.currentBreadcrumb.set('NAV.EMPLOYEES');
+    else if (url.startsWith('/hr/org-chart') || url.startsWith('/org-chart')) this.currentBreadcrumb.set('NAV.ORG_CHART');
+    else if (url.startsWith('/hr/contracts') || url.startsWith('/contracts')) this.currentBreadcrumb.set('NAV.CONTRACTS');
+    else if (url.startsWith('/analytics')) this.currentBreadcrumb.set('NAV.ANALYTICS');
+    else if (url.startsWith('/attendance/summary')) this.currentBreadcrumb.set('NAV.ATTENDANCE_SUMMARY');
+    else if (url.startsWith('/attendance/settings')) this.currentBreadcrumb.set('NAV.ATTENDANCE_SETTINGS');
+    else if (url.startsWith('/attendance')) this.currentBreadcrumb.set('NAV.MY_TIMESHEET');
+    else if (url.startsWith('/messages')) this.currentBreadcrumb.set('NAV.MESSAGES');
+    else if (url.startsWith('/tasks')) this.currentBreadcrumb.set('NAV.TASKS');
+    else if (url.startsWith('/leaves')) this.currentBreadcrumb.set('NAV.ATTENDANCE_SETTINGS');
+    else if (url.startsWith('/approvals')) this.currentBreadcrumb.set('NAV.APPROVALS');
+    else if (url.startsWith('/my-payslips') || url.startsWith('/payroll/my-payslips')) this.currentBreadcrumb.set('NAV.MY_PAYSLIPS');
+    else if (url.startsWith('/payroll')) this.currentBreadcrumb.set('NAV.PAYROLL_PERIODS');
+    else if (url.startsWith('/admin/settings') || url.startsWith('/settings')) this.currentBreadcrumb.set('NAV.ADMIN_SETTINGS');
+    else if (url.startsWith('/audit-logs')) this.currentBreadcrumb.set('NAV.AUDIT_LOGS');
+    else this.currentBreadcrumb.set('NAV.DASHBOARD');
   }
 
   private fetchNotifications(): void {

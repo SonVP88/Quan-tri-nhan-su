@@ -254,7 +254,10 @@ export class MyPayslipsComponent implements OnInit {
   feedbackMessages(): PayslipFeedbackMessage[] {
     const raw = this.selectedPayslip()?.feedbackJson;
     if (!raw) return [];
-    try { return JSON.parse(raw); }
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : (parsed.items ?? []);
+    }
     catch { return []; }
   }
 
@@ -286,7 +289,10 @@ export class MyPayslipsComponent implements OnInit {
   breakdownRows(): { label: string; formula: string; amount: number }[] {
     const raw = this.selectedPayslip()?.calculationBreakdownJson;
     if (!raw) return [];
-    try { return JSON.parse(raw); }
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : (parsed.items ?? []);
+    }
     catch { return []; }
   }
 

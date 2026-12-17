@@ -11,9 +11,19 @@ public class FakeCurrentUserProvider : ICurrentUserProvider
     public int? EmployeeId { get; set; } = 1;
     public string? Email { get; set; } = "test@qtnshrm.vn";
     public string? Role { get; set; } = "Employee";
+    public string? DataScope { get; set; } = "All";
     public string? IpAddress { get; set; } = "127.0.0.1";
     public string? UserAgent { get; set; } = "xUnit";
     public IReadOnlyList<string> Permissions { get; set; } = [];
+
+    public void SetScopeOverride(int userId, int? employeeId, string role, IReadOnlyList<string> permissions, string? dataScope = null)
+    {
+        UserId = userId;
+        EmployeeId = employeeId;
+        Role = role;
+        Permissions = permissions;
+        DataScope = dataScope;
+    }
 }
 
 public static class TestDbFactory
@@ -110,4 +120,3 @@ public static class TestDbFactory
         ctx.SaveChanges();
     }
 }
-

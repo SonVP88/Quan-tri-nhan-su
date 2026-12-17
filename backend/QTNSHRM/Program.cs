@@ -1,8 +1,11 @@
+using System.Globalization;
 using System.Reflection;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Localization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -21,6 +24,8 @@ QuestPDF.Settings.License = LicenseType.Community;
 // HttpContext & Current User Provider
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserProvider, CurrentUserProvider>();
+builder.Services.AddSingleton<IMessageLocalizer, MessageLocalizer>();
+builder.Services.AddScoped<IOutboxService, OutboxService>();
 
 // AutoMapper & FluentValidation
 var assembly = Assembly.GetExecutingAssembly();
@@ -65,9 +70,13 @@ builder.Services.AddScoped<IExcelPdfService, ExcelPdfService>();
 builder.Services.AddScoped<IWorkTaskService, WorkTaskService>();
 builder.Services.AddScoped<IChatTaskService, ChatTaskService>();
 builder.Services.AddScoped<IProbationReviewService, ProbationReviewService>();
+builder.Services.AddScoped<IAttendancePeriodService, AttendancePeriodService>();
 builder.Services.AddSingleton<ChatPresenceTracker>();
 builder.Services.AddScoped<IChatService, ChatService>();
+builder.Services.AddScoped<IAiKnowledgeService, AiKnowledgeService>();
+builder.Services.AddScoped<IOnboardingOkrService, OnboardingOkrService>();
 builder.Services.AddHostedService<ReminderBackgroundService>();
+builder.Services.AddHostedService<OutboxDispatcher>();
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
@@ -112,6 +121,59 @@ builder.Services.AddAuthentication(options =>
                 context.Token = accessToken;
             }
             return Task.CompletedTask;
+        },
+        OnTokenValidated = async context =>
+        {
+            var principal = context.Principal;
+            var identity = principal?.Identity as ClaimsIdentity;
+            if (principal is null || identity is null)
+            {
+                context.Fail("Token không hợp lệ.");
+                return;
+            }
+
+            var userIdValue = principal.FindFirst("UserId")?.Value;
+            if (!int.TryParse(userIdValue, out var userId))
+            {
+                context.Fail("Token không hợp lệ.");
+                return;
+            }
+
+            var db = context.HttpContext.RequestServices.GetRequiredService<QTNSHRMDbContext>();
+            var user = await db.Users
+                .AsNoTracking()
+                .Include(u => u.Role)
+                .FirstOrDefaultAsync(u => u.Id == userId, context.HttpContext.RequestAborted);
+
+            if (user is null || !user.IsActive || !user.Role.IsActive)
+            {
+                context.Fail("Tài khoản đã bị vô hiệu hóa hoặc vai trò không còn hoạt động.");
+                return;
+            }
+
+            var tokenVersionValue = principal.FindFirst("TokenVersion")?.Value;
+            var tokenVersion = int.TryParse(tokenVersionValue, out var parsedVersion) ? parsedVersion : 0;
+            if (tokenVersion != user.TokenVersion)
+            {
+                context.Fail("Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.");
+                return;
+            }
+
+            // Luôn đồng bộ role/quyền/DataScope từ DB để thay đổi quyền có hiệu lực ngay,
+            // không phụ thuộc snapshot trong access token.
+            foreach (var claim in identity.FindAll(c =>
+                         c.Type is "Role" or ClaimTypes.Role or "Permissions" or "DataScope").ToList())
+            {
+                identity.RemoveClaim(claim);
+            }
+
+            identity.AddClaim(new Claim(ClaimTypes.Role, user.Role.RoleCode));
+            identity.AddClaim(new Claim("Role", user.Role.RoleCode));
+            identity.AddClaim(new Claim("DataScope", string.IsNullOrWhiteSpace(user.Role.DataScope) ? "Self" : user.Role.DataScope));
+            foreach (var permission in Permissions.Resolve(user.Role.RoleCode, user.Role.PermissionsJson))
+            {
+                identity.AddClaim(new Claim("Permissions", permission));
+            }
         }
     };
 });
@@ -177,6 +239,14 @@ using (var scope = app.Services.CreateScope())
         await chatService.EnsureSchemaAsync();
         var probationReviewService = scope.ServiceProvider.GetRequiredService<IProbationReviewService>();
         await probationReviewService.EnsureSchemaAsync();
+        var attendancePeriodService = scope.ServiceProvider.GetRequiredService<IAttendancePeriodService>();
+        await attendancePeriodService.EnsureSchemaAsync();
+        var leaveService = scope.ServiceProvider.GetRequiredService<ILeaveService>();
+        await leaveService.EnsureSchemaAsync();
+        var aiKnowledgeService = scope.ServiceProvider.GetRequiredService<IAiKnowledgeService>();
+        await aiKnowledgeService.EnsureSchemaAsync();
+        var onboardingOkrService = scope.ServiceProvider.GetRequiredService<IOnboardingOkrService>();
+        await onboardingOkrService.EnsureSchemaAsync();
         logger.LogInformation("WorkHub, Chat and ProbationReview schemas verified and up to date.");
     }
     catch (Exception ex)
@@ -184,6 +254,26 @@ using (var scope = app.Services.CreateScope())
         logger.LogWarning(ex, "Could not auto-initialize WorkHub schema on startup.");
     }
 }
+
+var supportedCultures = new[]
+{
+    new CultureInfo("vi-VN"),
+    new CultureInfo("vi"),
+    new CultureInfo("en-US"),
+    new CultureInfo("en")
+};
+var localizationOptions = new RequestLocalizationOptions
+{
+    DefaultRequestCulture = new RequestCulture("vi-VN"),
+    SupportedCultures = supportedCultures,
+    SupportedUICultures = supportedCultures
+};
+localizationOptions.RequestCultureProviders.Insert(0, new QueryStringRequestCultureProvider
+{
+    QueryStringKey = "lang",
+    UIQueryStringKey = "lang"
+});
+app.UseRequestLocalization(localizationOptions);
 
 app.UseMiddleware<GlobalExceptionMiddleware>();
 

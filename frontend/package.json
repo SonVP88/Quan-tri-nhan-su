@@ -21,6 +21,8 @@
     "@angular/platform-browser-dynamic": "^18.2.0",
     "@angular/router": "^18.2.0",
     "@microsoft/signalr": "^11.0.0",
+    "@ngx-translate/core": "^15.0.0",
+    "@ngx-translate/http-loader": "^8.0.0",
     "@vladmandic/face-api": "^1.7.15",
     "chart.js": "^4.6.3",
     "lucide-angular": "^1.0.0",

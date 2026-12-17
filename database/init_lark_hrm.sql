@@ -215,6 +215,8 @@ CREATE TABLE dbo.Users (
     LastLoginAt         DATETIME2         NULL,
     RefreshToken        NVARCHAR(500)     NULL,
     RefreshTokenExpiry  DATETIME2         NULL,
+    PreferredLanguage   NVARCHAR(10)      NOT NULL CONSTRAINT DF_Users_PreferredLanguage DEFAULT (N'vi'),
+    TokenVersion        INT               NOT NULL CONSTRAINT DF_Users_TokenVersion DEFAULT (0),
     CreatedAt           DATETIME2         NOT NULL CONSTRAINT DF_Users_CreatedAt DEFAULT (SYSUTCDATETIME()),
     UpdatedAt           DATETIME2         NULL,
 
@@ -525,7 +527,7 @@ CREATE TABLE dbo.ApprovalRequests (
     CONSTRAINT FK_ApprovalRequests_PaidBy FOREIGN KEY (PaidBy) REFERENCES dbo.Users(Id) ON DELETE NO ACTION,
     CONSTRAINT CK_ApprovalRequests_PayloadJson CHECK (ISJSON(PayloadJson) = 1),
     CONSTRAINT CK_ApprovalRequests_Category CHECK (Category IN (N'Attendance', N'Finance', N'HR', N'Admin')),
-    CONSTRAINT CK_ApprovalRequests_Status CHECK (Status IN (N'Pending', N'Approved', N'Rejected', N'Withdrawn', N'Cancelled')),
+    CONSTRAINT CK_ApprovalRequests_Status CHECK (Status IN (N'Pending', N'Approved', N'Rejected', N'Withdrawn', N'Cancelled', N'Revoked')),
     CONSTRAINT CK_ApprovalRequests_PaymentStatus CHECK (PaymentStatus IN (N'None', N'Unpaid', N'Paid'))
 );
 GO
@@ -543,11 +545,11 @@ CREATE TABLE dbo.ApprovalSteps (
     CreatedAt           DATETIME2         NOT NULL CONSTRAINT DF_ApprovalSteps_CreatedAt DEFAULT (SYSUTCDATETIME()),
 
     CONSTRAINT PK_ApprovalSteps PRIMARY KEY CLUSTERED (Id),
-    CONSTRAINT UQ_ApprovalSteps_Request_Order UNIQUE (ApprovalRequestId, StepOrder),
     CONSTRAINT FK_ApprovalSteps_Request FOREIGN KEY (ApprovalRequestId) REFERENCES dbo.ApprovalRequests(Id) ON DELETE NO ACTION,
     CONSTRAINT FK_ApprovalSteps_Approver FOREIGN KEY (ApproverId) REFERENCES dbo.Employees(Id) ON DELETE NO ACTION,
     CONSTRAINT CK_ApprovalSteps_Status CHECK (Status IN (N'Waiting', N'Pending', N'Approved', N'Rejected', N'Skipped'))
 );
+CREATE NONCLUSTERED INDEX IX_ApprovalSteps_Request_Order ON dbo.ApprovalSteps(ApprovalRequestId, StepOrder);
 GO
 
 -- 3.3 ApprovalDelegations
@@ -708,17 +710,17 @@ DECLARE @DefaultPasswordHash NVARCHAR(255) = N'$2a$11$N9qo8uLOickgx2ZMRZoMyeIjZA
 
 -- 6.1 Seed 9 Roles
 SET IDENTITY_INSERT dbo.Roles ON;
-INSERT INTO dbo.Roles (Id, RoleCode, RoleName, Description)
+INSERT INTO dbo.Roles (Id, RoleCode, RoleName, Description, DataScope)
 VALUES
-    (1, N'SuperAdmin', N'Quản trị viên hệ thống',       N'Toàn quyền cấu hình hệ thống và phân quyền'),
-    (2, N'HR',         N'Nhân sự (HR)',                 N'Quản lý hồ sơ nhân sự, hợp đồng, tuyển dụng, nghỉ phép'),
-    (3, N'CB',         N'Chuyên viên C&B',              N'Quản lý chấm công, bảng lương, BHXH và thuế TNCN'),
-    (4, N'Manager',    N'Quản lý trực tiếp',            N'Phê duyệt đơn từ và quản lý nhân sự thuộc bộ phận'),
-    (5, N'Employee',   N'Nhân viên',                    N'Xem thông tin cá nhân, chấm công, gửi đơn từ, xem phiếu lương'),
-    (6, N'Director',   N'Giám đốc',                     N'Phê duyệt đơn từ, xem phân tích và phê duyệt bảng lương'),
-    (7, N'Accountant', N'Kế toán trưởng',               N'Quản lý và phê duyệt bảng lương, chấm công, xác nhận chi tiền'),
-    (8, N'Leader',     N'Trưởng nhóm',                  N'Duyệt đơn từ, quản lý công việc nhóm'),
-    (9, N'ITAdmin',    N'IT / Quản trị hệ thống',       N'Cấu hình hệ thống, phân quyền và nhật ký');
+    (1, N'SuperAdmin', N'Quản trị viên hệ thống',       N'Toàn quyền cấu hình hệ thống và phân quyền', N'All'),
+    (2, N'HR',         N'Nhân sự (HR)',                 N'Quản lý hồ sơ nhân sự, hợp đồng, tuyển dụng, nghỉ phép', N'All'),
+    (3, N'CB',         N'Chuyên viên C&B',              N'Quản lý chấm công, bảng lương, BHXH và thuế TNCN', N'All'),
+    (4, N'Manager',    N'Quản lý trực tiếp',            N'Phê duyệt đơn từ và quản lý nhân sự thuộc bộ phận', N'DepartmentSubtree'),
+    (5, N'Employee',   N'Nhân viên',                    N'Xem thông tin cá nhân, chấm công, gửi đơn từ, xem phiếu lương', N'Self'),
+    (6, N'Director',   N'Giám đốc',                     N'Phê duyệt đơn từ, xem phân tích và phê duyệt bảng lương', N'All'),
+    (7, N'Accountant', N'Kế toán trưởng',               N'Quản lý và phê duyệt bảng lương, chấm công, xác nhận chi tiền', N'All'),
+    (8, N'Leader',     N'Trưởng nhóm',                  N'Duyệt đơn từ, quản lý công việc nhóm', N'DepartmentSubtree'),
+    (9, N'ITAdmin',    N'IT / Quản trị hệ thống',       N'Cấu hình hệ thống, phân quyền và nhật ký', N'All');
 SET IDENTITY_INSERT dbo.Roles OFF;
 
 -- 6.2 Seed 3-Level Department Tree (Org Chart)
@@ -993,7 +995,7 @@ GO
 INSERT INTO dbo.SystemSettings (SettingKey, Category, ValueJson, Description)
 VALUES
     (N'Company.Profile', N'Company',
-     N'{"companyName":"CÔNG TY CỔ PHẦN CÔNG NGHỆ QTNSHRM","taxCode":"0109998888","address":"Tầng 12, Tòa nhà TechHub, Cầu Giấy, Hà Nội","logoUrl":"","hotline":"1900 6868"}',
+     N'{"companyName":"CÔNG TY CỔ PHẦN CÔNG NGHỆ QTNSHRM","taxCode":"0109998888","address":"Tầng 12, Tòa nhà TechHub, Cầu Giấy, Hà Nội","logoUrl":"","hotline":"1900 6868","defaultLanguage":"vi"}',
      N'Thông tin doanh nghiệp hiển thị trên phiếu lương và chứng từ PDF'),
     (N'Company.Smtp', N'Company',
      N'{"host":"smtp.gmail.com","port":587,"enableSsl":true,"username":"","password":"","fromEmail":"no-reply@qtnshrm.vn","fromName":"QTNSHRM Enterprise","enableEmail":false,"notifyOnPayslip":true,"notifyOnContractExpiry":true,"notifyOnApproval":true}',
@@ -1175,6 +1177,66 @@ SELECT TOP 1
 FROM dbo.Employees e
 JOIN dbo.Departments d ON e.DepartmentId = d.Id
 WHERE e.Status = N'Probation';
+GO
+
+/* ============================================================================
+ * 10. ATTENDANCE PERIOD LOCK, SALARY HISTORIES & APPROVAL REVOKE
+ * ============================================================================ */
+CREATE TABLE dbo.AttendancePeriods (
+    Id              INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [Month]         INT               NOT NULL,
+    [Year]          INT               NOT NULL,
+    Status          NVARCHAR(20)      NOT NULL DEFAULT N'Open', -- Open, Confirming, Locked
+    ConfirmDeadline DATETIME2         NULL,
+    LockedAt        DATETIME2         NULL,
+    LockedByUserId  INT               NULL REFERENCES dbo.Users(Id),
+    CreatedAt       DATETIME2         NOT NULL DEFAULT GETUTCDATE(),
+    CONSTRAINT UQ_AttendancePeriods_Month_Year UNIQUE ([Month], [Year])
+);
+
+CREATE TABLE dbo.EmployeeAttendanceConfirmations (
+    Id                 INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    AttendancePeriodId INT               NOT NULL REFERENCES dbo.AttendancePeriods(Id) ON DELETE CASCADE,
+    EmployeeId         INT               NOT NULL REFERENCES dbo.Employees(Id),
+    Status             NVARCHAR(20)      NOT NULL DEFAULT N'Pending', -- Pending, Confirmed, Disputed
+    DisputeNote        NVARCHAR(1000)    NULL,
+    ConfirmedAt        DATETIME2         NULL,
+    CONSTRAINT UQ_EmpAttendanceConfirm_Period_Emp UNIQUE (AttendancePeriodId, EmployeeId)
+);
+
+CREATE TABLE dbo.EmployeeSalaryHistories (
+    Id                      INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    EmployeeId              INT               NOT NULL REFERENCES dbo.Employees(Id) ON DELETE CASCADE,
+    EffectiveDate           DATE              NOT NULL,
+    EmploymentStatus        NVARCHAR(30)      NOT NULL, -- Probation, Official, PartTime
+    BaseSalary              DECIMAL(18,2)     NOT NULL,
+    InsuranceSalary         DECIMAL(18,2)     NOT NULL,
+    Reason                  NVARCHAR(255)     NULL,
+    SourceProbationReviewId INT               NULL,
+    CreatedAt               DATETIME2         NOT NULL DEFAULT GETUTCDATE()
+);
+CREATE NONCLUSTERED INDEX IX_EmployeeSalaryHistories_Emp_Date ON dbo.EmployeeSalaryHistories(EmployeeId, EffectiveDate);
+GO
+
+-- Backfill EmployeeSalaryHistories from existing Employees
+INSERT INTO dbo.EmployeeSalaryHistories (EmployeeId, EffectiveDate, EmploymentStatus, BaseSalary, InsuranceSalary, Reason)
+SELECT e.Id, e.HireDate, e.Status, e.BaseSalary, COALESCE(e.InsuranceSalary, e.BaseSalary), N'Khởi tạo từ hồ sơ nhân viên'
+FROM dbo.Employees e
+WHERE NOT EXISTS (SELECT 1 FROM dbo.EmployeeSalaryHistories h WHERE h.EmployeeId = e.Id);
+GO
+
+IF COL_LENGTH('dbo.ApprovalRequests', 'RevokeStatus') IS NULL
+    ALTER TABLE dbo.ApprovalRequests ADD RevokeStatus NVARCHAR(30) NOT NULL CONSTRAINT DF_ApprovalRequests_RevokeStatus DEFAULT N'None';
+IF COL_LENGTH('dbo.ApprovalRequests', 'RevokeReason') IS NULL
+    ALTER TABLE dbo.ApprovalRequests ADD RevokeReason NVARCHAR(1000) NULL;
+IF COL_LENGTH('dbo.ApprovalRequests', 'RevokeRequestedAt') IS NULL
+    ALTER TABLE dbo.ApprovalRequests ADD RevokeRequestedAt DATETIME2 NULL;
+IF COL_LENGTH('dbo.ApprovalRequests', 'RevokeProcessedByUserId') IS NULL
+    ALTER TABLE dbo.ApprovalRequests ADD RevokeProcessedByUserId INT NULL;
+IF COL_LENGTH('dbo.ApprovalRequests', 'RevokeProcessedAt') IS NULL
+    ALTER TABLE dbo.ApprovalRequests ADD RevokeProcessedAt DATETIME2 NULL;
+IF COL_LENGTH('dbo.ApprovalRequests', 'RevokeProcessorNote') IS NULL
+    ALTER TABLE dbo.ApprovalRequests ADD RevokeProcessorNote NVARCHAR(500) NULL;
 GO
 
 PRINT N'=== Database initialized successfully! ===';

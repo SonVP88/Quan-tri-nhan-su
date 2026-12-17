@@ -198,6 +198,68 @@ public class ApprovalsController : ControllerBase
         return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã hủy đơn thành công."));
     }
 
+    [HttpPost("{id:int}/transfer")]
+    [RequirePermission(Permissions.ApprovalsApprove)]
+    public async Task<ActionResult<ApiResponse<ApprovalRequestDto>>> TransferStep(
+        int id,
+        [FromBody] TransferApprovalStepRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _approvalService.TransferStepAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã chuyển người duyệt bước hiện tại."));
+    }
+
+    [HttpPost("{id:int}/return")]
+    [RequirePermission(Permissions.ApprovalsApprove)]
+    public async Task<ActionResult<ApiResponse<ApprovalRequestDto>>> ReturnStep(
+        int id,
+        [FromBody] ReturnApprovalStepRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _approvalService.ReturnStepAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã trả đơn về bước duyệt trước."));
+    }
+
+    [HttpPost("{id:int}/add-approver")]
+    [RequirePermission(Permissions.ApprovalsApprove)]
+    public async Task<ActionResult<ApiResponse<ApprovalRequestDto>>> AddApprover(
+        int id,
+        [FromBody] AddApprovalApproverRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _approvalService.AddApproverAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã thêm người duyệt vào quy trình."));
+    }
+
+    [HttpPost("{id:int}/remove-approver")]
+    [RequirePermission(Permissions.ApprovalsApprove)]
+    public async Task<ActionResult<ApiResponse<ApprovalRequestDto>>> RemoveApprover(
+        int id,
+        [FromBody] RemoveApprovalApproverRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _approvalService.RemoveApproverAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã bỏ người duyệt khỏi quy trình."));
+    }
+
+    [HttpPost("handover")]
+    [RequireAnyPermission(Permissions.EmployeesManage, Permissions.SystemRolesManage)]
+    public async Task<ActionResult<ApiResponse<HandoverApprovalResponse>>> Handover(
+        [FromBody] HandoverApprovalRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _approvalService.HandoverAsync(request, cancellationToken);
+        return Ok(ApiResponse<HandoverApprovalResponse>.Ok(result, $"Đã bàn giao {result.TransferredSteps} bước duyệt."));
+    }
+
+    [HttpGet("approver-candidates")]
+    [RequireAnyPermission(Permissions.ApprovalsApprove, Permissions.EmployeesManage, Permissions.SystemRolesManage)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<ApproverCandidateDto>>>> GetApproverCandidates(CancellationToken cancellationToken)
+    {
+        var candidates = await _approvalService.GetApproverCandidatesAsync(cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<ApproverCandidateDto>>.Ok(candidates));
+    }
+
     [HttpPost("batch-action")]
     [RequirePermission(Permissions.ApprovalsApprove)]
     public async Task<ActionResult<ApiResponse<BatchApprovalActionResponse>>> BatchAction(
@@ -207,5 +269,26 @@ public class ApprovalsController : ControllerBase
         var result = await _approvalService.BatchActionAsync(request, cancellationToken);
         return Ok(ApiResponse<BatchApprovalActionResponse>.Ok(result,
             $"Đã xử lý {result.SuccessCount}/{result.TotalRequested} đơn thành công."));
+    }
+
+    [HttpPost("{id:int}/request-revoke")]
+    [RequirePermission(Permissions.ApprovalsSubmit)]
+    public async Task<ActionResult<ApiResponse<ApprovalRequestDto>>> RequestRevoke(
+        int id,
+        [FromBody] RequestRevokeDto request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _approvalService.RequestRevokeAsync(id, request.Reason, cancellationToken);
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã gửi yêu cầu hủy đơn đã duyệt."));
+    }
+
+    [HttpPost("{id:int}/process-revoke")]
+    public async Task<ActionResult<ApiResponse<ApprovalRequestDto>>> ProcessRevoke(
+        int id,
+        [FromBody] ProcessRevokeDto request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _approvalService.ProcessRevokeAsync(id, request.Approved, request.Note, cancellationToken);
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, request.Approved ? "Đã duyệt hủy đơn." : "Đã từ chối yêu cầu hủy đơn."));
     }
 }

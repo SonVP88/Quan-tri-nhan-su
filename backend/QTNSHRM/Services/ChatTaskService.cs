@@ -25,23 +25,28 @@ public class ChatTaskService : IChatTaskService
 {
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     private static readonly HashSet<string> ValidPriorities = new(StringComparer.OrdinalIgnoreCase) { "Low", "Medium", "High", "Urgent" };
-    private static readonly HashSet<string> ValidStatuses = new(StringComparer.OrdinalIgnoreCase) { "Todo", "InProgress", "Done", "Cancelled" };
+    private static readonly HashSet<string> ValidStatuses = new(
+        WorkTaskConst.StandardStatuses.Concat(WorkTaskConst.BugStatuses),
+        StringComparer.OrdinalIgnoreCase);
 
     private readonly QTNSHRMDbContext _db;
     private readonly ICurrentUserProvider _currentUser;
     private readonly IHubContext<ChatHub> _chatHub;
     private readonly IHubContext<NotificationHub>? _notifHub;
+    private readonly IOutboxService? _outbox;
 
     public ChatTaskService(
         QTNSHRMDbContext db,
         ICurrentUserProvider currentUser,
         IHubContext<ChatHub> chatHub,
-        IHubContext<NotificationHub>? notifHub = null)
+        IHubContext<NotificationHub>? notifHub = null,
+        IOutboxService? outbox = null)
     {
         _db = db;
         _currentUser = currentUser;
         _chatHub = chatHub;
         _notifHub = notifHub;
+        _outbox = outbox;
     }
 
     private int RequireUserId() => _currentUser.UserId ?? throw new UnauthorizedException();
@@ -68,7 +73,15 @@ public class ChatTaskService : IChatTaskService
         CancellationToken ct)
     {
         var isSuperAdmin = role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase);
-        var isManager = role.Equals("Manager", StringComparison.OrdinalIgnoreCase);
+        var effectiveScope = !string.IsNullOrWhiteSpace(_currentUser.DataScope)
+            ? _currentUser.DataScope!
+            : role.Equals("Manager", StringComparison.OrdinalIgnoreCase) ? "DepartmentSubtree"
+            : role.Equals("Employee", StringComparison.OrdinalIgnoreCase) ? "Self"
+            : "All";
+        var isManager = effectiveScope.Equals("DepartmentSubtree", StringComparison.OrdinalIgnoreCase);
+        var canSeeAll = isSuperAdmin
+            || (_currentUser.Permissions.Contains(Permissions.TasksManage, StringComparer.OrdinalIgnoreCase)
+                && effectiveScope.Equals("All", StringComparison.OrdinalIgnoreCase));
 
         HashSet<int> teamUserIds = new();
         if (isManager && employeeId.HasValue)
@@ -93,6 +106,7 @@ public class ChatTaskService : IChatTaskService
             .AsNoTracking()
             .Include(t => t.CreatedByUser).ThenInclude(u => u.Employee)
             .Include(t => t.Assignee).ThenInclude(u => u!.Employee)
+            .Include(t => t.TaskAssignees)
             .OrderByDescending(t => t.CreatedAt)
             .ToListAsync(ct);
 
@@ -109,10 +123,11 @@ public class ChatTaskService : IChatTaskService
             if (string.Equals(scope, "following", StringComparison.OrdinalIgnoreCase))
                 return followers.Contains(userId);
             if (string.Equals(scope, "team", StringComparison.OrdinalIgnoreCase))
-                return isSuperAdmin || (isManager && (teamUserIds.Contains(assigneeId) || teamUserIds.Contains(t.CreatedBy)));
+                return canSeeAll || (isManager && (teamUserIds.Contains(assigneeId) || teamUserIds.Contains(t.CreatedBy)));
 
-            if (isSuperAdmin) return true;
+            if (canSeeAll) return true;
             if (t.CreatedBy == userId || assigneeId == userId || followers.Contains(userId)) return true;
+            if (t.TaskAssignees.Any(a => a.UserId == userId)) return true;
             if (isManager && (teamUserIds.Contains(assigneeId) || teamUserIds.Contains(t.CreatedBy))) return true;
             return false;
         }).ToList();
@@ -268,7 +283,7 @@ public class ChatTaskService : IChatTaskService
     public async Task<ChatTaskDto> UpdateTaskAsync(int id, UpdateChatTaskRequest request, CancellationToken ct = default)
     {
         var userId = RequireUserId();
-        var task = await _db.WorkTasks.FirstOrDefaultAsync(t => t.Id == id, ct)
+        var task = await _db.WorkTasks.Include(t => t.TaskAssignees).FirstOrDefaultAsync(t => t.Id == id, ct)
             ?? throw new NotFoundException("Không tìm thấy công việc.");
 
         EnsureCanModify(task, userId);
@@ -311,13 +326,13 @@ public class ChatTaskService : IChatTaskService
     public async Task<ChatTaskDto> UpdateStatusAsync(int id, string status, CancellationToken ct = default)
     {
         var userId = RequireUserId();
-        var task = await _db.WorkTasks.FirstOrDefaultAsync(t => t.Id == id, ct)
+        var task = await _db.WorkTasks.Include(t => t.TaskAssignees).FirstOrDefaultAsync(t => t.Id == id, ct)
             ?? throw new NotFoundException("Không tìm thấy công việc.");
 
         EnsureCanModify(task, userId);
 
         if (!ValidStatuses.Contains(status ?? ""))
-            throw new AppException("Trạng thái không hợp lệ (Todo, InProgress, Done, Cancelled).");
+            throw new AppException("Trạng thái không hợp lệ.");
 
         var normalized = NormalizeStatus(status!);
         task.Status = normalized;
@@ -368,12 +383,12 @@ public class ChatTaskService : IChatTaskService
     public async Task DeleteTaskAsync(int id, CancellationToken ct = default)
     {
         var userId = RequireUserId();
-        var task = await _db.WorkTasks.FirstOrDefaultAsync(t => t.Id == id, ct)
+        var task = await _db.WorkTasks.Include(t => t.TaskAssignees).FirstOrDefaultAsync(t => t.Id == id, ct)
             ?? throw new NotFoundException("Không tìm thấy công việc.");
 
-        var isSuperAdmin = (_currentUser.Role ?? "").Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase);
-        if (task.CreatedBy != userId && !isSuperAdmin)
-            throw new ForbiddenException("Chỉ người tạo việc hoặc SuperAdmin mới được xóa công việc này.");
+        var canManageAll = CanManageAllTasks();
+        if (task.CreatedBy != userId && !canManageAll)
+            throw new ForbiddenException("Chỉ người tạo việc hoặc người có quyền quản lý công việc mới được xóa công việc này.");
 
         _db.WorkTasks.Remove(task);
         await _db.SaveChangesAsync(ct);
@@ -381,11 +396,22 @@ public class ChatTaskService : IChatTaskService
 
     private void EnsureCanModify(WorkTask task, int userId)
     {
-        var isSuperAdmin = (_currentUser.Role ?? "").Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase);
-        if (isSuperAdmin) return;
+        if (CanManageAllTasks()) return;
         var followers = ParseFollowers(task.FollowerUserIdsJson);
-        if (task.CreatedBy != userId && task.AssigneeId != userId && !followers.Contains(userId))
+        if (task.CreatedBy != userId
+            && task.AssigneeId != userId
+            && !followers.Contains(userId)
+            && !task.TaskAssignees.Any(a => a.UserId == userId))
             throw new ForbiddenException("Bạn không có quyền thao tác trên công việc này.");
+    }
+
+    private bool CanManageAllTasks()
+    {
+        var role = _currentUser.Role ?? string.Empty;
+        if (role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)) return true;
+        var scope = _currentUser.DataScope;
+        return _currentUser.Permissions.Contains(Permissions.TasksManage, StringComparer.OrdinalIgnoreCase)
+            && (string.IsNullOrWhiteSpace(scope) || scope.Equals("All", StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task<ChatTaskDto> LoadTaskDtoByIdAsync(int id, CancellationToken ct)
@@ -394,6 +420,7 @@ public class ChatTaskService : IChatTaskService
             .AsNoTracking()
             .Include(t => t.CreatedByUser).ThenInclude(u => u.Employee)
             .Include(t => t.Assignee).ThenInclude(u => u!.Employee)
+            .Include(t => t.TaskAssignees)
             .FirstAsync(t => t.Id == id, ct);
         return MapDto(task, DateTime.UtcNow);
     }
@@ -413,7 +440,13 @@ public class ChatTaskService : IChatTaskService
         _db.Notifications.Add(notif);
         await _db.SaveChangesAsync(ct);
 
-        if (_notifHub is not null)
+        if (_outbox is not null)
+        {
+            await _outbox.EnqueueNotificationAsync(targetUserId, new NotificationDto(
+                notif.Id, notif.Title, notif.Message, notif.Type, notif.ReferenceId, notif.ActionUrl, notif.IsRead, notif.CreatedAt), ct);
+            await _db.SaveChangesAsync(ct);
+        }
+        else if (_notifHub is not null)
         {
             await _notifHub.Clients.Group($"user_{targetUserId}").SendAsync("ReceiveNotification", new
             {
@@ -479,8 +512,12 @@ public class ChatTaskService : IChatTaskService
     private static string NormalizeStatus(string s) => s.ToLowerInvariant() switch
     {
         "inprogress" => "InProgress",
+        "review" => "Review",
         "done" => "Done",
         "cancelled" => "Cancelled",
+        "fixed" => "Fixed",
+        "testing" => "Testing",
+        "reopened" => "Reopened",
         _ => "Todo"
     };
 }

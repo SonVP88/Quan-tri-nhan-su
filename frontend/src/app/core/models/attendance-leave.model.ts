@@ -62,6 +62,7 @@ export interface OfficeLocationItem {
   requireFaceMatch: boolean;
   faceMatchThreshold: number;
   isActive: boolean;
+  wifiBssids?: string[];
 }
 
 export interface NetworkCheckItem {
@@ -74,6 +75,60 @@ export interface NetworkCheckItem {
   requireFaceMatch: boolean;
   faceMatchThreshold: number;
   hasRegisteredFace: boolean;
+}
+
+export interface AttendanceGroupShiftItem {
+  id: number;
+  workShiftId: number;
+  shiftCode: string;
+  shiftName: string;
+  startTime: string;
+  endTime: string;
+  isDefault: boolean;
+}
+
+export interface AttendanceGroupMemberItem {
+  employeeId: number;
+  employeeCode: string;
+  fullName: string;
+  departmentName: string;
+}
+
+export interface AttendanceGroupItem {
+  id: number;
+  groupCode: string;
+  groupName: string;
+  description?: string;
+  timezone: string;
+  requireFaceMatch?: boolean;
+  faceMatchThreshold?: number;
+  requireOfficeNetwork?: boolean;
+  allowWfhBypassNetwork?: boolean;
+  allowGps?: boolean;
+  allowWifi?: boolean;
+  allowMultiplePunches: boolean;
+  requireOvertimeApproval: boolean;
+  isActive: boolean;
+  shifts: AttendanceGroupShiftItem[];
+  schedule?: AttendanceGroupScheduleDayItem[];
+  members: AttendanceGroupMemberItem[];
+}
+
+export interface AttendanceGroupScheduleDayItem {
+  dayOfWeek: number;
+  isWorkingDay: boolean;
+  workShiftId?: number | null;
+  shiftName?: string | null;
+}
+
+export interface AttendanceAnomalyItem {
+  employeeId: number;
+  employeeCode: string;
+  fullName: string;
+  workDate: string;
+  type: string;
+  detail: string;
+  status: string;
 }
 
 export interface EmployeeAttendanceSummary {
@@ -128,4 +183,3 @@ export interface ValidateLeaveBalanceResponse {
   message: string;
   remainingDays: number;
 }
-

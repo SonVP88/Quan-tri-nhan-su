@@ -2,6 +2,8 @@ import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { TranslateModule } from '@ngx-translate/core';
+import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 import {
   CheckCircle2,
   ClipboardCheck,
@@ -17,6 +19,12 @@ import { ProbationResult, ProbationReview } from '../../core/models/probation-re
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { ProbationReviewService } from '../../core/services/probation-review.service';
+import {
+  LifecycleChecklistTaskItem,
+  OkrObjectiveItem,
+  OnboardingOkrService,
+  ProbationLinkedSummary
+} from '../../core/services/onboarding-okr.service';
 import { ToastService } from '../../core/services/toast.service';
 import { ConfirmModalComponent } from '../../shared/components/confirm-modal/confirm-modal.component';
 import {
@@ -37,6 +45,8 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
     CommonModule,
     FormsModule,
     RouterLink,
+    TranslateModule,
+    StatusTranslatePipe,
     LucideAngularModule,
     ConfirmModalComponent,
     LarkBadgeComponent,
@@ -81,6 +91,26 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
         </div>
       </div>
 
+      <!-- Module Switcher (P2.4: Probation | Onboarding/Offboarding | OKR) -->
+      <div class="bg-white border border-[#DEE0E3] rounded-[8px] px-3 py-2 flex items-center gap-1.5 overflow-x-auto">
+        <button type="button" (click)="switchModuleTab('probation')"
+          [class]="moduleTab() === 'probation' ? 'bg-lark-primary text-white font-semibold' : 'text-lark-subtext hover:bg-lark-rowHover'"
+          class="px-3.5 h-[32px] rounded-[6px] text-[12.5px] whitespace-nowrap transition-colors">
+          Đánh giá thử việc
+        </button>
+        <button type="button" (click)="switchModuleTab('lifecycle')"
+          [class]="moduleTab() === 'lifecycle' ? 'bg-lark-primary text-white font-semibold' : 'text-lark-subtext hover:bg-lark-rowHover'"
+          class="px-3.5 h-[32px] rounded-[6px] text-[12.5px] whitespace-nowrap transition-colors">
+          Onboarding / Offboarding
+        </button>
+        <button type="button" (click)="switchModuleTab('okr')"
+          [class]="moduleTab() === 'okr' ? 'bg-lark-primary text-white font-semibold' : 'text-lark-subtext hover:bg-lark-rowHover'"
+          class="px-3.5 h-[32px] rounded-[6px] text-[12.5px] whitespace-nowrap transition-colors">
+          OKR &amp; Mục tiêu
+        </button>
+      </div>
+
+      @if (moduleTab() === 'probation') {
       <!-- Status Tabs -->
       <div class="bg-white border border-[#DEE0E3] rounded-[8px] px-3 py-2 flex items-center gap-1 overflow-x-auto">
         @for (tab of statusTabs; track tab.key) {
@@ -171,6 +201,121 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
           </div>
         }
       </div>
+      }
+
+      @if (moduleTab() === 'lifecycle') {
+        <div class="bg-white border border-[#DEE0E3] rounded-[8px] p-4 space-y-4">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#DEE0E3] pb-3">
+            <div>
+              <h2 class="text-[15px] font-semibold text-[#1F2329]">Quy trình Onboarding &amp; Offboarding</h2>
+              <p class="text-[12px] text-lark-subtext">Tự động sinh checklist IT / HR / Quản lý và đồng bộ sang Công việc (Work Hub)</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <select [(ngModel)]="lifecycleForm.employeeId" class="h-[34px] px-2.5 rounded-[6px] border border-[#DEE0E3] text-[12.5px] bg-white">
+                <option [ngValue]="0">— Chọn nhân viên —</option>
+                @for (e of allEmployees(); track e.id) {
+                  <option [ngValue]="e.id">{{ e.employeeCode }} - {{ e.fullName }}</option>
+                }
+              </select>
+              <select [(ngModel)]="lifecycleForm.workflowType" class="h-[34px] px-2.5 rounded-[6px] border border-[#DEE0E3] text-[12.5px] bg-white">
+                <option value="Onboarding">Onboarding (Nhận việc)</option>
+                <option value="Offboarding">Offboarding (Nghỉ việc)</option>
+              </select>
+              <lark-button variant="primary" (click)="triggerLifecycle()">Kích hoạt quy trình</lark-button>
+            </div>
+          </div>
+
+          @if (lifecycleTasks().length === 0) {
+            <lark-empty-state title="Chưa có checklist Onboarding/Offboarding" description="Chọn nhân viên và bấm Kích hoạt quy trình để tự động tạo các bước bàn giao/hội nhập." />
+          } @else {
+            <div class="divide-y divide-[#DEE0E3]">
+              @for (item of lifecycleTasks(); track item.id) {
+                <div class="py-2.5 flex items-center justify-between gap-3">
+                  <label class="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
+                    <input type="checkbox" [checked]="item.isCompleted" (change)="toggleLifecycleItem(item)" class="w-4 h-4 rounded accent-[#3370FF]" />
+                    <div class="min-w-0">
+                      <div class="text-[13px] font-medium text-[#1F2329]" [class.line-through]="item.isCompleted" [class.text-lark-muted]="item.isCompleted">
+                        {{ item.title }}
+                      </div>
+                      <div class="text-[11.5px] text-lark-subtext">
+                        {{ item.employeeCode }} - {{ item.employeeName }} · Bộ phận: {{ item.category }}
+                        @if (item.workTaskId) { · Task #{{ item.workTaskId }} }
+                      </div>
+                    </div>
+                  </label>
+                  <lark-badge [variant]="item.workflowType === 'Onboarding' ? 'info' : 'warning'">{{ item.workflowType }}</lark-badge>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      }
+
+      @if (moduleTab() === 'okr') {
+        <div class="bg-white border border-[#DEE0E3] rounded-[8px] p-4 space-y-4">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#DEE0E3] pb-3">
+            <div>
+              <h2 class="text-[15px] font-semibold text-[#1F2329]">Quản lý OKR &amp; Liên kết Thử việc</h2>
+              <p class="text-[12px] text-lark-subtext">Theo dõi mục tiêu quý (Objective &amp; Key Results) gắn với đánh giá thử việc</p>
+            </div>
+            <lark-button variant="primary" (click)="showOkrForm.set(!showOkrForm())">+ Tạo OKR mới</lark-button>
+          </div>
+
+          @if (showOkrForm()) {
+            <div class="p-3.5 rounded-[8px] bg-[#F5F6F7] border border-[#DEE0E3] space-y-3 text-[13px]">
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                <input type="text" [(ngModel)]="okrForm.title" placeholder="Tên mục tiêu (Objective)..." class="h-[34px] px-2.5 rounded-[6px] border border-[#DEE0E3] bg-white md:col-span-2" />
+                <input type="text" [(ngModel)]="okrForm.cycle" placeholder="Chu kỳ (VD: Q4-2026)" class="h-[34px] px-2.5 rounded-[6px] border border-[#DEE0E3] bg-white" />
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                <input type="text" [(ngModel)]="okrForm.krTitle" placeholder="Key Result chính (VD: Đạt KPI 100%)..." class="h-[34px] px-2.5 rounded-[6px] border border-[#DEE0E3] bg-white md:col-span-2" />
+                <select [(ngModel)]="okrForm.probationReviewId" class="h-[34px] px-2.5 rounded-[6px] border border-[#DEE0E3] bg-white">
+                  <option [ngValue]="null">— Không gắn phiếu thử việc —</option>
+                  @for (r of reviews(); track r.id) {
+                    <option [ngValue]="r.id">Thử việc: {{ r.employeeName }} (#{{ r.id }})</option>
+                  }
+                </select>
+              </div>
+              <div class="flex justify-end gap-2">
+                <lark-button variant="secondary" (click)="showOkrForm.set(false)">Đóng</lark-button>
+                <lark-button variant="primary" (click)="createOkr()">Lưu OKR</lark-button>
+              </div>
+            </div>
+          }
+
+          <div class="space-y-3">
+            @for (obj of okrs(); track obj.id) {
+              <div class="p-3.5 rounded-[8px] border border-[#DEE0E3] space-y-2.5">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <div class="font-semibold text-[14px] text-[#1F2329]">{{ obj.title }}</div>
+                    <div class="text-[11.5px] text-lark-subtext">
+                      {{ obj.ownerName }} · Chu kỳ {{ obj.cycle }}
+                      @if (obj.probationReviewId) { · Gắn phiếu thử việc #{{ obj.probationReviewId }} }
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <lark-badge [variant]="obj.progress >= 100 ? 'success' : 'info'">{{ obj.progress }}%</lark-badge>
+                    <button type="button" (click)="deleteOkr(obj.id)" class="text-[12px] text-red-600 hover:underline">Xóa</button>
+                  </div>
+                </div>
+                <div class="w-full h-1.5 bg-[#EBEDF0] rounded-full overflow-hidden">
+                  <div class="h-full bg-lark-primary rounded-full transition-all" [style.width.%]="obj.progress"></div>
+                </div>
+                @for (kr of obj.keyResults; track kr.id) {
+                  <div class="flex items-center justify-between gap-2 text-[12.5px] bg-[#F8F9FA] px-2.5 py-1.5 rounded-[6px]">
+                    <span class="truncate">{{ kr.title }}</span>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <input type="number" [ngModel]="kr.currentValue" (blur)="updateKrProgress(kr.id, $any($event.target).value)" class="w-16 h-[26px] px-1.5 rounded border border-[#DEE0E3] text-right bg-white" />
+                      <span class="text-lark-subtext">/ {{ kr.targetValue }} {{ kr.unit }}</span>
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        </div>
+      }
     </div>
 
     <!-- CREATE MANUAL MODAL -->
@@ -472,6 +617,33 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
               </div>
             </div>
           }
+
+          <!-- P2.4 LINKED TASKS & OKRs (Probation - Task - OKR) -->
+          @if (linkedSummary(); as sum) {
+            <div class="p-3.5 rounded-[8px] border border-[#DEE0E3] bg-[#F8F9FA] space-y-2.5">
+              <div class="font-semibold text-[13px] text-[#1F2329]">Liên kết Thử việc – Công việc – OKR</div>
+              <div class="grid grid-cols-3 gap-2 text-center text-[12px]">
+                <div class="p-2 rounded bg-white border border-[#DEE0E3]">
+                  <div class="font-semibold text-lark-primary text-[15px]">{{ sum.lifecycleTasks.length }}</div>
+                  <div class="text-lark-subtext">Onboarding</div>
+                </div>
+                <div class="p-2 rounded bg-white border border-[#DEE0E3]">
+                  <div class="font-semibold text-lark-primary text-[15px]">{{ sum.workTasks.length }}</div>
+                  <div class="text-lark-subtext">Công việc</div>
+                </div>
+                <div class="p-2 rounded bg-white border border-[#DEE0E3]">
+                  <div class="font-semibold text-lark-primary text-[15px]">{{ sum.okrs.length }}</div>
+                  <div class="text-lark-subtext">OKR gắn kết</div>
+                </div>
+              </div>
+              @for (okr of sum.okrs; track okr.id) {
+                <div class="text-[12px] bg-white px-2.5 py-1.5 rounded border border-[#DEE0E3] flex items-center justify-between">
+                  <span class="font-medium truncate">{{ okr.title }}</span>
+                  <span class="text-lark-primary font-semibold shrink-0 ml-2">{{ okr.progress }}%</span>
+                </div>
+              }
+            </div>
+          }
         </div>
       }
     </lark-drawer>
@@ -491,6 +663,7 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
 })
 export class ProbationReviewsComponent implements OnInit {
   private readonly reviewService = inject(ProbationReviewService);
+  private readonly onboardingOkrService = inject(OnboardingOkrService);
   private readonly coreHrService = inject(CoreHrService);
   private readonly authService = inject(AuthService);
   private readonly toastService = inject(ToastService);
@@ -529,13 +702,31 @@ export class ProbationReviewsComponent implements OnInit {
   ];
 
   readonly activeTab = signal<FilterTab>('all');
+  readonly moduleTab = signal<'probation' | 'lifecycle' | 'okr'>('probation');
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly reviews = signal<ProbationReview[]>([]);
   readonly selectedReview = signal<ProbationReview | null>(null);
+  readonly linkedSummary = signal<ProbationLinkedSummary | null>(null);
+  readonly lifecycleTasks = signal<LifecycleChecklistTaskItem[]>([]);
+  readonly okrs = signal<OkrObjectiveItem[]>([]);
+  readonly allEmployees = signal<EmployeeListItem[]>([]);
+  readonly showOkrForm = signal(false);
   readonly showCreateModal = signal(false);
   readonly showHrConfirmModal = signal(false);
   readonly probationEmployees = signal<EmployeeListItem[]>([]);
+
+  lifecycleForm: { employeeId: number; workflowType: 'Onboarding' | 'Offboarding' } = {
+    employeeId: 0,
+    workflowType: 'Onboarding'
+  };
+
+  okrForm: { title: string; cycle: string; krTitle: string; probationReviewId: number | null } = {
+    title: '',
+    cycle: 'Q4-2026',
+    krTitle: '',
+    probationReviewId: null
+  };
 
   keyword = '';
 
@@ -646,6 +837,11 @@ export class ProbationReviewsComponent implements OnInit {
 
   openReviewDrawer(r: ProbationReview): void {
     this.selectedReview.set(r);
+    this.linkedSummary.set(null);
+    this.onboardingOkrService.getProbationLinkedSummary(r.id).subscribe({
+      next: (s) => this.linkedSummary.set(s),
+      error: () => {}
+    });
     this.selfForm = {
       achievements: r.selfReview?.achievements || '',
       challenges: r.selfReview?.challenges || '',
@@ -819,6 +1015,106 @@ export class ProbationReviewsComponent implements OnInit {
 
   statusVariant(s: string): 'warning' | 'info' | 'success' | 'danger' | 'neutral' {
     return s === 'Approved' ? 'success' : s === 'PendingHRApproval' ? 'info' : s === 'Rejected' ? 'danger' : 'warning';
+  }
+
+  switchModuleTab(tab: 'probation' | 'lifecycle' | 'okr'): void {
+    this.moduleTab.set(tab);
+    if (tab === 'lifecycle') {
+      this.loadLifecycleData();
+    } else if (tab === 'okr') {
+      this.loadOkrs();
+    }
+  }
+
+  loadLifecycleData(): void {
+    this.onboardingOkrService.getLifecycleTasks().subscribe({
+      next: (rows) => this.lifecycleTasks.set(rows),
+      error: () => {}
+    });
+    if (this.allEmployees().length === 0) {
+      this.coreHrService.getEmployees({ pageSize: 100 }).subscribe({
+        next: (res) => {
+          const list = res.data?.items || [];
+          this.allEmployees.set(list);
+          if (list.length > 0 && !this.lifecycleForm.employeeId) {
+            this.lifecycleForm.employeeId = list[0].id;
+          }
+        },
+        error: () => {}
+      });
+    }
+  }
+
+  triggerLifecycle(): void {
+    if (!this.lifecycleForm.employeeId) {
+      this.toastService.show('Thiếu thông tin', 'Vui lòng chọn nhân viên.', 'warning');
+      return;
+    }
+    this.onboardingOkrService.triggerLifecycle(this.lifecycleForm.employeeId, this.lifecycleForm.workflowType).subscribe({
+      next: (res) => {
+        this.toastService.show('Thành công', `Đã tạo ${res.createdCount} bước ${res.workflowType}`, 'success');
+        this.loadLifecycleData();
+      },
+      error: (err) => this.toastService.show('Lỗi', err?.error?.message || 'Không thể kích hoạt quy trình.', 'danger')
+    });
+  }
+
+  toggleLifecycleItem(item: LifecycleChecklistTaskItem): void {
+    const nextVal = !item.isCompleted;
+    this.onboardingOkrService.toggleLifecycleTask(item.id, nextVal).subscribe({
+      next: () => {
+        this.lifecycleTasks.update((list) => list.map((x) => (x.id === item.id ? { ...x, isCompleted: nextVal } : x)));
+      }
+    });
+  }
+
+  loadOkrs(): void {
+    this.onboardingOkrService.getOkrs().subscribe({
+      next: (rows) => this.okrs.set(rows),
+      error: () => {}
+    });
+  }
+
+  createOkr(): void {
+    if (!this.okrForm.title.trim()) {
+      this.toastService.show('Thiếu thông tin', 'Vui lòng nhập tên mục tiêu OKR.', 'warning');
+      return;
+    }
+    this.onboardingOkrService
+      .createOkr({
+        title: this.okrForm.title.trim(),
+        cycle: this.okrForm.cycle.trim() || 'Q4-2026',
+        probationReviewId: this.okrForm.probationReviewId,
+        keyResults: this.okrForm.krTitle.trim()
+          ? [{ title: this.okrForm.krTitle.trim(), targetValue: 100, currentValue: 0, unit: '%' }]
+          : []
+      })
+      .subscribe({
+        next: () => {
+          this.toastService.show('Thành công', 'Đã tạo OKR mới.', 'success');
+          this.okrForm = { title: '', cycle: 'Q4-2026', krTitle: '', probationReviewId: null };
+          this.showOkrForm.set(false);
+          this.loadOkrs();
+        },
+        error: (err) => this.toastService.show('Lỗi', err?.error?.message || 'Không thể tạo OKR.', 'danger')
+      });
+  }
+
+  updateKrProgress(krId: number, rawVal: string): void {
+    const val = Number(rawVal);
+    if (Number.isNaN(val)) return;
+    this.onboardingOkrService.updateKeyResultProgress(krId, val).subscribe({
+      next: () => this.loadOkrs()
+    });
+  }
+
+  deleteOkr(id: number): void {
+    this.onboardingOkrService.deleteOkr(id).subscribe({
+      next: () => {
+        this.toastService.show('Đã xóa', 'Đã xóa OKR.', 'success');
+        this.loadOkrs();
+      }
+    });
   }
 }
 

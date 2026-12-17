@@ -39,6 +39,14 @@ public interface IWorkTaskService
     Task<WorkTaskChecklistItemDto> AddChecklistItemAsync(int taskId, WorkTaskChecklistRequest r, CancellationToken ct = default);
     Task<WorkTaskChecklistItemDto> UpdateChecklistItemAsync(int taskId, int itemId, WorkTaskChecklistRequest r, CancellationToken ct = default);
     Task DeleteChecklistItemAsync(int taskId, int itemId, CancellationToken ct = default);
+
+    // P2.1: Dashboard, Recurring, Automations
+    Task<WorkHubDashboardDto> GetDashboardAsync(CancellationToken ct = default);
+    Task<WorkTaskDto> TriggerRecurrenceAsync(int id, CancellationToken ct = default);
+    Task<List<WorkTaskAutomationDto>> GetAutomationsAsync(CancellationToken ct = default);
+    Task<WorkTaskAutomationDto> CreateAutomationAsync(CreateWorkTaskAutomationRequest r, CancellationToken ct = default);
+    Task<WorkTaskAutomationDto> ToggleAutomationAsync(int id, CancellationToken ct = default);
+    Task DeleteAutomationAsync(int id, CancellationToken ct = default);
 }
 
 public class WorkTaskService : IWorkTaskService
@@ -60,9 +68,7 @@ public class WorkTaskService : IWorkTaskService
     {
         var role = _currentUser.Role ?? "";
         return _currentUser.Permissions.Contains(Permissions.TasksManage, StringComparer.OrdinalIgnoreCase)
-            || role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)
-            || role.Equals("HR", StringComparison.OrdinalIgnoreCase)
-            || role.Equals("Manager", StringComparison.OrdinalIgnoreCase);
+            || role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task EnsureSchemaAsync(CancellationToken ct = default)
@@ -227,6 +233,28 @@ public class WorkTaskService : IWorkTaskService
             EnsureColumnSql("WorkTasks", "ReminderSentAt", "DATETIME2 NULL"),
             EnsureColumnSql("WorkTasks", "UpdatedAt", "DATETIME2 NOT NULL DEFAULT GETUTCDATE()"),
             EnsureColumnSql("WorkTasks", "CompletedAt", "DATETIME2 NULL"),
+            EnsureColumnSql("WorkTasks", "RecurrenceRule", "NVARCHAR(50) NULL"),
+            EnsureColumnSql("WorkTasks", "RecurrenceInterval", "INT NOT NULL DEFAULT 1"),
+            EnsureColumnSql("WorkTasks", "NextRecurrenceAt", "DATETIME2 NULL"),
+            EnsureColumnSql("WorkTasks", "CustomFieldsJson", "NVARCHAR(MAX) NULL"),
+            """
+            IF OBJECT_ID('dbo.WorkTaskAutomations', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.WorkTaskAutomations (
+                    Id INT IDENTITY(1,1) PRIMARY KEY,
+                    Name NVARCHAR(200) NOT NULL,
+                    TriggerEvent NVARCHAR(50) NOT NULL DEFAULT 'StatusChanged',
+                    ConditionStatus NVARCHAR(30) NULL,
+                    ActionType NVARCHAR(50) NOT NULL DEFAULT 'NotifyAssignee',
+                    ActionPayloadJson NVARCHAR(MAX) NULL,
+                    IsActive BIT NOT NULL DEFAULT 1,
+                    CreatedByUserId INT NULL,
+                    CreatedAt DATETIME2 NOT NULL DEFAULT GETUTCDATE()
+                );
+                INSERT INTO dbo.WorkTaskAutomations (Name, TriggerEvent, ConditionStatus, ActionType, IsActive)
+                VALUES (N'Tự thông báo khi công việc chuyển sang Review', N'StatusChanged', N'Review', N'NotifyCreator', 1);
+            END
+            """,
             """
             IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_WorkTasks_Assignee_Status_DueDate' AND object_id = OBJECT_ID('dbo.WorkTasks'))
             CREATE NONCLUSTERED INDEX IX_WorkTasks_Assignee_Status_DueDate ON dbo.WorkTasks(AssigneeId, Status, DueDate);
@@ -253,6 +281,45 @@ public class WorkTaskService : IWorkTaskService
             EnsureColumnSql("WorkTaskChecklistItems", "IsDone", "BIT NOT NULL DEFAULT 0"),
             EnsureColumnSql("WorkTaskChecklistItems", "SortOrder", "INT NOT NULL DEFAULT 0"),
             EnsureColumnSql("WorkTaskChecklistItems", "CreatedBy", "INT NULL REFERENCES dbo.Users(Id)"),
+
+            // 1b. Bảo mật phiên & DataScope mặc định (chạy sớm trước các EnsureSchema khác)
+            """
+            IF OBJECT_ID('dbo.OutboxMessages', 'U') IS NULL
+            CREATE TABLE dbo.OutboxMessages (
+                Id              BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                Type            NVARCHAR(50)      NOT NULL,
+                PayloadJson     NVARCHAR(MAX)     NOT NULL,
+                Status          NVARCHAR(20)      NOT NULL CONSTRAINT DF_OutboxMessages_Status DEFAULT (N'Pending'),
+                Attempts        INT               NOT NULL CONSTRAINT DF_OutboxMessages_Attempts DEFAULT (0),
+                NextAttemptAt   DATETIME2         NULL,
+                CreatedAt       DATETIME2         NOT NULL CONSTRAINT DF_OutboxMessages_CreatedAt DEFAULT (SYSUTCDATETIME()),
+                ProcessedAt     DATETIME2         NULL,
+                LastError       NVARCHAR(1000)    NULL
+            );
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_OutboxMessages_Status_NextAttemptAt' AND object_id = OBJECT_ID('dbo.OutboxMessages'))
+            CREATE NONCLUSTERED INDEX IX_OutboxMessages_Status_NextAttemptAt ON dbo.OutboxMessages(Status, NextAttemptAt, Id);
+            IF EXISTS (SELECT 1 FROM sys.key_constraints WHERE name = 'UQ_ApprovalSteps_Request_Order' AND parent_object_id = OBJECT_ID('dbo.ApprovalSteps'))
+                ALTER TABLE dbo.ApprovalSteps DROP CONSTRAINT UQ_ApprovalSteps_Request_Order;
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ApprovalSteps_Request_Order' AND object_id = OBJECT_ID('dbo.ApprovalSteps'))
+                CREATE NONCLUSTERED INDEX IX_ApprovalSteps_Request_Order ON dbo.ApprovalSteps(ApprovalRequestId, StepOrder);
+            IF COL_LENGTH('dbo.Users', 'TokenVersion') IS NULL
+                ALTER TABLE dbo.Users ADD TokenVersion INT NOT NULL CONSTRAINT DF_Users_TokenVersion DEFAULT (0);
+            UPDATE dbo.Roles
+            SET DataScope = CASE RoleCode
+                WHEN N'SuperAdmin' THEN N'All'
+                WHEN N'HR' THEN N'All'
+                WHEN N'CB' THEN N'All'
+                WHEN N'Manager' THEN N'DepartmentSubtree'
+                WHEN N'Employee' THEN N'Self'
+                WHEN N'Director' THEN N'All'
+                WHEN N'Accountant' THEN N'All'
+                WHEN N'Leader' THEN N'DepartmentSubtree'
+                WHEN N'ITAdmin' THEN N'All'
+                ELSE DataScope
+            END
+            WHERE PermissionsJson IS NULL AND DataScope = N'Self'
+              AND RoleCode IN (N'SuperAdmin', N'HR', N'CB', N'Manager', N'Employee', N'Director', N'Accountant', N'Leader', N'ITAdmin');
+            """,
 
             // 2b. Ensure additional default roles exist (custom roles can be added in Admin Console)
             """
@@ -872,7 +939,10 @@ public class WorkTaskService : IWorkTaskService
             Source = string.IsNullOrWhiteSpace(r.Source) ? "Internal" : r.Source.Trim(),
             CreatedAt = now,
             UpdatedAt = now,
-            CompletedAt = status == "Done" ? now : null
+            CompletedAt = status == "Done" ? now : null,
+            RecurrenceRule = string.IsNullOrWhiteSpace(r.RecurrenceRule) ? null : r.RecurrenceRule.Trim(),
+            RecurrenceInterval = Math.Max(1, r.RecurrenceInterval ?? 1),
+            CustomFieldsJson = r.CustomFieldsJson
         };
 
         foreach (var uid in coAssigneeIds)
@@ -1050,6 +1120,12 @@ public class WorkTaskService : IWorkTaskService
         task.UpdatedAt = now;
         if (status == "Done" && task.CompletedAt == null) task.CompletedAt = now;
         else if (status != "Done") task.CompletedAt = null;
+        if (r.RecurrenceRule is not null)
+            task.RecurrenceRule = string.IsNullOrWhiteSpace(r.RecurrenceRule) ? null : r.RecurrenceRule.Trim();
+        if (r.RecurrenceInterval.HasValue)
+            task.RecurrenceInterval = Math.Max(1, r.RecurrenceInterval.Value);
+        if (r.CustomFieldsJson is not null)
+            task.CustomFieldsJson = r.CustomFieldsJson;
 
         // Sync Co & CC
         _db.WorkTaskAssignees.RemoveRange(task.TaskAssignees);
@@ -1110,6 +1186,13 @@ public class WorkTaskService : IWorkTaskService
             });
 
             await _db.SaveChangesAsync(ct);
+
+            await ExecuteTaskAutomationsAsync(task, "StatusChanged", nextStatus, ct);
+
+            if (nextStatus == "Done" && !string.IsNullOrWhiteSpace(task.RecurrenceRule) && task.RecurrenceRule != "None")
+            {
+                await CreateNextRecurrenceInternalAsync(task, userId, ct);
+            }
         }
 
         return (await GetTaskDetailAsync(task.Id, ct)).Task;
@@ -1405,6 +1488,7 @@ public class WorkTaskService : IWorkTaskService
         if (CanManage()) return true;
         if (task.AssigneeId == userId || task.CreatedBy == userId) return true;
         if (task.TaskAssignees.Any(a => a.UserId == userId)) return true;
+        if (TaskAccessRules.IsFollower(task.FollowerUserIdsJson, userId)) return true;
         if (task.ProjectId.HasValue)
         {
             return await _db.WorkProjectMembers.AnyAsync(m => m.ProjectId == task.ProjectId.Value && m.UserId == userId, ct);
@@ -1571,7 +1655,173 @@ public class WorkTaskService : IWorkTaskService
             ChecklistDoneCount = t.ChecklistItems.Count(i => i.IsDone),
             CreatedAt = t.CreatedAt,
             UpdatedAt = t.UpdatedAt,
-            CompletedAt = t.CompletedAt
+            CompletedAt = t.CompletedAt,
+            RecurrenceRule = t.RecurrenceRule,
+            RecurrenceInterval = t.RecurrenceInterval,
+            CustomFieldsJson = t.CustomFieldsJson
         };
+    }
+
+    public async Task<WorkHubDashboardDto> GetDashboardAsync(CancellationToken ct = default)
+    {
+        var tasks = await GetTasksAsync(new WorkTaskFilter { Scope = "all" }, ct);
+        var total = tasks.Count;
+        var todo = tasks.Count(t => t.Status == "Todo");
+        var inProg = tasks.Count(t => t.Status == "InProgress");
+        var review = tasks.Count(t => t.Status == "Review");
+        var done = tasks.Count(t => t.Status == "Done");
+        var overdue = tasks.Count(t => t.DeadlineState == "overdue");
+        var rate = total > 0 ? Math.Round(done * 100.0 / total, 1) : 0;
+
+        var byPriority = tasks
+            .GroupBy(t => t.Priority)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var projectProgress = tasks
+            .Where(t => t.ProjectId.HasValue && !string.IsNullOrWhiteSpace(t.ProjectName))
+            .GroupBy(t => new { Id = t.ProjectId!.Value, Name = t.ProjectName! })
+            .Select(g => new WorkHubProjectProgressDto(g.Key.Id, g.Key.Name, g.Count(), g.Count(x => x.Status == "Done")))
+            .OrderByDescending(p => p.Total)
+            .Take(8)
+            .ToList();
+
+        return new WorkHubDashboardDto(total, todo, inProg, review, done, overdue, rate, byPriority, projectProgress);
+    }
+
+    public async Task<WorkTaskDto> TriggerRecurrenceAsync(int id, CancellationToken ct = default)
+    {
+        var userId = RequireUserId();
+        var task = await _db.WorkTasks.FirstOrDefaultAsync(t => t.Id == id, ct)
+            ?? throw new NotFoundException("Không tìm thấy task.");
+        if (string.IsNullOrWhiteSpace(task.RecurrenceRule) || task.RecurrenceRule == "None")
+            throw new AppException("Công việc này chưa cấu hình chu kỳ lặp lại.");
+
+        var next = await CreateNextRecurrenceInternalAsync(task, userId, ct);
+        return (await GetTaskDetailAsync(next.Id, ct)).Task;
+    }
+
+    private async Task<WorkTask> CreateNextRecurrenceInternalAsync(WorkTask source, int actorUserId, CancellationToken ct)
+    {
+        var interval = Math.Max(1, source.RecurrenceInterval);
+        DateOnly? ShiftDate(DateOnly? d)
+        {
+            if (!d.HasValue) return null;
+            return source.RecurrenceRule switch
+            {
+                "Daily" => d.Value.AddDays(interval),
+                "Weekly" => d.Value.AddDays(7 * interval),
+                "Monthly" => d.Value.AddMonths(interval),
+                _ => d.Value.AddDays(7 * interval)
+            };
+        }
+
+        var now = DateTime.UtcNow;
+        var next = new WorkTask
+        {
+            Title = source.Title,
+            Description = source.Description,
+            AssigneeId = source.AssigneeId,
+            CreatedBy = source.CreatedBy > 0 ? source.CreatedBy : actorUserId,
+            Status = "Todo",
+            TaskType = source.TaskType,
+            Priority = source.Priority,
+            StartDate = ShiftDate(source.StartDate),
+            EndDate = ShiftDate(source.EndDate),
+            Deadline = ShiftDate(source.Deadline),
+            EstimatedHours = source.EstimatedHours,
+            ProjectId = source.ProjectId,
+            PhaseId = source.PhaseId,
+            Source = "Recurring",
+            RecurrenceRule = source.RecurrenceRule,
+            RecurrenceInterval = source.RecurrenceInterval,
+            CustomFieldsJson = source.CustomFieldsJson,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        _db.WorkTasks.Add(next);
+        await _db.SaveChangesAsync(ct);
+        return next;
+    }
+
+    private async Task ExecuteTaskAutomationsAsync(WorkTask task, string triggerEvent, string? newStatus, CancellationToken ct)
+    {
+        var rules = await _db.WorkTaskAutomations
+            .AsNoTracking()
+            .Where(a => a.IsActive && a.TriggerEvent == triggerEvent)
+            .ToListAsync(ct);
+
+        foreach (var rule in rules)
+        {
+            if (!string.IsNullOrWhiteSpace(rule.ConditionStatus) &&
+                !string.Equals(rule.ConditionStatus, newStatus, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var targetUid = rule.ActionType == "NotifyCreator" ? task.CreatedBy : (task.AssigneeId ?? task.CreatedBy);
+            if (targetUid > 0)
+            {
+                _db.Notifications.Add(new Notification
+                {
+                    UserId = targetUid,
+                    Title = $"Automation: {rule.Name}",
+                    Message = $"Công việc \"{task.Title}\" vừa chuyển sang trạng thái {newStatus}.",
+                    Type = "WorkHubAutomation",
+                    ReferenceId = task.Id,
+                    ActionUrl = "/work-hub",
+                    IsRead = false,
+                    CreatedAt = DateTime.UtcNow
+                });
+            }
+        }
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<List<WorkTaskAutomationDto>> GetAutomationsAsync(CancellationToken ct = default)
+    {
+        return await _db.WorkTaskAutomations
+            .AsNoTracking()
+            .OrderByDescending(a => a.Id)
+            .Select(a => new WorkTaskAutomationDto(
+                a.Id, a.Name, a.TriggerEvent, a.ConditionStatus, a.ActionType, a.ActionPayloadJson, a.IsActive, a.CreatedAt))
+            .ToListAsync(ct);
+    }
+
+    public async Task<WorkTaskAutomationDto> CreateAutomationAsync(CreateWorkTaskAutomationRequest r, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(r.Name))
+            throw new AppException("Tên quy tắc tự động hóa không được để trống.");
+
+        var entity = new WorkTaskAutomation
+        {
+            Name = r.Name.Trim(),
+            TriggerEvent = string.IsNullOrWhiteSpace(r.TriggerEvent) ? "StatusChanged" : r.TriggerEvent.Trim(),
+            ConditionStatus = string.IsNullOrWhiteSpace(r.ConditionStatus) ? null : r.ConditionStatus.Trim(),
+            ActionType = string.IsNullOrWhiteSpace(r.ActionType) ? "NotifyAssignee" : r.ActionType.Trim(),
+            ActionPayloadJson = r.ActionPayloadJson,
+            IsActive = true,
+            CreatedByUserId = _currentUser.UserId,
+            CreatedAt = DateTime.UtcNow
+        };
+        _db.WorkTaskAutomations.Add(entity);
+        await _db.SaveChangesAsync(ct);
+        return new WorkTaskAutomationDto(entity.Id, entity.Name, entity.TriggerEvent, entity.ConditionStatus, entity.ActionType, entity.ActionPayloadJson, entity.IsActive, entity.CreatedAt);
+    }
+
+    public async Task<WorkTaskAutomationDto> ToggleAutomationAsync(int id, CancellationToken ct = default)
+    {
+        var entity = await _db.WorkTaskAutomations.FirstOrDefaultAsync(a => a.Id == id, ct)
+            ?? throw new NotFoundException("Không tìm thấy quy tắc tự động hóa.");
+        entity.IsActive = !entity.IsActive;
+        await _db.SaveChangesAsync(ct);
+        return new WorkTaskAutomationDto(entity.Id, entity.Name, entity.TriggerEvent, entity.ConditionStatus, entity.ActionType, entity.ActionPayloadJson, entity.IsActive, entity.CreatedAt);
+    }
+
+    public async Task DeleteAutomationAsync(int id, CancellationToken ct = default)
+    {
+        var entity = await _db.WorkTaskAutomations.FirstOrDefaultAsync(a => a.Id == id, ct)
+            ?? throw new NotFoundException("Không tìm thấy quy tắc tự động hóa.");
+        _db.WorkTaskAutomations.Remove(entity);
+        await _db.SaveChangesAsync(ct);
     }
 }

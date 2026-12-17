@@ -74,6 +74,10 @@ public class WorkTask
     public int? SourceMessageId { get; set; }
     public DateTime? DueDate { get; set; }
     public DateTime? ReminderSentAt { get; set; }
+    public string? RecurrenceRule { get; set; } // None | Daily | Weekly | Monthly
+    public int RecurrenceInterval { get; set; } = 1;
+    public DateTime? NextRecurrenceAt { get; set; }
+    public string? CustomFieldsJson { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? CompletedAt { get; set; }
@@ -139,5 +143,18 @@ public class WorkTaskHistory
 
     public WorkTask Task { get; set; } = null!;
     public User ChangedByUser { get; set; } = null!;
+}
+
+public class WorkTaskAutomation
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string TriggerEvent { get; set; } = "StatusChanged"; // StatusChanged | TaskCreated | Overdue
+    public string? ConditionStatus { get; set; }
+    public string ActionType { get; set; } = "NotifyAssignee"; // NotifyAssignee | NotifyCreator | CreateFollowUpTask
+    public string? ActionPayloadJson { get; set; }
+    public bool IsActive { get; set; } = true;
+    public int? CreatedByUserId { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

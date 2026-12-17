@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using QTNSHRM.Common;
+using QTNSHRM.Context;
 using QTNSHRM.Models;
 using QTNSHRM.Services;
 
@@ -146,5 +148,91 @@ public class AttendanceController : ControllerBase
     {
         var result = await leaveService.RolloverLeaveBalancesAsync(fromYear, toYear, cancellationToken);
         return Ok(ApiResponse<LeaveRolloverResultDto>.Ok(result, $"Đã chuyển phép tồn từ năm {fromYear} sang {toYear} cho {result.ProcessedEmployees} nhân viên."));
+    }
+
+    [HttpGet("groups")]
+    [RequirePermission(Permissions.AttendanceView)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<AttendanceGroupDto>>>> GetGroups(CancellationToken cancellationToken)
+    {
+        var data = await _attendanceService.GetAttendanceGroupsAsync(cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<AttendanceGroupDto>>.Ok(data));
+    }
+
+    [HttpGet("groups/{id:int}")]
+    [RequirePermission(Permissions.AttendanceView)]
+    public async Task<ActionResult<ApiResponse<AttendanceGroupDto>>> GetGroup(int id, CancellationToken cancellationToken)
+    {
+        var data = await _attendanceService.GetAttendanceGroupAsync(id, cancellationToken);
+        return Ok(ApiResponse<AttendanceGroupDto>.Ok(data));
+    }
+
+    [HttpGet("groups/employee-candidates")]
+    [RequirePermission(Permissions.AttendanceManage)]
+    public async Task<ActionResult<ApiResponse<object>>> GetGroupEmployeeCandidates(
+        [FromServices] QTNSHRMDbContext dbContext,
+        CancellationToken cancellationToken)
+    {
+        var data = await dbContext.Employees
+            .AsNoTracking()
+            .Where(e => e.Status != "Resigned")
+            .OrderBy(e => e.EmployeeCode)
+            .Select(e => new
+            {
+                id = e.Id,
+                employeeCode = e.EmployeeCode,
+                fullName = e.FullName,
+                departmentName = e.Department.DepartmentName
+            })
+            .ToListAsync(cancellationToken);
+        return Ok(ApiResponse<object>.Ok(data));
+    }
+
+    [HttpGet("my-group")]
+    [RequirePermission(Permissions.AttendanceView)]
+    public async Task<ActionResult<ApiResponse<AttendanceGroupDto?>>> GetMyGroup(CancellationToken cancellationToken)
+    {
+        var data = await _attendanceService.GetMyAttendanceGroupAsync(cancellationToken);
+        return Ok(ApiResponse<AttendanceGroupDto?>.Ok(data));
+    }
+
+    [HttpPost("groups")]
+    [RequirePermission(Permissions.AttendanceManage)]
+    public async Task<ActionResult<ApiResponse<AttendanceGroupDto>>> CreateGroup(
+        [FromBody] UpsertAttendanceGroupRequest request,
+        CancellationToken cancellationToken)
+    {
+        var created = await _attendanceService.CreateAttendanceGroupAsync(request, cancellationToken);
+        return Ok(ApiResponse<AttendanceGroupDto>.Ok(created, "Đã tạo nhóm chấm công."));
+    }
+
+    [HttpPut("groups/{id:int}")]
+    [RequirePermission(Permissions.AttendanceManage)]
+    public async Task<ActionResult<ApiResponse<AttendanceGroupDto>>> UpdateGroup(
+        int id,
+        [FromBody] UpsertAttendanceGroupRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _attendanceService.UpdateAttendanceGroupAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<AttendanceGroupDto>.Ok(updated, "Đã cập nhật nhóm chấm công."));
+    }
+
+    [HttpDelete("groups/{id:int}")]
+    [RequirePermission(Permissions.AttendanceManage)]
+    public async Task<ActionResult<ApiResponse<object>>> DeleteGroup(int id, CancellationToken cancellationToken)
+    {
+        await _attendanceService.DeleteAttendanceGroupAsync(id, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { }, "Đã xóa nhóm chấm công."));
+    }
+
+    [HttpGet("anomalies")]
+    [RequirePermission(Permissions.AttendanceView)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<AttendanceAnomalyDto>>>> GetAnomalies(
+        [FromQuery] int month = 0,
+        [FromQuery] int year = 0,
+        [FromQuery] int? groupId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var data = await _attendanceService.GetAttendanceAnomaliesAsync(month, year, groupId, cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<AttendanceAnomalyDto>>.Ok(data));
     }
 }

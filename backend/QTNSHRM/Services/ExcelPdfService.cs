@@ -32,19 +32,22 @@ public class ExcelPdfService : IExcelPdfService
     private readonly IPayrollService _payrollService;
     private readonly ICurrentUserProvider _currentUser;
     private readonly ISystemSettingService? _settingService;
+    private readonly IMessageLocalizer? _localizer;
 
     public ExcelPdfService(
         QTNSHRMDbContext dbContext,
         IAttendanceService attendanceService,
         IPayrollService payrollService,
         ICurrentUserProvider currentUser,
-        ISystemSettingService? settingService = null)
+        ISystemSettingService? settingService = null,
+        IMessageLocalizer? localizer = null)
     {
         _dbContext = dbContext;
         _attendanceService = attendanceService;
         _payrollService = payrollService;
         _currentUser = currentUser;
         _settingService = settingService;
+        _localizer = localizer;
     }
 
     public byte[] GenerateEmployeeImportTemplate()
@@ -338,6 +341,9 @@ public class ExcelPdfService : IExcelPdfService
             ? await _settingService.GetAsync<Models.CompanyProfileSettings>(SettingKeys.CompanyProfile, cancellationToken)
             : new Models.CompanyProfileSettings();
 
+        var isEn = (_localizer?.CurrentLanguage ?? "vi") == "en";
+        var currency = isEn ? "VND" : "VNĐ";
+
         var document = Document.Create(container =>
         {
             container.Page(page =>
@@ -349,8 +355,10 @@ public class ExcelPdfService : IExcelPdfService
                 page.Header().Column(col =>
                 {
                     col.Item().Text(company.CompanyName).Bold().FontSize(13).FontColor("#3370FF");
-                    col.Item().Text($"MST: {company.TaxCode} · {company.Address}").FontSize(8.5f).FontColor("#646A73");
-                    col.Item().Text($"PHIẾU LƯƠNG CÁ NHÂN - THÁNG {ps.Month:00}/{ps.Year}").Bold().FontSize(16);
+                    col.Item().Text($"{(isEn ? "Tax ID" : "MST")}: {company.TaxCode} · {company.Address}").FontSize(8.5f).FontColor("#646A73");
+                    col.Item().Text(isEn
+                        ? $"EMPLOYEE PAYSLIP - {ps.Month:00}/{ps.Year}"
+                        : $"PHIẾU LƯƠNG CÁ NHÂN - THÁNG {ps.Month:00}/{ps.Year}").Bold().FontSize(16);
                     col.Item().PaddingTop(4).LineHorizontal(1).LineColor("#DEE0E3");
                 });
 
@@ -361,15 +369,19 @@ public class ExcelPdfService : IExcelPdfService
                     {
                         row.RelativeItem().Column(c =>
                         {
-                            c.Item().Text($"Mã nhân viên: {ps.EmployeeCode}").Bold();
-                            c.Item().Text($"Họ và tên: {ps.EmployeeName}");
-                            c.Item().Text($"Phòng ban: {ps.DepartmentName} - {ps.PositionName}");
+                            c.Item().Text($"{(isEn ? "Employee Code" : "Mã nhân viên")}: {ps.EmployeeCode}").Bold();
+                            c.Item().Text($"{(isEn ? "Full Name" : "Họ và tên")}: {ps.EmployeeName}");
+                            c.Item().Text($"{(isEn ? "Department" : "Phòng ban")}: {ps.DepartmentName} - {ps.PositionName}");
                         });
                         row.RelativeItem().AlignRight().Column(c =>
                         {
-                            c.Item().Text($"Kỳ lương: {ps.PeriodCode}");
-                            c.Item().Text($"Công thực tế: {ps.ActualWorkDays}/{ps.StandardWorkDays} ngày");
-                            c.Item().Text($"Giờ làm thêm (OT): {ps.OvertimeHours} giờ");
+                            c.Item().Text($"{(isEn ? "Payroll Period" : "Kỳ lương")}: {ps.PeriodCode}");
+                            c.Item().Text(isEn
+                                ? $"Actual Work Days: {ps.ActualWorkDays}/{ps.StandardWorkDays} days"
+                                : $"Công thực tế: {ps.ActualWorkDays}/{ps.StandardWorkDays} ngày");
+                            c.Item().Text(isEn
+                                ? $"Overtime Hours (OT): {ps.OvertimeHours} hrs"
+                                : $"Giờ làm thêm (OT): {ps.OvertimeHours} giờ");
                         });
                     });
 
@@ -392,22 +404,80 @@ public class ExcelPdfService : IExcelPdfService
                             }
                         }
 
-                        AddRow("1. Lương cơ bản", $"{ps.BaseSalary:N0} VNĐ");
-                        AddRow("2. Phụ cấp", $"{ps.Allowances:N0} VNĐ");
-                        AddRow("3. Tiền làm thêm giờ (OT)", $"{ps.OvertimePay:N0} VNĐ");
-                        AddRow("4. Thưởng", $"{ps.Bonus:N0} VNĐ");
-                        AddRow("TỔNG THU NHẬP (GROSS)", $"{ps.GrossSalary:N0} VNĐ", true);
-                        AddRow("5. BHXH (8%)", $"-{ps.BHXH_Employee:N0} VNĐ");
-                        AddRow("6. BHYT (1.5%)", $"-{ps.BHYT_Employee:N0} VNĐ");
-                        AddRow("7. BHTN (1%)", $"-{ps.BHTN_Employee:N0} VNĐ");
-                        AddRow("8. Giảm trừ gia cảnh", $"{(ps.PersonalDeduction + ps.DependentDeduction):N0} VNĐ");
-                        AddRow("9. Thuế TNCN", $"-{ps.PIT_Tax:N0} VNĐ");
-                        AddRow("10. Khấu trừ khác", $"-{ps.OtherDeductions:N0} VNĐ");
-                        AddRow("THỰC LĨNH (NET SALARY)", $"{ps.NetSalary:N0} VNĐ", true);
+                        AddRow(isEn ? "1. Base Salary" : "1. Lương cơ bản", $"{ps.BaseSalary:N0} {currency}");
+                        AddRow(isEn ? "2. Allowances" : "2. Phụ cấp", $"{ps.Allowances:N0} {currency}");
+                        AddRow(isEn ? "3. Overtime Pay (OT)" : "3. Tiền làm thêm giờ (OT)", $"{ps.OvertimePay:N0} {currency}");
+                        AddRow(isEn ? "4. Bonus" : "4. Thưởng", $"{ps.Bonus:N0} {currency}");
+                        AddRow(isEn ? "TOTAL GROSS SALARY" : "TỔNG THU NHẬP (GROSS)", $"{ps.GrossSalary:N0} {currency}", true);
+                        AddRow(isEn ? "5. Social Insurance (BHXH 8%)" : "5. BHXH (8%)", $"-{ps.BHXH_Employee:N0} {currency}");
+                        AddRow(isEn ? "6. Health Insurance (BHYT 1.5%)" : "6. BHYT (1.5%)", $"-{ps.BHYT_Employee:N0} {currency}");
+                        AddRow(isEn ? "7. Unemployment Insurance (BHTN 1%)" : "7. BHTN (1%)", $"-{ps.BHTN_Employee:N0} {currency}");
+                        AddRow(isEn ? "8. Family & Personal Deduction" : "8. Giảm trừ gia cảnh", $"{(ps.PersonalDeduction + ps.DependentDeduction):N0} {currency}");
+                        AddRow(isEn ? "9. Personal Income Tax (PIT)" : "9. Thuế TNCN", $"-{ps.PIT_Tax:N0} {currency}");
+                        AddRow(isEn ? "10. Other Deductions" : "10. Khấu trừ khác", $"-{ps.OtherDeductions:N0} {currency}");
+                        AddRow(isEn ? "NET SALARY" : "THỰC LĨNH (NET SALARY)", $"{ps.NetSalary:N0} {currency}", true);
                     });
+
+                    // Split-month proration table when isSplitMonth == true
+                    if (!string.IsNullOrWhiteSpace(ps.CalculationBreakdownJson))
+                    {
+                        try
+                        {
+                            using var docJson = System.Text.Json.JsonDocument.Parse(ps.CalculationBreakdownJson);
+                            if (docJson.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                                && docJson.RootElement.TryGetProperty("isSplitMonth", out var splitProp)
+                                && splitProp.GetBoolean()
+                                && docJson.RootElement.TryGetProperty("segments", out var segsProp)
+                                && segsProp.ValueKind == System.Text.Json.JsonValueKind.Array)
+                            {
+                                col.Item().PaddingTop(8).Text(isEn
+                                    ? "SPLIT-MONTH SALARY PRORATION BREAKDOWN"
+                                    : "CHI TIẾT TÍNH LƯƠNG TÁCH ĐOẠN GIỮA THÁNG").Bold().FontSize(10).FontColor("#3370FF");
+                                col.Item().Table(segTable =>
+                                {
+                                    segTable.ColumnsDefinition(c =>
+                                    {
+                                        c.RelativeColumn(2.5f);
+                                        c.RelativeColumn(2f);
+                                        c.RelativeColumn(1.5f);
+                                        c.RelativeColumn(1f);
+                                        c.RelativeColumn(1.8f);
+                                    });
+
+                                    segTable.Header(h =>
+                                    {
+                                        h.Cell().Background("#F5F6F7").Padding(4).Text(isEn ? "Period Segment" : "Giai đoạn").Bold().FontSize(9);
+                                        h.Cell().Background("#F5F6F7").Padding(4).Text(isEn ? "From - To" : "Từ - Đến").Bold().FontSize(9);
+                                        h.Cell().Background("#F5F6F7").Padding(4).AlignRight().Text(isEn ? "Base Salary" : "Lương CB").Bold().FontSize(9);
+                                        h.Cell().Background("#F5F6F7").Padding(4).AlignRight().Text(isEn ? "Days" : "Công").Bold().FontSize(9);
+                                        h.Cell().Background("#F5F6F7").Padding(4).AlignRight().Text(isEn ? "Amount" : "Thành tiền").Bold().FontSize(9);
+                                    });
+
+                                    foreach (var seg in segsProp.EnumerateArray())
+                                    {
+                                        var lbl = seg.GetProperty("label").GetString() ?? "";
+                                        var from = seg.GetProperty("fromDate").GetString() ?? "";
+                                        var to = seg.GetProperty("toDate").GetString() ?? "";
+                                        var baseSal = seg.GetProperty("baseSalary").GetDecimal();
+                                        var days = seg.GetProperty("workedDays").GetDecimal();
+                                        var amt = seg.GetProperty("amount").GetDecimal();
+
+                                        segTable.Cell().BorderBottom(0.5f).BorderColor("#E5E7EB").Padding(4).Text(lbl).FontSize(9);
+                                        segTable.Cell().BorderBottom(0.5f).BorderColor("#E5E7EB").Padding(4).Text($"{from} → {to}").FontSize(9);
+                                        segTable.Cell().BorderBottom(0.5f).BorderColor("#E5E7EB").Padding(4).AlignRight().Text($"{baseSal:N0}").FontSize(9);
+                                        segTable.Cell().BorderBottom(0.5f).BorderColor("#E5E7EB").Padding(4).AlignRight().Text($"{days:0.##}").FontSize(9);
+                                        segTable.Cell().BorderBottom(0.5f).BorderColor("#E5E7EB").Padding(4).AlignRight().Text($"{amt:N0} {(isEn ? "VND" : "đ")}").FontSize(9);
+                                    }
+                                });
+                            }
+                        }
+                        catch { /* ignore non-split breakdown */ }
+                    }
                 });
 
-                page.Footer().AlignCenter().Text("Phiếu lương được xuất tự động từ hệ thống QTNSHRM").FontSize(9).FontColor("#8F959E");
+                page.Footer().AlignCenter().Text(isEn
+                    ? "Automatically generated from QTNSHRM System"
+                    : "Phiếu lương được xuất tự động từ hệ thống QTNSHRM").FontSize(9).FontColor("#8F959E");
             });
         });
 

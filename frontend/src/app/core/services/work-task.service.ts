@@ -128,4 +128,28 @@ export class WorkTaskService {
   deleteChecklistItem(taskId: number, itemId: number): Observable<ApiResponse<{ ok: boolean }>> {
     return this.http.delete<ApiResponse<{ ok: boolean }>>(`${this.baseUrl}/tasks/${taskId}/checklist/${itemId}`);
   }
+
+  getDashboard(): Observable<ApiResponse<any>> {
+    return this.http.get<ApiResponse<any>>(`${this.baseUrl}/dashboard`);
+  }
+
+  triggerRecurrence(taskId: number): Observable<ApiResponse<WorkTask>> {
+    return this.http.post<ApiResponse<WorkTask>>(`${this.baseUrl}/tasks/${taskId}/trigger-recurrence`, {});
+  }
+
+  getAutomations(): Observable<ApiResponse<any[]>> {
+    return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/automations`);
+  }
+
+  createAutomation(payload: { name: string; triggerEvent: string; conditionStatus?: string | null; actionType: string }): Observable<ApiResponse<any>> {
+    return this.http.post<ApiResponse<any>>(`${this.baseUrl}/automations`, payload);
+  }
+
+  toggleAutomation(id: number): Observable<ApiResponse<any>> {
+    return this.http.put<ApiResponse<any>>(`${this.baseUrl}/automations/${id}/toggle`, {});
+  }
+
+  deleteAutomation(id: number): Observable<ApiResponse<{ ok: boolean }>> {
+    return this.http.delete<ApiResponse<{ ok: boolean }>>(`${this.baseUrl}/automations/${id}`);
+  }
 }

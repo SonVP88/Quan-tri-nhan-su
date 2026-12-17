@@ -47,6 +47,17 @@ export interface AttendanceRulesSettings {
 export interface ApprovalTemplateRuleItem {
   requestType: string;
   isEnabled: boolean;
+  steps?: string[];
+  autoCcRoles?: string[];
+  formFields?: ApprovalFormFieldRule[];
+}
+
+export interface ApprovalFormFieldRule {
+  key: string;
+  label: string;
+  fieldType: 'text' | 'textarea' | 'number' | 'date' | 'select' | 'checkbox' | string;
+  required: boolean;
+  options?: string[];
 }
 
 export interface FinanceTierRule {
@@ -63,6 +74,14 @@ export interface ApprovalWorkflowRulesSettings {
   financeTiers: FinanceTierRule[];
   allowDelegation: boolean;
   autoMergeDuplicateApprover: boolean;
+  autoTriggers?: ApprovalAutoTriggerRule[];
+}
+
+export interface ApprovalAutoTriggerRule {
+  event: 'Approved' | 'Rejected' | 'Withdrawn' | string;
+  action: string;
+  roles: string[];
+  message?: string;
 }
 
 export interface TaxBracketRule {
@@ -183,4 +202,3 @@ export class AdminSettingsService {
     return this.http.put<ApiResponse<AdminRoleItem>>(`${this.baseUrl}/roles/${id}`, payload);
   }
 }
-

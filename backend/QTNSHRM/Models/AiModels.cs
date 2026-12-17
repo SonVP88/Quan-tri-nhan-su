@@ -119,6 +119,7 @@ public record AiChatStreamRequest(
     IReadOnlyList<int>? MentionedEmployeeIds = null,
     string? SkillCode = null,
     string? Mode = null, // Chat | Agent
-    string? ImageBase64 = null
+    string? ImageBase64 = null,
+    string? Language = null
 );
 

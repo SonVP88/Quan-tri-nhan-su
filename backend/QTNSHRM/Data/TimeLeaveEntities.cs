@@ -34,6 +34,7 @@ public class OfficeLocation
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string AllowedIpsJson { get; set; } = "[]";
+    public string WifiBssidsJson { get; set; } = "[]";
     public string? WifiLabel { get; set; }
     public decimal? Latitude { get; set; }
     public decimal? Longitude { get; set; }
@@ -79,4 +80,3 @@ public class LeaveBalance
     public Employee Employee { get; set; } = null!;
     public LeaveType LeaveType { get; set; } = null!;
 }
-

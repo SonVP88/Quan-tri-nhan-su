@@ -39,10 +39,29 @@ public class QTNSHRMDbContext : DbContext
     public DbSet<WorkTaskComment> WorkTaskComments => Set<WorkTaskComment>();
     public DbSet<WorkTaskChecklistItem> WorkTaskChecklistItems => Set<WorkTaskChecklistItem>();
     public DbSet<WorkTaskHistory> WorkTaskHistories => Set<WorkTaskHistory>();
+    public DbSet<WorkTaskAutomation> WorkTaskAutomations => Set<WorkTaskAutomation>();
     public DbSet<ChatRoom> ChatRooms => Set<ChatRoom>();
     public DbSet<ChatRoomMember> ChatRoomMembers => Set<ChatRoomMember>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
+    public DbSet<ChatMessageReaction> ChatMessageReactions => Set<ChatMessageReaction>();
     public DbSet<ProbationReview> ProbationReviews => Set<ProbationReview>();
+    public DbSet<AttendancePeriod> AttendancePeriods => Set<AttendancePeriod>();
+    public DbSet<EmployeeAttendanceConfirmation> EmployeeAttendanceConfirmations => Set<EmployeeAttendanceConfirmation>();
+    public DbSet<EmployeeSalaryHistory> EmployeeSalaryHistories => Set<EmployeeSalaryHistory>();
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+    public DbSet<AttendanceGroup> AttendanceGroups => Set<AttendanceGroup>();
+    public DbSet<AttendanceGroupShift> AttendanceGroupShifts => Set<AttendanceGroupShift>();
+    public DbSet<AttendanceGroupScheduleDay> AttendanceGroupScheduleDays => Set<AttendanceGroupScheduleDay>();
+    public DbSet<AttendanceGroupMember> AttendanceGroupMembers => Set<AttendanceGroupMember>();
+    public DbSet<AttendancePunch> AttendancePunches => Set<AttendancePunch>();
+    public DbSet<LeavePolicy> LeavePolicies => Set<LeavePolicy>();
+    public DbSet<LeaveLedger> LeaveLedgers => Set<LeaveLedger>();
+    public DbSet<KnowledgeDocument> KnowledgeDocuments => Set<KnowledgeDocument>();
+    public DbSet<AiUserMemory> AiUserMemories => Set<AiUserMemory>();
+    public DbSet<AiAuditLog> AiAuditLogs => Set<AiAuditLog>();
+    public DbSet<LifecycleChecklistTask> LifecycleChecklistTasks => Set<LifecycleChecklistTask>();
+    public DbSet<OkrObjective> OkrObjectives => Set<OkrObjective>();
+    public DbSet<OkrKeyResult> OkrKeyResults => Set<OkrKeyResult>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -682,6 +701,37 @@ public class QTNSHRMDbContext : DbContext
             e.HasOne(x => x.ReviewerUser).WithMany().HasForeignKey(x => x.ReviewerUserId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(x => x.ApprovedByUser).WithMany().HasForeignKey(x => x.ApprovedByUserId).OnDelete(DeleteBehavior.NoAction);
         });
+
+        modelBuilder.Entity<AttendancePeriod>(e =>
+        {
+            e.ToTable("AttendancePeriods");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            e.HasIndex(x => new { x.Year, x.Month }).IsUnique();
+            e.HasOne(x => x.LockedByUser).WithMany().HasForeignKey(x => x.LockedByUserId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<EmployeeAttendanceConfirmation>(e =>
+        {
+            e.ToTable("EmployeeAttendanceConfirmations");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            e.Property(x => x.DisputeNote).HasMaxLength(1000);
+            e.HasIndex(x => new { x.AttendancePeriodId, x.EmployeeId }).IsUnique();
+            e.HasOne(x => x.AttendancePeriod).WithMany(p => p.Confirmations).HasForeignKey(x => x.AttendancePeriodId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<EmployeeSalaryHistory>(e =>
+        {
+            e.ToTable("EmployeeSalaryHistories");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.EmploymentStatus).HasMaxLength(30).IsRequired();
+            e.Property(x => x.BaseSalary).HasColumnType("decimal(18,2)");
+            e.Property(x => x.InsuranceSalary).HasColumnType("decimal(18,2)");
+            e.Property(x => x.Reason).HasMaxLength(255);
+            e.HasIndex(x => new { x.EmployeeId, x.EffectiveDate });
+            e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }
-

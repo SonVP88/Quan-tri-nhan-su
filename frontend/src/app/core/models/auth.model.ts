@@ -18,6 +18,7 @@ export interface UserProfile {
   positionName?: string;
   mustChangePassword?: boolean;
   permissions: string[];
+  preferredLanguage?: 'vi' | 'en' | string;
 }
 
 export interface AdminResetPasswordResponse {

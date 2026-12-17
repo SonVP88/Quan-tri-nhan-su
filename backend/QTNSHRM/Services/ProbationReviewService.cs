@@ -28,15 +28,18 @@ public class ProbationReviewService : IProbationReviewService
     private readonly QTNSHRMDbContext _db;
     private readonly ICurrentUserProvider _currentUser;
     private readonly IHubContext<NotificationHub>? _notifHub;
+    private readonly IOutboxService? _outbox;
 
     public ProbationReviewService(
         QTNSHRMDbContext db,
         ICurrentUserProvider currentUser,
-        IHubContext<NotificationHub>? notifHub = null)
+        IHubContext<NotificationHub>? notifHub = null,
+        IOutboxService? outbox = null)
     {
         _db = db;
         _currentUser = currentUser;
         _notifHub = notifHub;
+        _outbox = outbox;
     }
 
     private int RequireUserId() => _currentUser.UserId ?? throw new UnauthorizedException();
@@ -400,9 +403,38 @@ public class ProbationReviewService : IProbationReviewService
             if (finalBase <= 0 || finalIns <= 0)
                 throw new AppException("Lương chính thức và Lương đóng BHXH chốt cuối cùng phải lớn hơn 0.");
 
+            var effectiveDate = request.OfficialEffectiveDate ?? review.ProbationEndDate.AddDays(1);
+
+            var hasInitialHistory = await _db.EmployeeSalaryHistories.AnyAsync(h => h.EmployeeId == emp.Id, ct);
+            if (!hasInitialHistory)
+            {
+                _db.EmployeeSalaryHistories.Add(new EmployeeSalaryHistory
+                {
+                    EmployeeId = emp.Id,
+                    EffectiveDate = emp.HireDate,
+                    EmploymentStatus = "Probation",
+                    BaseSalary = emp.BaseSalary,
+                    InsuranceSalary = emp.InsuranceSalary ?? emp.BaseSalary,
+                    Reason = "Khởi tạo khi nhận việc thử việc",
+                    CreatedAt = now
+                });
+            }
+
+            _db.EmployeeSalaryHistories.Add(new EmployeeSalaryHistory
+            {
+                EmployeeId = emp.Id,
+                EffectiveDate = effectiveDate,
+                EmploymentStatus = "Official",
+                BaseSalary = finalBase,
+                InsuranceSalary = finalIns,
+                Reason = "Chuyển chính thức sau thử việc",
+                SourceProbationReviewId = review.Id,
+                CreatedAt = now
+            });
+
             emp.Status = "Official";
             emp.EmploymentType = "Official";
-            emp.OfficialDate = DateOnly.FromDateTime(VietnamTimeHelper.Now());
+            emp.OfficialDate = effectiveDate;
             emp.BaseSalary = finalBase;
             emp.InsuranceSalary = finalIns;
             emp.ProbationRate = 100.00m;
@@ -509,9 +541,9 @@ public class ProbationReviewService : IProbationReviewService
     {
         var role = _currentUser.Role ?? "";
         if (!role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)
-            && !role.Equals("HR", StringComparison.OrdinalIgnoreCase))
+            && !_currentUser.Permissions.Contains(Permissions.EmployeesManage, StringComparer.OrdinalIgnoreCase))
         {
-            throw new ForbiddenException("Chỉ bộ phận HR hoặc SuperAdmin mới có quyền thực hiện thao tác này.");
+            throw new ForbiddenException("Chỉ người có quyền quản lý nhân sự mới có quyền thực hiện thao tác này.");
         }
     }
 
@@ -561,7 +593,13 @@ public class ProbationReviewService : IProbationReviewService
         _db.Notifications.Add(notif);
         await _db.SaveChangesAsync(ct);
 
-        if (_notifHub is not null)
+        if (_outbox is not null)
+        {
+            await _outbox.EnqueueNotificationAsync(userId, new NotificationDto(
+                notif.Id, notif.Title, notif.Message, notif.Type, notif.ReferenceId, notif.ActionUrl, notif.IsRead, notif.CreatedAt), ct);
+            await _db.SaveChangesAsync(ct);
+        }
+        else if (_notifHub is not null)
         {
             await _notifHub.Clients.Group($"user_{userId}").SendAsync("ReceiveNotification", new
             {
@@ -623,4 +661,3 @@ public class ProbationReviewService : IProbationReviewService
         );
     }
 }
-

@@ -43,6 +43,10 @@ public interface IChatService
     Task ProcessBotMentionAsync(int roomId, int senderUserId, int? senderEmployeeId, string senderRole, string userMessage, CancellationToken ct = default);
     Task<object> ConfirmMessageActionAsync(int messageId, CancellationToken ct = default);
     Task<object> CancelMessageActionAsync(int messageId, CancellationToken ct = default);
+    Task<List<ChatMessageReactionDto>> ToggleReactionAsync(int messageId, string emoji, CancellationToken ct = default);
+    Task<ChatThreadResponse> GetThreadAsync(int roomId, int messageId, CancellationToken ct = default);
+    Task<List<ChatMessageDto>> SearchMessagesAsync(int roomId, string query, CancellationToken ct = default);
+    Task<ChatAiSummaryResponse> SummarizeRoomAsync(int roomId, CancellationToken ct = default);
 }
 
 public class ChatService : IChatService
@@ -58,6 +62,7 @@ public class ChatService : IChatService
     private readonly IServiceProvider _serviceProvider;
     private readonly IApprovalService _approvalService;
     private readonly IWebHostEnvironment _env;
+    private readonly IMessageLocalizer? _localizer;
 
     public ChatService(
         QTNSHRMDbContext db,
@@ -67,7 +72,8 @@ public class ChatService : IChatService
         IServiceProvider serviceProvider,
         IApprovalService approvalService,
         IWebHostEnvironment env,
-        IHubContext<NotificationHub>? notifHub = null)
+        IHubContext<NotificationHub>? notifHub = null,
+        IMessageLocalizer? localizer = null)
     {
         _db = db;
         _currentUser = currentUser;
@@ -77,6 +83,7 @@ public class ChatService : IChatService
         _approvalService = approvalService;
         _env = env;
         _notifHub = notifHub;
+        _localizer = localizer;
     }
 
     private int RequireUserId() => _currentUser.UserId ?? throw new UnauthorizedException();
@@ -154,6 +161,19 @@ public class ChatService : IChatService
             """
             IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ChatMessages_RoomId_CreatedAt' AND object_id = OBJECT_ID('dbo.ChatMessages'))
             CREATE NONCLUSTERED INDEX IX_ChatMessages_RoomId_CreatedAt ON dbo.ChatMessages(RoomId, CreatedAt DESC);
+            """,
+            """
+            IF OBJECT_ID('dbo.ChatMessageReactions', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.ChatMessageReactions (
+                    Id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                    MessageId INT NOT NULL REFERENCES dbo.ChatMessages(Id) ON DELETE CASCADE,
+                    UserId INT NOT NULL REFERENCES dbo.Users(Id),
+                    Emoji NVARCHAR(20) NOT NULL,
+                    CreatedAt DATETIME2 NOT NULL DEFAULT GETUTCDATE(),
+                    CONSTRAINT UQ_ChatMessageReactions_Msg_User_Emoji UNIQUE (MessageId, UserId, Emoji)
+                );
+            END
             """,
             """
             IF OBJECT_ID('dbo.Departments', 'U') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.ChatRooms WHERE RoomType = N'Department')
@@ -579,7 +599,7 @@ public class ChatService : IChatService
         var room = await _db.ChatRooms.Include(r => r.Members).FirstOrDefaultAsync(r => r.Id == roomId && !r.IsDissolved, ct)
             ?? throw new NotFoundException("Không tìm thấy phòng chat.");
         if (room.RoomType == "Department")
-            throw new AppException("Nhóm phòng ban được đồng bộ tự động theo Core HR, không thể mời thành viên ra khỏi nhóm.");
+            throw new AppException(_localizer?.Get("Chat.DepartmentCannotKickOrLeave") ?? "Nhóm phòng ban được đồng bộ tự động theo Core HR, không thể mời thành viên ra khỏi nhóm.");
         if (room.RoomType != "Group")
             throw new AppException("Chỉ áp dụng cho nhóm chat.");
 
@@ -598,7 +618,7 @@ public class ChatService : IChatService
         else if (actor.MemberRole == "Admin")
         {
             if (target.MemberRole != "Member")
-                throw new ForbiddenException("Phó nhóm chỉ được mời Thành viên thường ra khỏi nhóm.");
+                throw new ForbiddenException(_localizer?.Get("Chat.InsufficientPermissionToKickAdmin") ?? "Phó nhóm chỉ được mời Thành viên thường ra khỏi nhóm.");
         }
         else
         {
@@ -690,7 +710,7 @@ public class ChatService : IChatService
         var room = await _db.ChatRooms.Include(r => r.Members).FirstOrDefaultAsync(r => r.Id == roomId && !r.IsDissolved, ct)
             ?? throw new NotFoundException("Không tìm thấy phòng chat.");
         if (room.RoomType == "Department")
-            throw new AppException("Nhóm phòng ban được đồng bộ tự động theo Core HR, không thể rời nhóm.");
+            throw new AppException(_localizer?.Get("Chat.DepartmentCannotKickOrLeave") ?? "Nhóm phòng ban được đồng bộ tự động theo Core HR, không thể rời nhóm.");
         if (room.RoomType != "Group")
             throw new AppException("Chỉ áp dụng cho nhóm chat.");
 
@@ -723,7 +743,7 @@ public class ChatService : IChatService
         var room = await _db.ChatRooms.Include(r => r.Members).FirstOrDefaultAsync(r => r.Id == roomId && !r.IsDissolved, ct)
             ?? throw new NotFoundException("Không tìm thấy phòng chat.");
         if (room.RoomType == "Department")
-            throw new AppException("Nhóm phòng ban được đồng bộ tự động theo Core HR, không thể giải tán.");
+            throw new AppException(_localizer?.Get("Chat.DepartmentCannotKickOrLeave") ?? "Nhóm phòng ban được đồng bộ tự động theo Core HR, không thể giải tán.");
         if (room.RoomType != "Group")
             throw new AppException("Chỉ áp dụng cho nhóm chat.");
 
@@ -835,7 +855,7 @@ public class ChatService : IChatService
             && room.OnlyAdminCanSend
             && senderMember.MemberRole is not ("Owner" or "Admin"))
         {
-            throw new AppException("Chỉ Trưởng nhóm và Phó nhóm được phép gửi tin nhắn.");
+            throw new AppException(_localizer?.Get("Chat.OnlyAdminCanSend") ?? "Chỉ Trưởng nhóm và Phó nhóm được phép gửi tin nhắn.");
         }
 
         var content = request.Content?.Trim() ?? string.Empty;
@@ -952,6 +972,17 @@ public class ChatService : IChatService
         msg.IsRecalled = true;
         msg.Content = "Tin nhắn đã được thu hồi";
         msg.AttachmentsJson = null;
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = userId,
+            Action = "ChatMessageRecalled",
+            EntityName = "ChatMessages",
+            EntityId = messageId.ToString(),
+            NewValues = JsonSerializer.Serialize(new { msg.RoomId, msg.Id }, WebJson),
+            IpAddress = _currentUser.IpAddress,
+            UserAgent = _currentUser.UserAgent,
+            CreatedAt = DateTime.UtcNow
+        });
         await _db.SaveChangesAsync(ct);
 
         var dto = ToMessageDto(msg);
@@ -993,8 +1024,15 @@ public class ChatService : IChatService
     {
         try
         {
-            var perms = Permissions.GetByRole(senderRole);
-            _currentUser.SetScopeOverride(senderUserId, senderEmployeeId, senderRole, perms);
+        var senderUser = await _db.Users
+            .AsNoTracking()
+            .Include(u => u.Role)
+            .FirstOrDefaultAsync(u => u.Id == senderUserId, ct);
+        var effectiveRole = senderUser?.Role.RoleCode ?? senderRole;
+        var perms = senderUser is not null
+            ? Permissions.Resolve(effectiveRole, senderUser.Role.PermissionsJson)
+            : Permissions.GetByRole(effectiveRole);
+        _currentUser.SetScopeOverride(senderUserId, senderEmployeeId, effectiveRole, perms, senderUser?.Role.DataScope);
 
             await _chatHub.Clients.Group($"room_{roomId}").SendAsync("BotTyping", roomId, true, ct);
 
@@ -1102,6 +1140,16 @@ public class ChatService : IChatService
     public async Task<object> ConfirmMessageActionAsync(int messageId, CancellationToken ct = default)
     {
         var userId = RequireUserId();
+        await using var tx = await _db.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable, ct);
+        if (_db.Database.IsSqlServer())
+        {
+            await _db.Database.ExecuteSqlRawAsync(
+                "SELECT 1 FROM dbo.ChatMessages WITH (UPDLOCK, HOLDLOCK) WHERE Id = {0}",
+                new object[] { messageId },
+                ct);
+        }
+
         var msg = await _db.ChatMessages.FirstOrDefaultAsync(m => m.Id == messageId, ct)
             ?? throw new NotFoundException("Không tìm thấy thẻ hành động trong phòng chat.");
 
@@ -1201,6 +1249,7 @@ public class ChatService : IChatService
             CreatedAt = DateTime.UtcNow
         });
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         await _chatHub.Clients.Group($"room_{msg.RoomId}").SendAsync("MessageActionUpdated", msg.RoomId, msg.Id, "Confirmed", executionResult, ct);
         return new { messageId = msg.Id, actionStatus = "Confirmed", result = executionResult };
@@ -1209,6 +1258,16 @@ public class ChatService : IChatService
     public async Task<object> CancelMessageActionAsync(int messageId, CancellationToken ct = default)
     {
         var userId = RequireUserId();
+        await using var tx = await _db.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable, ct);
+        if (_db.Database.IsSqlServer())
+        {
+            await _db.Database.ExecuteSqlRawAsync(
+                "SELECT 1 FROM dbo.ChatMessages WITH (UPDLOCK, HOLDLOCK) WHERE Id = {0}",
+                new object[] { messageId },
+                ct);
+        }
+
         var msg = await _db.ChatMessages.FirstOrDefaultAsync(m => m.Id == messageId, ct)
             ?? throw new NotFoundException("Không tìm thấy thẻ hành động trong phòng chat.");
 
@@ -1218,7 +1277,16 @@ public class ChatService : IChatService
             throw new AppException("Thẻ hành động không ở trạng thái chờ xác nhận.");
 
         msg.ActionStatus = "Cancelled";
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = userId,
+            Action = "AiChatCancelAction",
+            EntityName = "ChatMessages",
+            EntityId = messageId.ToString(),
+            CreatedAt = DateTime.UtcNow
+        });
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         await _chatHub.Clients.Group($"room_{msg.RoomId}").SendAsync("MessageActionUpdated", msg.RoomId, msg.Id, "Cancelled", (object?)null, ct);
         return new { messageId = msg.Id, actionStatus = "Cancelled" };
@@ -1392,5 +1460,170 @@ public class ChatService : IChatService
         };
         return raw.Length > 180 ? raw[..180] + "..." : raw;
     }
-}
 
+    public async Task<List<ChatMessageReactionDto>> ToggleReactionAsync(int messageId, string emoji, CancellationToken ct = default)
+    {
+        var userId = _currentUser.UserId ?? throw new UnauthorizedException();
+        var cleanEmoji = (emoji ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(cleanEmoji) || cleanEmoji.Length > 20)
+            throw new AppException("Emoji không hợp lệ.");
+
+        var msg = await _db.ChatMessages.AsNoTracking().FirstOrDefaultAsync(m => m.Id == messageId, ct)
+            ?? throw new NotFoundException("Không tìm thấy tin nhắn.");
+
+        var isMember = await _db.ChatRoomMembers.AsNoTracking()
+            .AnyAsync(m => m.RoomId == msg.RoomId && m.UserId == userId, ct);
+        if (!isMember) throw new ForbiddenException("Bạn không thuộc phòng chat này.");
+
+        var existing = await _db.ChatMessageReactions
+            .FirstOrDefaultAsync(r => r.MessageId == messageId && r.UserId == userId && r.Emoji == cleanEmoji, ct);
+        if (existing is not null)
+        {
+            _db.ChatMessageReactions.Remove(existing);
+        }
+        else
+        {
+            _db.ChatMessageReactions.Add(new ChatMessageReaction
+            {
+                MessageId = messageId,
+                UserId = userId,
+                Emoji = cleanEmoji,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+        await _db.SaveChangesAsync(ct);
+
+        var grouped = await GetMessageReactionsAsync(messageId, userId, ct);
+        await _chatHub.Clients.Group($"room_{msg.RoomId}")
+            .SendAsync("MessageReactionUpdated", new { roomId = msg.RoomId, messageId, reactions = grouped }, ct);
+
+        return grouped;
+    }
+
+    private async Task<List<ChatMessageReactionDto>> GetMessageReactionsAsync(int messageId, int currentUserId, CancellationToken ct)
+    {
+        var rows = await _db.ChatMessageReactions
+            .AsNoTracking()
+            .Include(r => r.User).ThenInclude(u => u.Employee)
+            .Where(r => r.MessageId == messageId)
+            .ToListAsync(ct);
+
+        return rows
+            .GroupBy(r => r.Emoji)
+            .Select(g => new ChatMessageReactionDto(
+                g.Key,
+                g.Count(),
+                g.Any(x => x.UserId == currentUserId),
+                g.Select(x => x.User?.Employee?.FullName ?? x.User?.Email ?? $"User #{x.UserId}").ToList()))
+            .ToList();
+    }
+
+    public async Task<ChatThreadResponse> GetThreadAsync(int roomId, int messageId, CancellationToken ct = default)
+    {
+        var userId = _currentUser.UserId ?? throw new UnauthorizedException();
+        var isMember = await _db.ChatRoomMembers.AsNoTracking()
+            .AnyAsync(m => m.RoomId == roomId && m.UserId == userId, ct);
+        if (!isMember) throw new ForbiddenException("Bạn không thuộc phòng chat này.");
+
+        var parent = await _db.ChatMessages
+            .AsNoTracking()
+            .Include(m => m.SenderUser!).ThenInclude(u => u.Employee)
+            .FirstOrDefaultAsync(m => m.Id == messageId && m.RoomId == roomId, ct)
+            ?? throw new NotFoundException("Không tìm thấy tin nhắn gốc.");
+
+        var replies = await _db.ChatMessages
+            .AsNoTracking()
+            .Include(m => m.SenderUser!).ThenInclude(u => u.Employee)
+            .Where(m => m.RoomId == roomId && m.ReplyToMessageId == messageId)
+            .OrderBy(m => m.Id)
+            .ToListAsync(ct);
+
+        return new ChatThreadResponse(
+            ToMessageDto(parent),
+            replies.Select(r => ToMessageDto(r)).ToList());
+    }
+
+    public async Task<List<ChatMessageDto>> SearchMessagesAsync(int roomId, string query, CancellationToken ct = default)
+    {
+        var userId = _currentUser.UserId ?? throw new UnauthorizedException();
+        var isMember = await _db.ChatRoomMembers.AsNoTracking()
+            .AnyAsync(m => m.RoomId == roomId && m.UserId == userId, ct);
+        if (!isMember) throw new ForbiddenException("Bạn không thuộc phòng chat này.");
+
+        var q = (query ?? string.Empty).Trim();
+        if (q.Length < 1) return [];
+
+        var matches = await _db.ChatMessages
+            .AsNoTracking()
+            .Include(m => m.SenderUser!).ThenInclude(u => u.Employee)
+            .Where(m => m.RoomId == roomId && !m.IsRecalled && m.Content.Contains(q))
+            .OrderByDescending(m => m.Id)
+            .Take(50)
+            .ToListAsync(ct);
+
+        return matches.Select(m => ToMessageDto(m)).ToList();
+    }
+
+    public async Task<ChatAiSummaryResponse> SummarizeRoomAsync(int roomId, CancellationToken ct = default)
+    {
+        var userId = _currentUser.UserId ?? throw new UnauthorizedException();
+        var isMember = await _db.ChatRoomMembers.AsNoTracking()
+            .AnyAsync(m => m.RoomId == roomId && m.UserId == userId, ct);
+        if (!isMember) throw new ForbiddenException("Bạn không thuộc phòng chat này.");
+
+        var recent = await _db.ChatMessages
+            .AsNoTracking()
+            .Include(m => m.SenderUser!).ThenInclude(u => u.Employee)
+            .Where(m => m.RoomId == roomId && !m.IsRecalled && m.MessageType == "Text")
+            .OrderByDescending(m => m.Id)
+            .Take(40)
+            .ToListAsync(ct);
+
+        recent.Reverse();
+        if (recent.Count == 0)
+            return new ChatAiSummaryResponse(roomId, 0, "Chưa có tin nhắn văn bản nào để tóm tắt.", DateTime.UtcNow);
+
+        var lines = recent.Select(m =>
+        {
+            var sender = m.IsBotMessage ? "AI Bot" : (m.SenderUser?.Employee?.FullName ?? m.SenderUser?.Email ?? "Thành viên");
+            return $"{sender}: {m.Content}";
+        }).ToList();
+
+        string summaryText;
+        try
+        {
+            using var scope = _serviceProvider.CreateScope();
+            var router = scope.ServiceProvider.GetService<ILlmRouterService>();
+            if (router is not null)
+            {
+                var outcome = await router.ExecuteTurnAsync(
+                    "Bạn là trợ lý tóm tắt hội thoại ngắn gọn bằng tiếng Việt (tối đa 4 gạch đầu dòng: Chủ đề chính, Quyết định/Action items).",
+                    [("user", $"Hãy tóm tắt {recent.Count} tin nhắn sau:\n" + string.Join("\n", lines))],
+                    null, null, "Chat",
+                    _ => Task.CompletedTask, _ => Task.CompletedTask,
+                    ct, true);
+                summaryText = !string.IsNullOrWhiteSpace(outcome.Content) ? outcome.Content : BuildFallbackSummary(recent);
+            }
+            else
+            {
+                summaryText = BuildFallbackSummary(recent);
+            }
+        }
+        catch
+        {
+            summaryText = BuildFallbackSummary(recent);
+        }
+
+        return new ChatAiSummaryResponse(roomId, recent.Count, summaryText, DateTime.UtcNow);
+    }
+
+    private static string BuildFallbackSummary(List<ChatMessage> recent)
+    {
+        var participants = recent
+            .Select(m => m.SenderUser?.Employee?.FullName ?? m.SenderUser?.Email ?? "Thành viên")
+            .Distinct()
+            .Take(5);
+        var lastLines = recent.TakeLast(3).Select(m => $"- {m.SenderUser?.Employee?.FullName ?? "TV"}: {m.Content}");
+        return $"Tóm tắt {recent.Count} tin nhắn gần nhất (Tham gia: {string.Join(", ", participants)}):\n{string.Join("\n", lastLines)}";
+    }
+}

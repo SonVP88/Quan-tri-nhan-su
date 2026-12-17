@@ -63,6 +63,8 @@ interface TaskFormModel {
   deadline: string;
   estimatedHours: number | null;
   actualHours: number | null;
+  recurrenceRule: string;
+  customFieldsJson: string;
 }
 
 interface ProjectFormModel {
@@ -123,6 +125,38 @@ interface ProjectFormModel {
             >
               <lucide-icon [img]="FolderIcon" class="w-3.5 h-3.5"></lucide-icon>
               Dự án ({{ projects().length }})
+            </button>
+            <button
+              type="button"
+              (click)="activeView.set('calendar')"
+              [class]="activeView() === 'calendar' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
+              class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+            >
+              Lịch
+            </button>
+            <button
+              type="button"
+              (click)="activeView.set('gantt')"
+              [class]="activeView() === 'gantt' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
+              class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+            >
+              Gantt
+            </button>
+            <button
+              type="button"
+              (click)="switchToDashboard()"
+              [class]="activeView() === 'dashboard' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
+              class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+            >
+              Dashboard
+            </button>
+            <button
+              type="button"
+              (click)="switchToAutomations()"
+              [class]="activeView() === 'automations' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
+              class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+            >
+              Automation
             </button>
           </div>
 
@@ -500,6 +534,97 @@ interface ProjectFormModel {
       }
 
       <!-- ================================================================= -->
+      <!-- CALENDAR / GANTT / DASHBOARD / AUTOMATION VIEWS (P2.1) -->
+      @if (activeView() === 'calendar') {
+        <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-[14px] font-semibold text-lark-text">Lịch công việc theo hạn chót</h3>
+            <span class="text-[12px] text-lark-muted">{{ tasks().length }} công việc</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            @for (t of tasks(); track t.id) {
+              <div (click)="openTaskDetail(t.id)" class="p-3 rounded-[6px] border border-lark-border hover:border-lark-primary cursor-pointer space-y-1">
+                <div class="text-[11px] font-semibold text-lark-primary">{{ t.deadline || t.endDate || 'Chưa đặt hạn' }}</div>
+                <div class="text-[13px] font-medium text-lark-text truncate">{{ t.title }}</div>
+                <div class="text-[11.5px] text-lark-subtext">{{ statusLabel(t.status) }} · {{ t.assigneeName || 'Chưa giao' }}</div>
+              </div>
+            }
+          </div>
+        </div>
+      }
+
+      @if (activeView() === 'gantt') {
+        <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4 space-y-3 overflow-x-auto">
+          <h3 class="text-[14px] font-semibold text-lark-text">Biểu đồ tiến độ Gantt</h3>
+          <div class="space-y-2 min-w-[640px]">
+            @for (t of tasks(); track t.id) {
+              <div class="flex items-center gap-3 text-[12.5px]">
+                <div class="w-56 truncate font-medium text-lark-text cursor-pointer hover:text-lark-primary" (click)="openTaskDetail(t.id)">
+                  {{ t.title }}
+                </div>
+                <div class="flex-1 h-6 bg-lark-canvas rounded relative overflow-hidden flex items-center px-2">
+                  <div
+                    class="h-4 rounded px-2 text-[10.5px] text-white font-medium flex items-center truncate"
+                    [ngClass]="t.status === 'Done' ? 'bg-lark-success w-full' : t.status === 'InProgress' ? 'bg-lark-primary w-2/3' : 'bg-slate-400 w-1/3'"
+                  >
+                    {{ t.startDate || '...' }} → {{ t.deadline || t.endDate || '...' }}
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+      }
+
+      @if (activeView() === 'dashboard' && whDashboard(); as db) {
+        <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-[15px] font-semibold text-lark-text">Work Hub Analytics Dashboard</h3>
+            <span class="text-[13px] font-semibold text-lark-primary">Hoàn thành: {{ db.completionRate }}%</span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[11px] text-lark-muted">Tổng</div><div class="text-[18px] font-bold">{{ db.totalTasks }}</div></div>
+            <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[11px] text-lark-muted">Chờ làm</div><div class="text-[18px] font-bold">{{ db.todoCount }}</div></div>
+            <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[11px] text-lark-muted">Đang làm</div><div class="text-[18px] font-bold text-lark-primary">{{ db.inProgressCount }}</div></div>
+            <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[11px] text-lark-muted">Hoàn thành</div><div class="text-[18px] font-bold text-lark-success">{{ db.doneCount }}</div></div>
+            <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[11px] text-lark-muted">Quá hạn</div><div class="text-[18px] font-bold text-lark-danger">{{ db.overdueCount }}</div></div>
+          </div>
+        </div>
+      }
+
+      @if (activeView() === 'automations') {
+        <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-[14px] font-semibold text-lark-text">Quy tắc Tự động hóa (Work Hub Automation)</h3>
+            <div class="flex flex-wrap items-center gap-2 text-[12.5px]">
+              <input type="text" [(ngModel)]="newAutomation.name" placeholder="Tên quy tắc..." class="h-[32px] px-2.5 border border-lark-border rounded-[6px]" />
+              <select [(ngModel)]="newAutomation.conditionStatus" class="h-[32px] px-2 border border-lark-border rounded-[6px]">
+                <option value="Review">Khi chuyển Review</option>
+                <option value="Done">Khi chuyển Done</option>
+                <option value="InProgress">Khi chuyển InProgress</option>
+              </select>
+              <lark-button variant="primary" (click)="addAutomation()">+ Thêm quy tắc</lark-button>
+            </div>
+          </div>
+          <div class="space-y-2">
+            @for (a of whAutomations(); track a.id) {
+              <div class="p-3 rounded-[6px] border border-lark-border flex items-center justify-between gap-3 text-[13px]">
+                <div>
+                  <div class="font-medium text-lark-text">{{ a.name }}</div>
+                  <div class="text-[11.5px] text-lark-muted">{{ a.triggerEvent }} ({{ a.conditionStatus || 'Mọi trạng thái' }}) → {{ a.actionType }}</div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" (click)="toggleAutomation(a.id)" class="px-2.5 py-1 rounded text-[12px] border border-lark-border">
+                    {{ a.isActive ? 'Đang bật' : 'Đang tắt' }}
+                  </button>
+                  <button type="button" (click)="deleteAutomation(a.id)" class="text-lark-danger text-[12px] hover:underline">Xóa</button>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+      }
+
       <!-- PROJECTS & PHASES VIEW                                            -->
       <!-- ================================================================= -->
       @if (activeView() === 'projects') {
@@ -726,10 +851,27 @@ interface ProjectFormModel {
                 [(ngModel)]="taskForm.priority"
                 class="w-full h-[36px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]"
               >
-                @for (p of priorities; track p) {
-                  <option [value]="p">{{ priorityLabel(p) }}</option>
-                }
+                <option value="Low">Thấp</option>
+                <option value="Medium">Trung bình</option>
+                <option value="High">Cao</option>
+                <option value="Urgent">Khẩn cấp</option>
               </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[12.5px] font-medium text-lark-text mb-1">Lặp lại (Recurring)</label>
+              <select [(ngModel)]="taskForm.recurrenceRule" class="w-full h-[36px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]">
+                <option value="None">Không lặp lại</option>
+                <option value="Daily">Hàng ngày</option>
+                <option value="Weekly">Hàng tuần</option>
+                <option value="Monthly">Hàng tháng</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[12.5px] font-medium text-lark-text mb-1">Trường tùy chỉnh (Custom Fields JSON)</label>
+              <input type="text" [(ngModel)]="taskForm.customFieldsJson" placeholder='{"module":"HRM","sprint":"S1"}' class="w-full h-[36px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]" />
             </div>
           </div>
 
@@ -1238,7 +1380,10 @@ export class WorkHubComponent implements OnInit {
   ];
 
   // State
-  readonly activeView = signal<'kanban' | 'list' | 'projects'>('kanban');
+  readonly activeView = signal<'kanban' | 'list' | 'projects' | 'calendar' | 'gantt' | 'dashboard' | 'automations'>('kanban');
+  readonly whDashboard = signal<any | null>(null);
+  readonly whAutomations = signal<any[]>([]);
+  newAutomation = { name: '', conditionStatus: 'Review' };
   readonly draggingTaskId = signal<number | null>(null);
   readonly dragOverCol = signal<string | null>(null);
   readonly lookups = signal<WorkHubLookups | null>(null);
@@ -1447,7 +1592,9 @@ export class WorkHubComponent implements OnInit {
           endDate: d.task.endDate || '',
           deadline: d.task.deadline || '',
           estimatedHours: d.task.estimatedHours,
-          actualHours: d.task.actualHours
+          actualHours: d.task.actualHours,
+          recurrenceRule: (d.task as any).recurrenceRule || 'None',
+          customFieldsJson: (d.task as any).customFieldsJson || ''
         };
         this.showTaskModal.set(true);
       },
@@ -1547,8 +1694,10 @@ export class WorkHubComponent implements OnInit {
       endDate: f.endDate || null,
       deadline: f.deadline || f.endDate || null,
       estimatedHours: f.estimatedHours,
-      actualHours: f.actualHours
-    };
+      actualHours: f.actualHours,
+      recurrenceRule: f.recurrenceRule === 'None' ? null : f.recurrenceRule,
+      customFieldsJson: f.customFieldsJson?.trim() || null
+    } as any;
 
     this.savingTask.set(true);
     const id = this.editingTaskId();
@@ -1981,8 +2130,49 @@ export class WorkHubComponent implements OnInit {
       endDate: '',
       deadline: '',
       estimatedHours: null,
-      actualHours: 0
+      actualHours: 0,
+      recurrenceRule: 'None',
+      customFieldsJson: ''
     };
+  }
+
+  switchToDashboard(): void {
+    this.activeView.set('dashboard');
+    this.api.getDashboard().subscribe({
+      next: (res) => { if (res.success) this.whDashboard.set(res.data); }
+    });
+  }
+
+  switchToAutomations(): void {
+    this.activeView.set('automations');
+    this.api.getAutomations().subscribe({
+      next: (res) => { if (res.success && res.data) this.whAutomations.set(res.data); }
+    });
+  }
+
+  addAutomation(): void {
+    if (!this.newAutomation.name.trim()) return;
+    this.api.createAutomation({
+      name: this.newAutomation.name.trim(),
+      triggerEvent: 'StatusChanged',
+      conditionStatus: this.newAutomation.conditionStatus,
+      actionType: 'NotifyAssignee'
+    }).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.newAutomation.name = '';
+          this.switchToAutomations();
+        }
+      }
+    });
+  }
+
+  toggleAutomation(id: number): void {
+    this.api.toggleAutomation(id).subscribe({ next: () => this.switchToAutomations() });
+  }
+
+  deleteAutomation(id: number): void {
+    this.api.deleteAutomation(id).subscribe({ next: () => this.switchToAutomations() });
   }
 
   private emptyProjectForm(): ProjectFormModel {

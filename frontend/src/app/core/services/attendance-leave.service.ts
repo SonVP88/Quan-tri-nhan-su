@@ -4,6 +4,8 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/auth.model';
 import {
+  AttendanceAnomalyItem,
+  AttendanceGroupItem,
   AttendanceLogItem,
   AttendanceSummaryResponse,
   LeaveBalanceItem,
@@ -26,6 +28,7 @@ export class AttendanceLeaveService {
     notes?: string;
     photoBase64?: string;
     faceDescriptor?: number[];
+    wifiBssid?: string;
   }): Observable<ApiResponse<AttendanceLogItem>> {
     return this.http.post<ApiResponse<AttendanceLogItem>>(`${this.baseUrl}/attendance/check-in`, payload);
   }
@@ -36,6 +39,7 @@ export class AttendanceLeaveService {
     notes?: string;
     photoBase64?: string;
     faceDescriptor?: number[];
+    wifiBssid?: string;
   }): Observable<ApiResponse<AttendanceLogItem>> {
     return this.http.post<ApiResponse<AttendanceLogItem>>(`${this.baseUrl}/attendance/check-out`, payload);
   }
@@ -62,6 +66,37 @@ export class AttendanceLeaveService {
 
   deleteOfficeLocation(id: number): Observable<ApiResponse<unknown>> {
     return this.http.delete<ApiResponse<unknown>>(`${this.baseUrl}/attendance/office-locations/${id}`);
+  }
+
+  getAttendanceGroups(): Observable<ApiResponse<AttendanceGroupItem[]>> {
+    return this.http.get<ApiResponse<AttendanceGroupItem[]>>(`${this.baseUrl}/attendance/groups`);
+  }
+
+  getMyAttendanceGroup(): Observable<ApiResponse<AttendanceGroupItem | null>> {
+    return this.http.get<ApiResponse<AttendanceGroupItem | null>>(`${this.baseUrl}/attendance/my-group`);
+  }
+
+  createAttendanceGroup(payload: Record<string, unknown>): Observable<ApiResponse<AttendanceGroupItem>> {
+    return this.http.post<ApiResponse<AttendanceGroupItem>>(`${this.baseUrl}/attendance/groups`, payload);
+  }
+
+  updateAttendanceGroup(id: number, payload: Record<string, unknown>): Observable<ApiResponse<AttendanceGroupItem>> {
+    return this.http.put<ApiResponse<AttendanceGroupItem>>(`${this.baseUrl}/attendance/groups/${id}`, payload);
+  }
+
+  deleteAttendanceGroup(id: number): Observable<ApiResponse<unknown>> {
+    return this.http.delete<ApiResponse<unknown>>(`${this.baseUrl}/attendance/groups/${id}`);
+  }
+
+  getGroupEmployeeCandidates(): Observable<ApiResponse<{ id: number; employeeCode: string; fullName: string; departmentName: string }[]>> {
+    return this.http.get<ApiResponse<{ id: number; employeeCode: string; fullName: string; departmentName: string }[]>>(
+      `${this.baseUrl}/attendance/groups/employee-candidates`);
+  }
+
+  getAttendanceAnomalies(month: number, year: number, groupId?: number | null): Observable<ApiResponse<AttendanceAnomalyItem[]>> {
+    let params = new HttpParams().set('month', String(month)).set('year', String(year));
+    if (groupId) params = params.set('groupId', String(groupId));
+    return this.http.get<ApiResponse<AttendanceAnomalyItem[]>>(`${this.baseUrl}/attendance/anomalies`, { params });
   }
 
   getMyTimesheet(month: number, year: number): Observable<ApiResponse<MyTimesheetResponse>> {
@@ -138,5 +173,37 @@ export class AttendanceLeaveService {
       year
     });
   }
-}
 
+  getLeavePolicies(): Observable<ApiResponse<any[]>> {
+    return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/leaves/policies`);
+  }
+
+  createLeavePolicy(payload: Record<string, unknown>): Observable<ApiResponse<any>> {
+    return this.http.post<ApiResponse<any>>(`${this.baseUrl}/leaves/policies`, payload);
+  }
+
+  deleteLeavePolicy(id: number): Observable<ApiResponse<unknown>> {
+    return this.http.delete<ApiResponse<unknown>>(`${this.baseUrl}/leaves/policies/${id}`);
+  }
+
+  getLeaveLedger(employeeId?: number | null, year?: number | null): Observable<ApiResponse<any[]>> {
+    let params = new HttpParams();
+    if (employeeId) params = params.set('employeeId', String(employeeId));
+    if (year) params = params.set('year', String(year));
+    return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/leaves/ledger`, { params });
+  }
+
+  getHolidays(year?: number | null): Observable<ApiResponse<{ date: string; name: string }[]>> {
+    let params = new HttpParams();
+    if (year) params = params.set('year', String(year));
+    return this.http.get<ApiResponse<{ date: string; name: string }[]>>(`${this.baseUrl}/leaves/holidays`, { params });
+  }
+
+  upsertHoliday(payload: { date: string; name: string }): Observable<ApiResponse<{ date: string; name: string }[]>> {
+    return this.http.post<ApiResponse<{ date: string; name: string }[]>>(`${this.baseUrl}/leaves/holidays`, payload);
+  }
+
+  deleteHoliday(date: string): Observable<ApiResponse<{ date: string; name: string }[]>> {
+    return this.http.delete<ApiResponse<{ date: string; name: string }[]>>(`${this.baseUrl}/leaves/holidays/${encodeURIComponent(date)}`);
+  }
+}

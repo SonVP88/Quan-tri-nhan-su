@@ -55,7 +55,8 @@ public class AnnouncementsController : ControllerBase
         [FromQuery] bool includeExpired = false,
         CancellationToken cancellationToken = default)
     {
-        var isHrAdmin = _currentUser.Role is "SuperAdmin" or "HR";
+        var isHrAdmin = _currentUser.Role is "SuperAdmin"
+            || _currentUser.Permissions.Contains(Permissions.EmployeesManage, StringComparer.OrdinalIgnoreCase);
         int? myDeptId = null;
         if (_currentUser.EmployeeId.HasValue)
         {
@@ -107,7 +108,7 @@ public class AnnouncementsController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Roles = "SuperAdmin,HR")]
+    [RequirePermission(Permissions.EmployeesManage)]
     public async Task<ActionResult<ApiResponse<AnnouncementDto>>> Create(
         [FromBody] UpsertAnnouncementRequest request,
         CancellationToken cancellationToken)
@@ -147,7 +148,7 @@ public class AnnouncementsController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Roles = "SuperAdmin,HR")]
+    [RequirePermission(Permissions.EmployeesManage)]
     public async Task<ActionResult<ApiResponse<AnnouncementDto>>> Update(
         int id,
         [FromBody] UpsertAnnouncementRequest request,
@@ -182,7 +183,7 @@ public class AnnouncementsController : ControllerBase
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Roles = "SuperAdmin,HR")]
+    [RequirePermission(Permissions.EmployeesManage)]
     public async Task<ActionResult<ApiResponse<object>>> Delete(int id, CancellationToken cancellationToken)
     {
         var entity = await _dbContext.CompanyAnnouncements.FirstOrDefaultAsync(a => a.Id == id, cancellationToken)
@@ -194,7 +195,7 @@ public class AnnouncementsController : ControllerBase
     }
 
     [HttpPost("upload")]
-    [Authorize(Roles = "SuperAdmin,HR")]
+    [RequirePermission(Permissions.EmployeesManage)]
     public async Task<ActionResult<ApiResponse<object>>> UploadAttachment(IFormFile file, CancellationToken cancellationToken)
     {
         if (file is null || file.Length == 0)
@@ -222,4 +223,3 @@ public class AnnouncementsController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new { fileUrl = $"/uploads/announcements/{fileName}", fileName = file.FileName }));
     }
 }
-

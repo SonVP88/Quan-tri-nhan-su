@@ -36,6 +36,7 @@ import {
   LucideAngularModule,
   LucideIconData
 } from 'lucide-angular';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { AuthService } from '../../../core/services/auth.service';
 import { GlobalSearchResult, GlobalSearchService } from '../../../core/services/global-search.service';
 
@@ -61,23 +62,23 @@ interface QuickActionDef {
 }
 
 const QUICK_ACTIONS: QuickActionDef[] = [
-  { key: 'qa_home', title: 'Trang chủ', subtitle: 'Không gian cá nhân (ESS)', icon: Home, route: '/dashboard' },
-  { key: 'qa_msg', title: 'Tin nhắn', subtitle: 'Lark Messenger nội bộ', icon: MessageSquare, route: '/messages' },
-  { key: 'qa_tasks', title: 'Công việc', subtitle: 'Lark Tasks & Việc được giao', icon: CheckSquare, route: '/tasks' },
-  { key: 'qa_approvals', title: 'Phê duyệt', subtitle: 'Tạo đơn & Trung tâm phê duyệt', icon: FileCheck2, route: '/approvals' },
-  { key: 'qa_att', title: 'Chấm công', subtitle: 'Bảng công cá nhân của tôi', icon: Clock, route: '/attendance/my-timesheet' },
-  { key: 'qa_ai', title: 'Trợ lý AI', subtitle: 'HRM AI Copilot & Tra cứu quy chế', icon: Sparkles, route: '/ai-assistant' },
-  { key: 'qa_payslip', title: 'Phiếu lương của tôi', subtitle: 'Xem chi tiết thu nhập hàng tháng', icon: Wallet, route: '/payroll/my-payslips' },
-  { key: 'qa_emp', title: 'Hồ sơ nhân viên', subtitle: 'Quản trị hồ sơ nhân sự 360°', icon: Users, route: '/hr/employees', permissions: ['employees.view'] },
-  { key: 'qa_probation', title: 'Đánh giá thử việc', subtitle: 'Quy trình đánh giá & chuyển chính thức', icon: UserCheck, route: '/hr/probation', roles: ['Manager', 'HR', 'SuperAdmin'] },
-  { key: 'qa_org', title: 'Sơ đồ tổ chức', subtitle: 'Danh bạ phòng ban & nhân sự', icon: Building2, route: '/hr/org-chart' },
-  { key: 'qa_admin', title: 'Quản trị hệ thống', subtitle: 'Cài đặt RBAC, Chấm công & AI', icon: Settings, route: '/admin/settings', roles: ['SuperAdmin', 'HR'] }
+  { key: 'qa_home', title: 'NAV.DASHBOARD', subtitle: 'NAV.GROUP_ESS', icon: Home, route: '/dashboard' },
+  { key: 'qa_msg', title: 'NAV.MESSAGES', subtitle: 'MESSAGES.TITLE', icon: MessageSquare, route: '/messages' },
+  { key: 'qa_tasks', title: 'NAV.TASKS', subtitle: 'TASKS.TITLE', icon: CheckSquare, route: '/tasks' },
+  { key: 'qa_approvals', title: 'NAV.APPROVALS', subtitle: 'APPROVALS.CENTER_TITLE', icon: FileCheck2, route: '/approvals' },
+  { key: 'qa_att', title: 'NAV.MY_TIMESHEET', subtitle: 'ATTENDANCE.MY_TIMESHEET', icon: Clock, route: '/attendance/my-timesheet' },
+  { key: 'qa_ai', title: 'NAV.AI_ASSISTANT', subtitle: 'AI_AGENT.TITLE', icon: Sparkles, route: '/ai-assistant' },
+  { key: 'qa_payslip', title: 'NAV.MY_PAYSLIPS', subtitle: 'PAYROLL.MY_PAYSLIPS_TITLE', icon: Wallet, route: '/payroll/my-payslips' },
+  { key: 'qa_emp', title: 'NAV.EMPLOYEES', subtitle: 'CORE_HR.EMPLOYEE_360', icon: Users, route: '/hr/employees', permissions: ['employees.view'] },
+  { key: 'qa_probation', title: 'NAV.PROBATION', subtitle: 'PROBATION.TITLE', icon: UserCheck, route: '/hr/probation', roles: ['Manager', 'HR', 'SuperAdmin'] },
+  { key: 'qa_org', title: 'NAV.ORG_CHART', subtitle: 'CORE_HR.ORG_CHART_TITLE', icon: Building2, route: '/hr/org-chart' },
+  { key: 'qa_admin', title: 'NAV.ADMIN_SETTINGS', subtitle: 'ADMIN.SETTINGS_TITLE', icon: Settings, route: '/admin/settings', roles: ['SuperAdmin', 'HR'] }
 ];
 
 @Component({
   selector: 'app-command-palette',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, TranslateModule, LucideAngularModule],
   template: `
     @if (open) {
       <div
@@ -127,7 +128,7 @@ const QUICK_ACTIONS: QuickActionDef[] = [
             } @else {
               @for (grp of groupedItems(); track grp.group) {
                 <div class="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-lark-muted">
-                  {{ grp.group }}
+                  {{ grp.group | translate }}
                 </div>
                 @for (item of grp.items; track item.key) {
                   <button
@@ -145,12 +146,12 @@ const QUICK_ACTIONS: QuickActionDef[] = [
                     </div>
                     <div class="min-w-0 flex-1">
                       <div class="text-[13.5px] font-medium truncate">
-                        @for (seg of highlightSegments(item.data.title); track $index) {
+                        @for (seg of highlightSegments(item.data.title | translate); track $index) {
                           <span [ngClass]="seg.match ? 'bg-amber-200/80 text-[#1F2329] rounded px-0.5' : ''">{{ seg.text }}</span>
                         }
                       </div>
                       @if (item.data.subtitle) {
-                        <div class="text-[11.5px] text-lark-muted truncate">{{ item.data.subtitle }}</div>
+                        <div class="text-[11.5px] text-lark-muted truncate">{{ item.data.subtitle | translate }}</div>
                       }
                     </div>
                     @if (item.data.badge) {

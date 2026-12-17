@@ -21,9 +21,16 @@ public interface IAttendanceService
     Task<OfficeLocationDto> CreateOfficeLocationAsync(UpsertOfficeLocationRequest request, CancellationToken cancellationToken = default);
     Task<OfficeLocationDto> UpdateOfficeLocationAsync(int id, UpsertOfficeLocationRequest request, CancellationToken cancellationToken = default);
     Task DeleteOfficeLocationAsync(int id, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AttendanceGroupDto>> GetAttendanceGroupsAsync(CancellationToken cancellationToken = default);
+    Task<AttendanceGroupDto> GetAttendanceGroupAsync(int id, CancellationToken cancellationToken = default);
+    Task<AttendanceGroupDto> CreateAttendanceGroupAsync(UpsertAttendanceGroupRequest request, CancellationToken cancellationToken = default);
+    Task<AttendanceGroupDto> UpdateAttendanceGroupAsync(int id, UpsertAttendanceGroupRequest request, CancellationToken cancellationToken = default);
+    Task DeleteAttendanceGroupAsync(int id, CancellationToken cancellationToken = default);
+    Task<AttendanceGroupDto?> GetMyAttendanceGroupAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AttendanceAnomalyDto>> GetAttendanceAnomaliesAsync(int month, int year, int? groupId, CancellationToken cancellationToken = default);
 }
 
-public class AttendanceService : IAttendanceService
+public partial class AttendanceService : IAttendanceService
 {
     private readonly QTNSHRMDbContext _dbContext;
     private readonly ICurrentUserProvider _currentUser;
@@ -59,6 +66,9 @@ public class AttendanceService : IAttendanceService
         var nowLocal = VietnamTimeHelper.Now();
         var today = DateOnly.FromDateTime(nowLocal);
 
+        if (await _dbContext.AttendancePeriods.AsNoTracking().AnyAsync(ap => ap.Year == today.Year && ap.Month == today.Month && ap.Status == "Locked", cancellationToken))
+            throw new AppException($"Bảng công tháng {today.Month:00}/{today.Year} đã chốt (Locked), không thể chấm công vào kỳ này.", 400);
+
         var lockedPeriod = await _dbContext.PayrollPeriods
             .AsNoTracking()
             .FirstOrDefaultAsync(p =>
@@ -67,13 +77,18 @@ public class AttendanceService : IAttendanceService
         if (lockedPeriod is not null)
             throw new AppException($"Kỳ lương tháng {lockedPeriod.Month:00}/{lockedPeriod.Year} đã chốt/phát hành, không thể chấm công vào kỳ này.", 400);
 
+        var attendanceGroup = await GetEmployeeAttendanceGroupAsync(empId, cancellationToken);
+        if (attendanceGroup is not null)
+            return await CheckInWithGroupAsync(employee, request, attendanceGroup, cancellationToken);
+
         var existing = await _dbContext.AttendanceLogs
             .FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == today, cancellationToken);
 
         if (existing is not null)
             throw new AppException($"Bạn đã check-in hôm nay lúc {existing.CheckInTime:HH:mm}.", 400);
 
-        var (clientIp, matchedOffice, hasRemoteApproval) = await ValidateOfficeWifiAndGetMatchAsync(empId, today, request.IsWfh, cancellationToken);
+        var (clientIp, matchedOffice, hasRemoteApproval) = await ValidateOfficeWifiAndGetMatchAsync(
+            empId, today, request.IsWfh, cancellationToken, null, request.WifiBssid, request.Latitude, request.Longitude);
         var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(employee, request.FaceDescriptor, request.PhotoBase64, "in", cancellationToken);
 
         var shiftStartDt = today.ToDateTime(shift.StartTime);
@@ -129,6 +144,9 @@ public class AttendanceService : IAttendanceService
         var nowLocal = VietnamTimeHelper.Now();
         var today = DateOnly.FromDateTime(nowLocal);
 
+        if (await _dbContext.AttendancePeriods.AsNoTracking().AnyAsync(ap => ap.Year == today.Year && ap.Month == today.Month && ap.Status == "Locked", cancellationToken))
+            throw new AppException($"Bảng công tháng {today.Month:00}/{today.Year} đã chốt (Locked), không thể check-out trong kỳ này.", 400);
+
         var lockedPeriod = await _dbContext.PayrollPeriods
             .AsNoTracking()
             .FirstOrDefaultAsync(p =>
@@ -136,6 +154,10 @@ public class AttendanceService : IAttendanceService
                 p.StartDate <= today && today <= p.EndDate, cancellationToken);
         if (lockedPeriod is not null)
             throw new AppException($"Kỳ lương tháng {lockedPeriod.Month:00}/{lockedPeriod.Year} đã chốt/phát hành, không thể chấm công vào kỳ này.", 400);
+
+        var attendanceGroup = await GetEmployeeAttendanceGroupAsync(empId, cancellationToken);
+        if (attendanceGroup is not null)
+            return await CheckOutWithGroupAsync(request, attendanceGroup, cancellationToken);
 
         var log = await _dbContext.AttendanceLogs
             .Include(a => a.Employee)
@@ -147,7 +169,8 @@ public class AttendanceService : IAttendanceService
         if (log.CheckOutTime.HasValue)
             throw new AppException($"Bạn đã check-out hôm nay lúc {log.CheckOutTime:HH:mm}.", 400);
 
-        await ValidateOfficeWifiAndGetMatchAsync(empId, today, log.Status == "WFH", cancellationToken);
+        await ValidateOfficeWifiAndGetMatchAsync(
+            empId, today, log.Status == "WFH", cancellationToken, null, request.WifiBssid, request.Latitude, request.Longitude);
         var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(log.Employee, request.FaceDescriptor, request.PhotoBase64, "out", cancellationToken);
 
         var shift = log.WorkShift;
@@ -280,14 +303,15 @@ public class AttendanceService : IAttendanceService
             .Include(e => e.Department)
             .Where(e => e.Status != "Resigned");
 
-        if (string.Equals(_currentUser.Role, "Employee", StringComparison.OrdinalIgnoreCase))
+        var dataScope = GetEffectiveDataScope();
+        if (string.Equals(dataScope, "Self", StringComparison.OrdinalIgnoreCase))
         {
             var selfEmpId = _currentUser.EmployeeId;
             empQuery = selfEmpId.HasValue
                 ? empQuery.Where(e => e.Id == selfEmpId.Value)
                 : empQuery.Where(e => false);
         }
-        else if (string.Equals(_currentUser.Role, "Manager", StringComparison.OrdinalIgnoreCase) && _currentUser.EmployeeId.HasValue)
+        else if (string.Equals(dataScope, "DepartmentSubtree", StringComparison.OrdinalIgnoreCase) && _currentUser.EmployeeId.HasValue)
         {
             var managedDeptIds = await GetManagedDepartmentIdsAsync(_currentUser.EmployeeId.Value, cancellationToken);
             var mgrEmpId = _currentUser.EmployeeId.Value;
@@ -352,6 +376,8 @@ public class AttendanceService : IAttendanceService
 
     public async Task<AttendanceLogDto> UpsertManualLogAsync(ManualAttendanceLogRequest request, CancellationToken cancellationToken = default)
     {
+        if (await _dbContext.AttendancePeriods.AsNoTracking().AnyAsync(ap => ap.Year == request.WorkDate.Year && ap.Month == request.WorkDate.Month && ap.Status == "Locked", cancellationToken))
+            throw new AppException($"Bảng công tháng {request.WorkDate.Month:00}/{request.WorkDate.Year} đã chốt (Locked), không thể sửa log công.", 400);
         var lockedPeriod = await _dbContext.PayrollPeriods
             .AsNoTracking()
             .FirstOrDefaultAsync(p =>
@@ -448,6 +474,19 @@ public class AttendanceService : IAttendanceService
         return result;
     }
 
+    private string GetEffectiveDataScope()
+    {
+        var scope = _currentUser.DataScope;
+        if (!string.IsNullOrWhiteSpace(scope))
+            return scope.Trim();
+
+        // Tương thích token cũ chưa có claim DataScope
+        var role = _currentUser.Role ?? string.Empty;
+        if (role.Equals("Employee", StringComparison.OrdinalIgnoreCase)) return "Self";
+        if (role.Equals("Manager", StringComparison.OrdinalIgnoreCase)) return "DepartmentSubtree";
+        return "All";
+    }
+
     public async Task<NetworkCheckDto> GetNetworkStatusAsync(CancellationToken cancellationToken = default)
     {
         var empId = _currentUser.EmployeeId
@@ -491,6 +530,7 @@ public class AttendanceService : IAttendanceService
         {
             Name = request.Name.Trim(),
             AllowedIpsJson = JsonSerializer.Serialize(request.AllowedIps ?? Array.Empty<string>()),
+            WifiBssidsJson = JsonSerializer.Serialize(request.WifiBssids ?? Array.Empty<string>()),
             WifiLabel = request.WifiLabel?.Trim(),
             Latitude = request.Latitude,
             Longitude = request.Longitude,
@@ -512,6 +552,7 @@ public class AttendanceService : IAttendanceService
 
         entity.Name = request.Name.Trim();
         entity.AllowedIpsJson = JsonSerializer.Serialize(request.AllowedIps ?? Array.Empty<string>());
+        entity.WifiBssidsJson = JsonSerializer.Serialize(request.WifiBssids ?? Array.Empty<string>());
         entity.WifiLabel = request.WifiLabel?.Trim();
         entity.Latitude = request.Latitude;
         entity.Longitude = request.Longitude;
@@ -537,7 +578,11 @@ public class AttendanceService : IAttendanceService
         int empId,
         DateOnly today,
         bool isWfhRequest,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AttendanceGroup? group = null,
+        string? wifiBssid = null,
+        double? latitude = null,
+        double? longitude = null)
     {
         var clientIp = _currentUser.IpAddress ?? "127.0.0.1";
         var offices = await _dbContext.OfficeLocations
@@ -549,10 +594,28 @@ public class AttendanceService : IAttendanceService
             ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
             : new AttendanceRulesSettings();
 
-        var matched = offices.FirstOrDefault(o => IsIpAllowed(clientIp, ParseIps(o.AllowedIpsJson)));
+        var allowWifiMethod = group?.AllowWifi ?? true;
+        var allowGpsMethod = group?.AllowGps ?? true;
+        OfficeLocation? matched = null;
+        if (allowWifiMethod)
+        {
+            matched = offices.FirstOrDefault(o =>
+                IsIpAllowed(clientIp, ParseIps(o.AllowedIpsJson)) ||
+                IsBssidAllowed(wifiBssid, ParseIps(o.WifiBssidsJson)));
+        }
+        if (matched is null && allowGpsMethod && latitude.HasValue && longitude.HasValue)
+        {
+            matched = offices
+                .Where(o => o.Latitude.HasValue && o.Longitude.HasValue &&
+                            DistanceMeters(latitude.Value, longitude.Value, (double)o.Latitude!.Value, (double)o.Longitude!.Value) <= o.RadiusMeters)
+                .OrderBy(o => DistanceMeters(latitude.Value, longitude.Value, (double)o.Latitude!.Value, (double)o.Longitude!.Value))
+                .FirstOrDefault();
+        }
         var hasRemote = await HasApprovedWfhOrTripTodayAsync(empId, today, cancellationToken);
 
-        if (attRules.RequireOfficeWifi && offices.Count > 0 && matched is null && !hasRemote && !(attRules.AllowWfhBypassWifi && isWfhRequest))
+        var requireOfficeNetwork = group?.RequireOfficeNetwork ?? attRules.RequireOfficeWifi;
+        var allowWfhBypass = group?.AllowWfhBypassNetwork ?? attRules.AllowWfhBypassWifi;
+        if (requireOfficeNetwork && offices.Count > 0 && matched is null && !hasRemote && !(allowWfhBypass && isWfhRequest))
         {
             throw new AppException(
                 $"IP hiện tại ({clientIp}) không thuộc mạng Wi-Fi văn phòng được phép chấm công. Vui lòng kết nối Wi-Fi công ty hoặc gửi đơn WFH/Công tác.",
@@ -567,15 +630,16 @@ public class AttendanceService : IAttendanceService
         double[]? liveDescriptor,
         string? photoBase64,
         string tag,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AttendanceGroup? group = null)
     {
         var attRules = _settingService is not null
             ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
             : new AttendanceRulesSettings();
 
         decimal? score = null;
-        var requireFace = attRules.RequireFaceMatch;
-        var threshold = attRules.FaceMatchThreshold;
+        var requireFace = group?.RequireFaceMatch ?? attRules.RequireFaceMatch;
+        var threshold = group?.FaceMatchThreshold ?? attRules.FaceMatchThreshold;
 
         if (requireFace)
         {
@@ -680,6 +744,27 @@ public class AttendanceService : IAttendanceService
         catch { return new List<string>(); }
     }
 
+    private static string NormalizeBssid(string? value)
+        => (value ?? string.Empty).Trim().Replace(":", string.Empty).Replace("-", string.Empty).ToLowerInvariant();
+
+    private static bool IsBssidAllowed(string? wifiBssid, IReadOnlyList<string> allowedBssids)
+    {
+        if (string.IsNullOrWhiteSpace(wifiBssid) || allowedBssids.Count == 0) return false;
+        var normalized = NormalizeBssid(wifiBssid);
+        return allowedBssids.Any(b => NormalizeBssid(b) == normalized);
+    }
+
+    private static double DistanceMeters(double lat1, double lon1, double lat2, double lon2)
+    {
+        const double earthRadius = 6_371_000;
+        var dLat = (lat2 - lat1) * Math.PI / 180.0;
+        var dLon = (lon2 - lon1) * Math.PI / 180.0;
+        var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2)
+                + Math.Cos(lat1 * Math.PI / 180.0) * Math.Cos(lat2 * Math.PI / 180.0)
+                * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+        return earthRadius * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
+    }
+
     private static bool IsIpAllowed(string clientIp, IReadOnlyList<string> allowedIps)
     {
         if (allowedIps.Count == 0) return false;
@@ -733,7 +818,7 @@ public class AttendanceService : IAttendanceService
 
     private static OfficeLocationDto MapOfficeDto(OfficeLocation o) => new(
         o.Id, o.Name, ParseIps(o.AllowedIpsJson), o.WifiLabel, o.Latitude, o.Longitude,
-        o.RadiusMeters, o.RequireFaceMatch, o.FaceMatchThreshold, o.IsActive);
+        o.RadiusMeters, o.RequireFaceMatch, o.FaceMatchThreshold, o.IsActive, ParseIps(o.WifiBssidsJson));
 
     private static AttendanceLogDto MapDto(AttendanceLog l, Employee emp, WorkShift shift) => new(
         l.Id,

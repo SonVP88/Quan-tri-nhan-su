@@ -133,5 +133,32 @@ public class ChatController : ControllerBase
     [HttpPost("messages/{messageId:int}/cancel-action")]
     public async Task<ActionResult<ApiResponse<object>>> CancelAction(int messageId, CancellationToken ct)
         => Ok(ApiResponse<object>.Ok(await _chatService.CancelMessageActionAsync(messageId, ct), "Đã hủy thẻ hành động."));
+
+    [HttpPost("messages/{messageId:int}/reactions")]
+    public async Task<ActionResult<ApiResponse<List<ChatMessageReactionDto>>>> ToggleReaction(
+        int messageId,
+        [FromBody] ToggleReactionRequest request,
+        CancellationToken ct)
+        => Ok(ApiResponse<List<ChatMessageReactionDto>>.Ok(await _chatService.ToggleReactionAsync(messageId, request.Emoji, ct)));
+
+    [HttpGet("rooms/{roomId:int}/messages/{messageId:int}/thread")]
+    public async Task<ActionResult<ApiResponse<ChatThreadResponse>>> GetThread(
+        int roomId,
+        int messageId,
+        CancellationToken ct)
+        => Ok(ApiResponse<ChatThreadResponse>.Ok(await _chatService.GetThreadAsync(roomId, messageId, ct)));
+
+    [HttpGet("rooms/{roomId:int}/search")]
+    public async Task<ActionResult<ApiResponse<List<ChatMessageDto>>>> SearchMessages(
+        int roomId,
+        [FromQuery] string q,
+        CancellationToken ct)
+        => Ok(ApiResponse<List<ChatMessageDto>>.Ok(await _chatService.SearchMessagesAsync(roomId, q, ct)));
+
+    [HttpPost("rooms/{roomId:int}/ai-summary")]
+    public async Task<ActionResult<ApiResponse<ChatAiSummaryResponse>>> SummarizeRoom(
+        int roomId,
+        CancellationToken ct)
+        => Ok(ApiResponse<ChatAiSummaryResponse>.Ok(await _chatService.SummarizeRoomAsync(roomId, ct)));
 }
 

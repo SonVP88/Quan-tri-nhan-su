@@ -19,6 +19,12 @@ public class ApprovalRequest
     public int? PaidBy { get; set; }
     public DateTime? PaidAt { get; set; }
     public string? PaymentProofUrl { get; set; }
+    public string RevokeStatus { get; set; } = "None"; // None, PendingRevoke, Revoked, RevokeRejected
+    public string? RevokeReason { get; set; }
+    public DateTime? RevokeRequestedAt { get; set; }
+    public int? RevokeProcessedByUserId { get; set; }
+    public DateTime? RevokeProcessedAt { get; set; }
+    public string? RevokeProcessorNote { get; set; }
     public DateTime SubmittedAt { get; set; } = DateTime.UtcNow;
     public DateTime? CompletedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

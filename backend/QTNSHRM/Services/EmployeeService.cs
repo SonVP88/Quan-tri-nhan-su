@@ -67,8 +67,9 @@ public class EmployeeService : IEmployeeService
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
-        var isManagerOnly = string.Equals(_currentUser.Role, "Manager", StringComparison.OrdinalIgnoreCase);
-        var isEmployeeOnly = string.Equals(_currentUser.Role, "Employee", StringComparison.OrdinalIgnoreCase);
+        var dataScope = GetEffectiveDataScope();
+        var isManagerOnly = string.Equals(dataScope, "DepartmentSubtree", StringComparison.OrdinalIgnoreCase);
+        var isEmployeeOnly = string.Equals(dataScope, "Self", StringComparison.OrdinalIgnoreCase);
         var currentEmpId = _currentUser.EmployeeId;
 
         var query = _dbContext.Employees
@@ -163,8 +164,9 @@ public class EmployeeService : IEmployeeService
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
             ?? throw new NotFoundException($"Không tìm thấy nhân viên với Id = {id}.");
 
-        var isManagerOnly = string.Equals(_currentUser.Role, "Manager", StringComparison.OrdinalIgnoreCase);
-        var isEmployeeOnly = string.Equals(_currentUser.Role, "Employee", StringComparison.OrdinalIgnoreCase);
+        var dataScope = GetEffectiveDataScope();
+        var isManagerOnly = string.Equals(dataScope, "DepartmentSubtree", StringComparison.OrdinalIgnoreCase);
+        var isEmployeeOnly = string.Equals(dataScope, "Self", StringComparison.OrdinalIgnoreCase);
         if (isEmployeeOnly && employee.Id != _currentUser.EmployeeId)
             throw new ForbiddenException("Bạn chỉ có quyền xem hồ sơ của chính mình.");
 
@@ -516,6 +518,7 @@ public class EmployeeService : IEmployeeService
             employee.User is not null)
         {
             employee.User.IsActive = false;
+            employee.User.TokenVersion++;
             employee.User.RefreshToken = null;
             employee.User.RefreshTokenExpiry = null;
             employee.User.UpdatedAt = nowUtc;
@@ -557,6 +560,7 @@ public class EmployeeService : IEmployeeService
         if (employee.User is not null)
         {
             employee.User.IsActive = false;
+            employee.User.TokenVersion++;
             employee.User.RefreshToken = null;
             employee.User.RefreshTokenExpiry = null;
             employee.User.UpdatedAt = DateTime.UtcNow;
@@ -673,6 +677,19 @@ public class EmployeeService : IEmployeeService
         }
 
         return result;
+    }
+
+    private string GetEffectiveDataScope()
+    {
+        var scope = _currentUser.DataScope;
+        if (!string.IsNullOrWhiteSpace(scope))
+            return scope.Trim();
+
+        // Tương thích token cũ chưa có claim DataScope
+        var role = _currentUser.Role ?? string.Empty;
+        if (role.Equals("Employee", StringComparison.OrdinalIgnoreCase)) return "Self";
+        if (role.Equals("Manager", StringComparison.OrdinalIgnoreCase)) return "DepartmentSubtree";
+        return "All";
     }
 
     public async Task<IReadOnlyList<EmployeeAssetDto>> GetAssetsAsync(int employeeId, CancellationToken cancellationToken = default)

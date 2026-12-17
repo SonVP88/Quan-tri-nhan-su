@@ -91,6 +91,13 @@ export interface ApprovalDelegationItem {
   isActive: boolean;
 }
 
+export interface ApproverCandidateItem {
+  employeeId: number;
+  userId: number;
+  fullName: string;
+  departmentName?: string;
+}
+
 export interface NotificationItem {
   id: number;
   title: string;
@@ -101,4 +108,3 @@ export interface NotificationItem {
   isRead: boolean;
   createdAt: string;
 }
-

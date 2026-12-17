@@ -3,13 +3,15 @@ import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { CheckCircle2, Eye, EyeOff, LucideAngularModule } from 'lucide-angular';
+import { TranslateModule } from '@ngx-translate/core';
 import { AuthService } from '../../../core/services/auth.service';
+import { LanguageService } from '../../../core/services/language.service';
 import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.component';
 
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, LucideAngularModule, LarkButtonComponent],
+  imports: [CommonModule, ReactiveFormsModule, TranslateModule, LucideAngularModule, LarkButtonComponent],
   template: `
     <div class="min-h-screen flex bg-lark-canvas">
       <!-- Left Split Panel (#3370FF) -->
@@ -20,30 +22,30 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
           </div>
           <div>
             <div class="font-semibold text-base">QTNSHRM</div>
-            <div class="text-xs text-white/75">Hệ thống Quản trị Nhân sự</div>
+            <div class="text-xs text-white/75">{{ 'AUTH.BRAND_SUBTITLE' | translate }}</div>
           </div>
         </div>
 
         <div class="relative z-10 space-y-6 max-w-md">
           <h1 class="text-3xl font-bold leading-snug">
-            Nền tảng Quản trị Nhân sự Tinh gọn &amp; Thông minh
+            {{ 'AUTH.HERO_TITLE' | translate }}
           </h1>
           <p class="text-sm text-white/85 leading-relaxed">
-            Số hóa toàn bộ vòng đời nhân sự từ Hồ sơ 360°, Chấm công, Phê duyệt đa cấp đến Tính lương chuẩn quy định Việt Nam.
+            {{ 'AUTH.HERO_DESC' | translate }}
           </p>
 
           <ul class="space-y-3 text-sm pt-2">
             <li class="flex items-center gap-2.5">
               <lucide-icon [img]="CheckIcon" class="w-4 h-4 text-white shrink-0"></lucide-icon>
-              <span>Chấm công GPS / WFH &amp; Ma trận công trực quan</span>
+              <span>{{ 'AUTH.FEATURE_1' | translate }}</span>
             </li>
             <li class="flex items-center gap-2.5">
               <lucide-icon [img]="CheckIcon" class="w-4 h-4 text-white shrink-0"></lucide-icon>
-              <span>Luồng phê duyệt đa cấp &amp; Thông báo Real-time</span>
+              <span>{{ 'AUTH.FEATURE_2' | translate }}</span>
             </li>
             <li class="flex items-center gap-2.5">
               <lucide-icon [img]="CheckIcon" class="w-4 h-4 text-white shrink-0"></lucide-icon>
-              <span>Tính lương BHXH, Thuế TNCN 7 bậc &amp; Xuất PDF/Excel</span>
+              <span>{{ 'AUTH.FEATURE_3' | translate }}</span>
             </li>
           </ul>
         </div>
@@ -58,7 +60,27 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
       </div>
 
       <!-- Right Split Panel: Clean Login Card -->
-      <div class="flex-1 flex items-center justify-center p-6">
+      <div class="relative flex-1 flex items-center justify-center p-6">
+        <!-- Compact VI | EN Switcher -->
+        <div class="absolute top-5 right-6 inline-flex items-center rounded-[6px] border border-lark-border bg-white p-0.5 text-[12px] font-medium shadow-xs">
+          <button
+            type="button"
+            (click)="langService.setLanguage('vi', false)"
+            [class]="langService.currentLang() === 'vi' ? 'bg-lark-primary text-white' : 'text-lark-subtext hover:text-lark-text'"
+            class="px-2.5 py-1 rounded-[4px] transition-colors"
+          >
+            VI
+          </button>
+          <button
+            type="button"
+            (click)="langService.setLanguage('en', false)"
+            [class]="langService.currentLang() === 'en' ? 'bg-lark-primary text-white' : 'text-lark-subtext hover:text-lark-text'"
+            class="px-2.5 py-1 rounded-[4px] transition-colors"
+          >
+            EN
+          </button>
+        </div>
+
         <div class="w-full max-w-[420px] bg-lark-surface border border-lark-border rounded-[8px] shadow-sm p-8">
           <div class="flex items-center gap-2.5 mb-6 lg:hidden">
             <div class="w-9 h-9 rounded-[6px] bg-lark-primary text-white flex items-center justify-center font-bold text-sm">
@@ -67,9 +89,9 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
             <span class="font-semibold text-base text-lark-text">QTNSHRM</span>
           </div>
 
-          <h2 class="text-lg font-semibold text-lark-text">Đăng nhập vào không gian làm việc</h2>
+          <h2 class="text-lg font-semibold text-lark-text">{{ 'AUTH.LOGIN_TITLE' | translate }}</h2>
           <p class="text-[13px] text-lark-subtext mt-1 mb-6">
-            Nhập tài khoản email công ty để tiếp tục
+            {{ 'AUTH.LOGIN_SUBTITLE' | translate }}
           </p>
 
           @if (errorMessage()) {
@@ -80,7 +102,7 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
 
           <form [formGroup]="form" (ngSubmit)="onSubmit()" class="space-y-4">
             <div>
-              <label class="block text-[13px] font-medium text-lark-text mb-1.5">Email công việc</label>
+              <label class="block text-[13px] font-medium text-lark-text mb-1.5">{{ 'AUTH.WORK_EMAIL' | translate }}</label>
               <input
                 type="email"
                 formControlName="email"
@@ -90,7 +112,7 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
             </div>
 
             <div>
-              <label class="block text-[13px] font-medium text-lark-text mb-1.5">Mật khẩu</label>
+              <label class="block text-[13px] font-medium text-lark-text mb-1.5">{{ 'AUTH.PASSWORD' | translate }}</label>
               <div class="relative">
                 <input
                   [type]="showPassword() ? 'text' : 'password'"
@@ -112,7 +134,7 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
             <div class="flex items-center justify-between text-[12.5px]">
               <label class="inline-flex items-center gap-2 text-lark-subtext cursor-pointer select-none">
                 <input type="checkbox" formControlName="rememberMe" class="rounded border-lark-border text-lark-primary focus:ring-lark-primary" />
-                Ghi nhớ đăng nhập
+                {{ 'AUTH.REMEMBER_ME' | translate }}
               </label>
             </div>
 
@@ -123,13 +145,13 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
               [loading]="loading()"
               [disabled]="form.invalid"
             >
-              {{ loading() ? 'Đang đăng nhập...' : 'Đăng nhập' }}
+              {{ (loading() ? 'AUTH.LOGGING_IN' : 'AUTH.LOGIN_BTN') | translate }}
             </lark-button>
           </form>
 
           <!-- Quick Demo Accounts -->
           <div class="mt-6 pt-5 border-t border-lark-border">
-            <div class="text-[11.5px] font-medium text-lark-muted mb-2.5">Tài khoản mẫu (Mật khẩu: Admin&#64;123):</div>
+            <div class="text-[11.5px] font-medium text-lark-muted mb-2.5">{{ 'AUTH.DEMO_ACCOUNTS' | translate }}</div>
             <div class="flex flex-wrap gap-1.5">
               @for (acc of demoAccounts; track acc.email) {
                 <button
@@ -151,6 +173,7 @@ export class LoginComponent {
   private readonly fb = inject(FormBuilder);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+  readonly langService = inject(LanguageService);
 
   readonly CheckIcon = CheckCircle2;
   readonly EyeIcon = Eye;

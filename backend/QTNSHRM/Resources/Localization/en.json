@@ -1,0 +1,48 @@
+{
+  "Auth.InvalidCredentials": "Invalid email or password.",
+  "Auth.AccountLocked": "Your account has been locked. Please contact an administrator.",
+  "Auth.Unauthorized": "Your session is invalid or has expired.",
+  "Auth.Forbidden": "You do not have permission to perform this action.",
+  "Auth.InvalidLanguage": "Invalid language. Only 'vi' or 'en' is supported.",
+
+  "Attendance.NotCheckInWindow": "Outside the valid check-in/check-out time window.",
+  "Attendance.WrongWifiIp": "Your current network IP ({0}) does not match the office Wi-Fi.",
+  "Attendance.FaceMismatch": "Face verification failed (similarity {0}%).",
+  "Attendance.PeriodLockedCannotEdit": "Attendance period {0:00}/{1} is locked. Attendance logs and attendance-affecting requests cannot be modified.",
+  "Attendance.PeriodLockedCannotRevoke": "This month's attendance period is locked; the request cannot be revoked.",
+
+  "Leave.InsufficientBalance": "Insufficient leave balance (requested {0} days, remaining {1} days).",
+  "Approval.AlreadyRevokedOrCancelled": "This request has already been revoked or has a pending revoke request.",
+  "Approval.NotPendingRevoke": "This request is not in PendingRevoke status.",
+  "Approval.ForbiddenApprove": "You do not have permission to approve this request.",
+  "Approval.ForbiddenRevoke": "You do not have permission to process this revoke request.",
+
+  "Payroll.AttendanceNotLocked": "Attendance period {0:00}/{1} is not locked yet. Please lock attendance before calculating payroll.",
+  "Payroll.PeriodLockedOrPaid": "This payroll period is already locked or paid and cannot be modified.",
+
+  "Chat.DepartmentCannotKickOrLeave": "Department groups are auto-synced from Core HR; members cannot be kicked, leave, or dissolve the group.",
+  "Chat.OnlyAdminCanSend": "This group only allows Owners and Admins to send messages.",
+  "Chat.InsufficientPermissionToKickAdmin": "Admins can only remove regular members and cannot remove the Owner or another Admin.",
+
+  "Probation.InvalidStatus": "The probation review status is invalid for this action.",
+  "Task.OverdueOrInvalidState": "The task is overdue or in an invalid state.",
+
+  "Ai.DailyQuotaExceeded": "You have reached your daily AI chat quota ({0} messages). Please try again tomorrow.",
+  "Ai.RateLimited": "The AI provider is rate-limited (429). Please try again in a moment.",
+  "Ai.InvalidApiKey": "The AI API key is invalid or unauthorized (401/403). Please check your configuration.",
+  "Ai.Status.Thinking": "Analyzing your request...",
+  "Ai.Status.FetchingData": "Fetching data...",
+  "Ai.Status.Generating": "Generating response...",
+
+  "Notification.LeaveApproved.Title": "Leave request approved",
+  "Notification.LeaveApproved.Body": "Your request \"{0}\" has been approved.",
+  "Notification.LeaveRevoked.Title": "Request revoked & leave restored",
+  "Notification.LeaveRevoked.Body": "Your request \"{0}\" has been revoked.{1}",
+  "Notification.PayslipPublished.Title": "Payslip for {0:00}/{1} published",
+  "Notification.PayslipPublished.Body": "Your payslip for {0:00}/{1} is ready to view and download as PDF.",
+  "Notification.ProbationCompleted.Title": "Congratulations on becoming Official",
+  "Notification.ProbationCompleted.Body": "Your probation review has been approved by HR.",
+  "Notification.TaskAssigned.Title": "New task assigned to you",
+  "Notification.TaskAssigned.Body": "Task \"{0}\" has been assigned to you."
+}
+

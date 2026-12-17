@@ -47,7 +47,9 @@ public class JwtProvider : IJwtProvider
             new("UserId", user.Id.ToString()),
             new("EmployeeId", user.EmployeeId?.ToString() ?? string.Empty),
             new(ClaimTypes.Role, user.Role.RoleCode),
-            new("Role", user.Role.RoleCode)
+            new("Role", user.Role.RoleCode),
+            new("DataScope", string.IsNullOrWhiteSpace(user.Role.DataScope) ? "Self" : user.Role.DataScope),
+            new("TokenVersion", user.TokenVersion.ToString())
         };
 
         foreach (var permission in permissions)
@@ -68,4 +70,3 @@ public class JwtProvider : IJwtProvider
 
     public string GenerateRefreshToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
 }
-

@@ -1,0 +1,48 @@
+{
+  "Auth.InvalidCredentials": "Email hoặc mật khẩu không chính xác.",
+  "Auth.AccountLocked": "Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.",
+  "Auth.Unauthorized": "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+  "Auth.Forbidden": "Bạn không có quyền thực hiện thao tác này.",
+  "Auth.InvalidLanguage": "Ngôn ngữ không hợp lệ. Chỉ hỗ trợ 'vi' hoặc 'en'.",
+
+  "Attendance.NotCheckInWindow": "Chưa đến hoặc đã quá khung giờ chấm công hợp lệ.",
+  "Attendance.WrongWifiIp": "Địa chỉ IP mạng hiện tại ({0}) không khớp với Wi-Fi văn phòng.",
+  "Attendance.FaceMismatch": "Xác thực khuôn mặt không khớp (độ tương đồng {0}%).",
+  "Attendance.PeriodLockedCannotEdit": "Bảng công tháng {0:00}/{1} đã chốt khóa, không thể chỉnh sửa hoặc tạo/duyệt đơn ảnh hưởng công.",
+  "Attendance.PeriodLockedCannotRevoke": "Bảng công tháng này đã chốt, không thể hủy đơn.",
+
+  "Leave.InsufficientBalance": "Quỹ phép năm không đủ (yêu cầu {0} ngày, còn lại {1} ngày).",
+  "Approval.AlreadyRevokedOrCancelled": "Đơn này đã được hủy hoặc gửi yêu cầu hủy trước đó.",
+  "Approval.NotPendingRevoke": "Đơn này không ở trạng thái chờ duyệt hủy (PendingRevoke).",
+  "Approval.ForbiddenApprove": "Bạn không có quyền phê duyệt đơn này.",
+  "Approval.ForbiddenRevoke": "Bạn không có quyền xử lý yêu cầu hủy đơn này.",
+
+  "Payroll.AttendanceNotLocked": "Bảng công tháng {0:00}/{1} chưa được chốt (Locked). Vui lòng chốt bảng công trước khi tính lương.",
+  "Payroll.PeriodLockedOrPaid": "Kỳ lương này đã khóa hoặc đã chi trả, không thể chỉnh sửa.",
+
+  "Chat.DepartmentCannotKickOrLeave": "Nhóm phòng ban được đồng bộ tự động theo Core HR, không thể mời ra, rời nhóm hoặc giải tán.",
+  "Chat.OnlyAdminCanSend": "Nhóm đang bật chế độ chỉ Trưởng nhóm hoặc Phó nhóm được phép gửi tin nhắn.",
+  "Chat.InsufficientPermissionToKickAdmin": "Phó nhóm chỉ có thể mời thành viên thường khỏi nhóm, không thể mời Trưởng nhóm hoặc Phó nhóm khác.",
+
+  "Probation.InvalidStatus": "Trạng thái phiếu đánh giá thử việc không hợp lệ cho thao tác này.",
+  "Task.OverdueOrInvalidState": "Công việc đã quá hạn hoặc trạng thái không hợp lệ.",
+
+  "Ai.DailyQuotaExceeded": "Bạn đã sử dụng hết hạn mức lượt chat AI trong ngày ({0} lượt). Vui lòng thử lại vào ngày mai.",
+  "Ai.RateLimited": "Hệ thống AI đang quá tải hoặc vượt giới hạn tần suất (429). Vui lòng thử lại sau ít phút.",
+  "Ai.InvalidApiKey": "API Key AI không hợp lệ hoặc không có quyền truy cập (401/403). Vui lòng kiểm tra cấu hình.",
+  "Ai.Status.Thinking": "Đang phân tích yêu cầu...",
+  "Ai.Status.FetchingData": "Đang tra cứu dữ liệu...",
+  "Ai.Status.Generating": "Đang tổng hợp câu trả lời...",
+
+  "Notification.LeaveApproved.Title": "Đơn nghỉ phép đã được duyệt",
+  "Notification.LeaveApproved.Body": "Đơn \"{0}\" của bạn đã được phê duyệt.",
+  "Notification.LeaveRevoked.Title": "Đơn đã được hủy & hoàn phép",
+  "Notification.LeaveRevoked.Body": "Đơn \"{0}\" đã được duyệt hủy.{1}",
+  "Notification.PayslipPublished.Title": "Phiếu lương tháng {0:00}/{1} đã phát hành",
+  "Notification.PayslipPublished.Body": "Phiếu lương tháng {0:00}/{1} của bạn đã sẵn sàng để xem và tải PDF.",
+  "Notification.ProbationCompleted.Title": "Chúc mừng chuyển chính thức",
+  "Notification.ProbationCompleted.Body": "Kết quả đánh giá thử việc của bạn đã được HR phê duyệt.",
+  "Notification.TaskAssigned.Title": "Bạn được giao công việc mới",
+  "Notification.TaskAssigned.Body": "Công việc \"{0}\" đã được giao cho bạn."
+}
+

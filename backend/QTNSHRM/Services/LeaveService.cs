@@ -19,6 +19,14 @@ public interface ILeaveService
     Task<ValidateLeaveBalanceResponse> ValidateBalanceAsync(int employeeId, int leaveTypeId, decimal requestedDays, int? year, CancellationToken cancellationToken = default);
     Task<ValidateLeaveBalanceResponse> ValidateBalanceAsync(int employeeId, int leaveTypeId, decimal requestedDays, int? year, DateOnly? startDate, DateOnly? endDate, CancellationToken cancellationToken = default);
     Task<LeaveRolloverResultDto> RolloverLeaveBalancesAsync(int fromYear, int toYear, CancellationToken cancellationToken = default);
+    Task EnsureSchemaAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<LeavePolicyDto>> GetPoliciesAsync(CancellationToken cancellationToken = default);
+    Task<LeavePolicyDto> UpsertPolicyAsync(int? id, UpsertLeavePolicyRequest request, CancellationToken cancellationToken = default);
+    Task DeletePolicyAsync(int id, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<LeaveLedgerDto>> GetLedgerAsync(int? employeeId, int? year, int? leaveTypeId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<HolidayCalendarItemDto>> GetHolidaysAsync(int? year = null, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<HolidayCalendarItemDto>> UpsertHolidayAsync(HolidayCalendarItemDto request, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<HolidayCalendarItemDto>> DeleteHolidayAsync(string date, CancellationToken cancellationToken = default);
 }
 
 public class LeaveService : ILeaveService
@@ -207,6 +215,21 @@ public class LeaveService : ILeaveService
             entity.UpdatedAt = DateTime.UtcNow;
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
+
+        _dbContext.LeaveLedgers.Add(new LeaveLedger
+        {
+            EmployeeId = entity.EmployeeId,
+            LeaveTypeId = entity.LeaveTypeId,
+            Year = entity.Year,
+            TransactionType = "Adjustment",
+            DeltaDays = request.TotalDays,
+            BalanceAfter = entity.TotalDays + entity.CarriedOverDays - entity.UsedDays - entity.PendingDays,
+            ReferenceType = "ManualAdjust",
+            Note = $"Điều chỉnh tổng quỹ phép năm {entity.Year} thành {request.TotalDays:0.##} ngày",
+            CreatedByUserId = _currentUser.UserId,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         return new LeaveBalanceDto(
             entity.Id,
@@ -405,6 +428,240 @@ public class LeaveService : ILeaveService
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return new LeaveRolloverResultDto(fromYear, toYear, maxCarry, expireDate, processed, totalCarried);
+    }
+
+    public async Task EnsureSchemaAsync(CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            IF OBJECT_ID('dbo.LeavePolicies', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.LeavePolicies (
+                    Id INT IDENTITY(1,1) PRIMARY KEY,
+                    PolicyName NVARCHAR(150) NOT NULL,
+                    TargetEmploymentType NVARCHAR(30) NULL,
+                    TargetDepartmentId INT NULL REFERENCES dbo.Departments(Id),
+                    LeaveTypeId INT NOT NULL REFERENCES dbo.LeaveTypes(Id),
+                    AnnualQuotaDays DECIMAL(5,2) NOT NULL DEFAULT 12,
+                    MonthlyAccrualDays DECIMAL(5,2) NOT NULL DEFAULT 1,
+                    SeniorityBonusEveryYears INT NOT NULL DEFAULT 5,
+                    SeniorityBonusDays DECIMAL(5,2) NOT NULL DEFAULT 1,
+                    AllowProbationUse BIT NOT NULL DEFAULT 0,
+                    IsActive BIT NOT NULL DEFAULT 1,
+                    CreatedAt DATETIME2 NOT NULL DEFAULT GETUTCDATE()
+                );
+            END
+
+            IF OBJECT_ID('dbo.LeaveLedgers', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.LeaveLedgers (
+                    Id INT IDENTITY(1,1) PRIMARY KEY,
+                    EmployeeId INT NOT NULL REFERENCES dbo.Employees(Id),
+                    LeaveTypeId INT NOT NULL REFERENCES dbo.LeaveTypes(Id),
+                    Year INT NOT NULL,
+                    TransactionType NVARCHAR(30) NOT NULL,
+                    DeltaDays DECIMAL(5,2) NOT NULL,
+                    BalanceAfter DECIMAL(5,2) NOT NULL,
+                    ReferenceType NVARCHAR(30) NULL,
+                    ReferenceId INT NULL,
+                    Note NVARCHAR(500) NULL,
+                    CreatedByUserId INT NULL,
+                    CreatedAt DATETIME2 NOT NULL DEFAULT GETUTCDATE()
+                );
+                CREATE NONCLUSTERED INDEX IX_LeaveLedgers_EmpYear ON dbo.LeaveLedgers(EmployeeId, Year, CreatedAt DESC);
+            END
+
+            IF NOT EXISTS (SELECT 1 FROM dbo.LeavePolicies) AND EXISTS (SELECT 1 FROM dbo.LeaveTypes WHERE LeaveTypeCode = N'ANNUAL')
+            BEGIN
+                DECLARE @annualId INT = (SELECT TOP 1 Id FROM dbo.LeaveTypes WHERE LeaveTypeCode = N'ANNUAL');
+                INSERT INTO dbo.LeavePolicies (PolicyName, TargetEmploymentType, LeaveTypeId, AnnualQuotaDays, MonthlyAccrualDays, SeniorityBonusEveryYears, SeniorityBonusDays, AllowProbationUse, IsActive)
+                VALUES
+                    (N'Chính sách Phép năm Chính thức', N'Official', @annualId, 12, 1, 5, 1, 1, 1),
+                    (N'Chính sách Phép năm Thử việc', N'Probation', @annualId, 0, 0, 5, 0, 0, 1);
+            END
+            """;
+
+        await _dbContext.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<LeavePolicyDto>> GetPoliciesAsync(CancellationToken cancellationToken = default)
+    {
+        return await _dbContext.LeavePolicies
+            .AsNoTracking()
+            .Include(p => p.TargetDepartment)
+            .Include(p => p.LeaveType)
+            .OrderBy(p => p.Id)
+            .Select(p => new LeavePolicyDto(
+                p.Id,
+                p.PolicyName,
+                p.TargetEmploymentType,
+                p.TargetDepartmentId,
+                p.TargetDepartment != null ? p.TargetDepartment.DepartmentName : null,
+                p.LeaveTypeId,
+                p.LeaveType.LeaveTypeCode,
+                p.LeaveType.LeaveTypeName,
+                p.AnnualQuotaDays,
+                p.MonthlyAccrualDays,
+                p.SeniorityBonusEveryYears,
+                p.SeniorityBonusDays,
+                p.AllowProbationUse,
+                p.IsActive))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<LeavePolicyDto> UpsertPolicyAsync(int? id, UpsertLeavePolicyRequest request, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.PolicyName))
+            throw new AppException("Tên chính sách phép không được để trống.");
+
+        LeavePolicy entity;
+        if (id.HasValue && id.Value > 0)
+        {
+            entity = await _dbContext.LeavePolicies.FirstOrDefaultAsync(p => p.Id == id.Value, cancellationToken)
+                ?? throw new NotFoundException($"Không tìm thấy chính sách phép Id = {id.Value}.");
+        }
+        else
+        {
+            entity = new LeavePolicy { CreatedAt = DateTime.UtcNow };
+            _dbContext.LeavePolicies.Add(entity);
+        }
+
+        entity.PolicyName = request.PolicyName.Trim();
+        entity.TargetEmploymentType = string.IsNullOrWhiteSpace(request.TargetEmploymentType) ? null : request.TargetEmploymentType.Trim();
+        entity.TargetDepartmentId = request.TargetDepartmentId;
+        entity.LeaveTypeId = request.LeaveTypeId;
+        entity.AnnualQuotaDays = request.AnnualQuotaDays;
+        entity.MonthlyAccrualDays = request.MonthlyAccrualDays;
+        entity.SeniorityBonusEveryYears = Math.Max(1, request.SeniorityBonusEveryYears);
+        entity.SeniorityBonusDays = Math.Max(0, request.SeniorityBonusDays);
+        entity.AllowProbationUse = request.AllowProbationUse;
+        entity.IsActive = request.IsActive;
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        var loaded = await _dbContext.LeavePolicies
+            .AsNoTracking()
+            .Include(p => p.TargetDepartment)
+            .Include(p => p.LeaveType)
+            .FirstAsync(p => p.Id == entity.Id, cancellationToken);
+
+        return new LeavePolicyDto(
+            loaded.Id, loaded.PolicyName, loaded.TargetEmploymentType, loaded.TargetDepartmentId,
+            loaded.TargetDepartment?.DepartmentName, loaded.LeaveTypeId, loaded.LeaveType.LeaveTypeCode,
+            loaded.LeaveType.LeaveTypeName, loaded.AnnualQuotaDays, loaded.MonthlyAccrualDays,
+            loaded.SeniorityBonusEveryYears, loaded.SeniorityBonusDays, loaded.AllowProbationUse, loaded.IsActive);
+    }
+
+    public async Task DeletePolicyAsync(int id, CancellationToken cancellationToken = default)
+    {
+        var entity = await _dbContext.LeavePolicies.FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy chính sách phép Id = {id}.");
+        _dbContext.LeavePolicies.Remove(entity);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<LeaveLedgerDto>> GetLedgerAsync(
+        int? employeeId,
+        int? year,
+        int? leaveTypeId,
+        CancellationToken cancellationToken = default)
+    {
+        var targetEmpId = employeeId;
+        if (!_currentUser.Permissions.Contains(Permissions.EmployeesView) &&
+            !string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
+        {
+            targetEmpId = _currentUser.EmployeeId;
+        }
+
+        var query = _dbContext.LeaveLedgers
+            .AsNoTracking()
+            .Include(l => l.Employee)
+            .Include(l => l.LeaveType)
+            .AsQueryable();
+
+        if (targetEmpId.HasValue) query = query.Where(l => l.EmployeeId == targetEmpId.Value);
+        if (year.HasValue) query = query.Where(l => l.Year == year.Value);
+        if (leaveTypeId.HasValue) query = query.Where(l => l.LeaveTypeId == leaveTypeId.Value);
+
+        return await query
+            .OrderByDescending(l => l.CreatedAt)
+            .Take(200)
+            .Select(l => new LeaveLedgerDto(
+                l.Id,
+                l.EmployeeId,
+                l.Employee.EmployeeCode,
+                l.Employee.FullName,
+                l.LeaveTypeId,
+                l.LeaveType.LeaveTypeCode,
+                l.LeaveType.LeaveTypeName,
+                l.Year,
+                l.TransactionType,
+                l.DeltaDays,
+                l.BalanceAfter,
+                l.ReferenceType,
+                l.ReferenceId,
+                l.Note,
+                l.CreatedAt))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<HolidayCalendarItemDto>> GetHolidaysAsync(int? year = null, CancellationToken cancellationToken = default)
+    {
+        var rules = _settingService is not null
+            ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
+            : new AttendanceRulesSettings();
+
+        var items = (rules.Holidays ?? new List<HolidayRuleItem>())
+            .Where(h => !year.HasValue || h.Date.StartsWith($"{year.Value}-", StringComparison.Ordinal))
+            .OrderBy(h => h.Date)
+            .Select(h => new HolidayCalendarItemDto(h.Date, h.Name))
+            .ToList();
+
+        return items;
+    }
+
+    public async Task<IReadOnlyList<HolidayCalendarItemDto>> UpsertHolidayAsync(HolidayCalendarItemDto request, CancellationToken cancellationToken = default)
+    {
+        if (!DateOnly.TryParse(request.Date, out var parsedDate) || string.IsNullOrWhiteSpace(request.Name))
+            throw new AppException("Ngày lễ (yyyy-MM-dd) và tên ngày lễ không hợp lệ.");
+
+        var normalizedDate = parsedDate.ToString("yyyy-MM-dd");
+        var rules = _settingService is not null
+            ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
+            : new AttendanceRulesSettings();
+
+        rules.Holidays ??= new List<HolidayRuleItem>();
+        var existing = rules.Holidays.FirstOrDefault(h => h.Date == normalizedDate);
+        if (existing is not null)
+            existing.Name = request.Name.Trim();
+        else
+            rules.Holidays.Add(new HolidayRuleItem { Date = normalizedDate, Name = request.Name.Trim() });
+
+        if (_settingService is not null)
+        {
+            var json = JsonSerializer.SerializeToElement(rules, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            await _settingService.UpdateAsync(SettingKeys.AttendanceRules, json, _currentUser.UserId, cancellationToken);
+        }
+
+        return await GetHolidaysAsync(null, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<HolidayCalendarItemDto>> DeleteHolidayAsync(string date, CancellationToken cancellationToken = default)
+    {
+        var rules = _settingService is not null
+            ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
+            : new AttendanceRulesSettings();
+
+        rules.Holidays = (rules.Holidays ?? new List<HolidayRuleItem>())
+            .Where(h => !string.Equals(h.Date, date, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (_settingService is not null)
+        {
+            var json = JsonSerializer.SerializeToElement(rules, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            await _settingService.UpdateAsync(SettingKeys.AttendanceRules, json, _currentUser.UserId, cancellationToken);
+        }
+
+        return await GetHolidaysAsync(null, cancellationToken);
     }
 }
 

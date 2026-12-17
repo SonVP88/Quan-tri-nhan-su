@@ -60,3 +60,15 @@ public class ChatMessage
     public ChatMessage? ReplyToMessage { get; set; }
 }
 
+public class ChatMessageReaction
+{
+    public int Id { get; set; }
+    public int MessageId { get; set; }
+    public int UserId { get; set; }
+    public string Emoji { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public ChatMessage Message { get; set; } = null!;
+    public User User { get; set; } = null!;
+}
+

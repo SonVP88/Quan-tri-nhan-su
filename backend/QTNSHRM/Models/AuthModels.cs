@@ -27,8 +27,11 @@ public record UserProfileDto(
     string? DepartmentName,
     string? PositionName,
     bool MustChangePassword,
-    IReadOnlyList<string> Permissions
+    IReadOnlyList<string> Permissions,
+    string PreferredLanguage = "vi"
 );
+
+public record UpdateLanguageRequest(string Language);
 
 public record AdminResetPasswordResponse(
     int UserId,

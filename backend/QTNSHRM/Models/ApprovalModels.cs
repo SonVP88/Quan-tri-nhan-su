@@ -79,7 +79,8 @@ public record CreateApprovalRequestDto(
     string? HandoverNote = null,
     DateOnly? ExpectedDate = null,
     int? OptionalSecondApproverId = null,
-    string? Details = null
+    string? Details = null,
+    Dictionary<string, string?>? ExtraFields = null
 );
 
 public record PreviewApprovalFlowRequest(
@@ -129,6 +130,28 @@ public record CcUserDto(int UserId, string FullName, string RoleCode);
 
 public record ApprovalActionRequest(string? Comment);
 
+public record RequestRevokeDto(string Reason);
+
+public record ProcessRevokeDto(bool Approved, string? Note = null);
+
+public record TransferApprovalStepRequest(int TargetEmployeeId, string? Comment = null);
+
+public record ReturnApprovalStepRequest(int? TargetStepOrder = null, string? Comment = null);
+
+public record AddApprovalApproverRequest(
+    int TargetEmployeeId,
+    int? AfterStepOrder = null,
+    string? StepRole = null,
+    string? Comment = null);
+
+public record RemoveApprovalApproverRequest(int StepId, string? Comment = null);
+
+public record HandoverApprovalRequest(int FromEmployeeId, int ToEmployeeId);
+
+public record HandoverApprovalResponse(int TransferredSteps, int AffectedRequests);
+
+public record ApproverCandidateDto(int EmployeeId, int UserId, string FullName, string? DepartmentName);
+
 public record ApprovalStepDto(
     int Id,
     int StepOrder,
@@ -166,7 +189,11 @@ public record ApprovalRequestDto(
     string? PaymentProofUrl,
     DateTime SubmittedAt,
     DateTime? CompletedAt,
-    IReadOnlyList<ApprovalStepDto> Steps
+    IReadOnlyList<ApprovalStepDto> Steps,
+    string RevokeStatus = "None",
+    string? RevokeReason = null,
+    DateTime? RevokeRequestedAt = null,
+    string? RevokeProcessorNote = null
 );
 
 public record ApprovalCenterResponse(
@@ -207,4 +234,3 @@ public record BatchApprovalActionResponse(
     int FailedCount,
     IReadOnlyList<BatchApprovalItemResult> Results
 );
-

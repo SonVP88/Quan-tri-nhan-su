@@ -166,6 +166,8 @@ public class User
     public DateTime? LastLoginAt { get; set; }
     public string? RefreshToken { get; set; }
     public DateTime? RefreshTokenExpiry { get; set; }
+    public string PreferredLanguage { get; set; } = "vi";
+    public int TokenVersion { get; set; } = 0;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedAt { get; set; }
 
@@ -274,4 +276,3 @@ public class CompanyAnnouncement
     public Department? TargetDepartment { get; set; }
     public User CreatedByUser { get; set; } = null!;
 }
-

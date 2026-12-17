@@ -232,16 +232,63 @@ interface ParsedActionCard {
               </div>
             </div>
 
-            <button
-              type="button"
-              (click)="showRightPanel.set(!showRightPanel())"
-              [class]="showRightPanel() ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:bg-lark-rowHover'"
-              class="w-8 h-8 rounded-[6px] flex items-center justify-center transition-colors"
-              title="Thông tin hội thoại"
-            >
-              <lucide-icon [img]="InfoIcon" class="w-4 h-4"></lucide-icon>
-            </button>
+            <div class="flex items-center gap-2">
+              <div class="hidden sm:flex items-center gap-1 bg-lark-canvas border border-[#DEE0E3] rounded-[6px] px-2 h-[30px]">
+                <lucide-icon [img]="SearchIcon" class="w-3.5 h-3.5 text-lark-muted"></lucide-icon>
+                <input
+                  type="text"
+                  [(ngModel)]="msgSearchQuery"
+                  (keyup.enter)="searchInRoom()"
+                  placeholder="Tìm tin nhắn..."
+                  class="w-32 bg-transparent text-[12px] focus:outline-none"
+                />
+                @if (msgSearchResults().length > 0) {
+                  <button type="button" (click)="msgSearchResults.set([]); msgSearchQuery = ''" class="text-[11px] text-lark-muted hover:text-lark-danger">×</button>
+                }
+              </div>
+
+              <button
+                type="button"
+                (click)="summarizeActiveRoom()"
+                [disabled]="summarizing()"
+                class="h-[30px] px-2.5 rounded-[6px] bg-[#EBF2FF] hover:bg-lark-primary text-lark-primary hover:text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
+                title="AI tóm tắt hội thoại"
+              >
+                <lucide-icon [img]="SparklesIcon" class="w-3.5 h-3.5"></lucide-icon>
+                <span class="hidden md:inline">{{ summarizing() ? 'Đang tóm tắt...' : 'Tóm tắt AI' }}</span>
+              </button>
+
+              <button
+                type="button"
+                (click)="showRightPanel.set(!showRightPanel())"
+                [class]="showRightPanel() ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:bg-lark-rowHover'"
+                class="w-8 h-8 rounded-[6px] flex items-center justify-center transition-colors"
+                title="Thông tin hội thoại"
+              >
+                <lucide-icon [img]="InfoIcon" class="w-4 h-4"></lucide-icon>
+              </button>
+            </div>
           </header>
+
+          @if (roomSummaryText()) {
+            <div class="px-4 py-2.5 bg-[#F4F8FF] border-b border-[#D6E4FF] flex items-start justify-between gap-3 text-[12.5px] shrink-0">
+              <div class="whitespace-pre-line text-[#1F2329]">
+                <strong class="text-lark-primary">✨ Tóm tắt AI:</strong> {{ roomSummaryText() }}
+              </div>
+              <button type="button" (click)="roomSummaryText.set(null)" class="text-lark-muted hover:text-lark-text shrink-0">×</button>
+            </div>
+          }
+
+          @if (msgSearchResults().length > 0) {
+            <div class="px-4 py-2 bg-amber-50/70 border-b border-amber-200 max-h-36 overflow-y-auto space-y-1 text-[12px] shrink-0">
+              <div class="font-semibold text-amber-800">Kết quả tìm kiếm ({{ msgSearchResults().length }}):</div>
+              @for (sr of msgSearchResults(); track sr.id) {
+                <div (click)="scrollToMessage(sr.id)" class="px-2 py-1 rounded bg-white border border-amber-100 cursor-pointer hover:border-lark-primary truncate">
+                  <strong>{{ sr.senderName }}:</strong> {{ sr.content }}
+                </div>
+              }
+            </div>
+          }
 
           <!-- Pinned Message Banner -->
           @if (activeRoom()!.pinnedMessage; as pinned) {
@@ -496,9 +543,43 @@ interface ParsedActionCard {
                               <lucide-icon [img]="RecallIcon" class="w-3.5 h-3.5"></lucide-icon>
                             </button>
                           }
+                          @for (em of ['👍', '❤️', '😂']; track em) {
+                            <button
+                              type="button"
+                              (click)="reactToMessage(m, em)"
+                              class="px-1 py-0.5 rounded hover:bg-[#F5F6F7] text-[12px]"
+                              title="Thả cảm xúc"
+                            >
+                              {{ em }}
+                            </button>
+                          }
+                          <button
+                            type="button"
+                            (click)="openThread(m)"
+                            class="px-1.5 py-0.5 rounded hover:bg-[#F5F6F7] text-[11px] text-lark-subtext"
+                            title="Xem Thread"
+                          >
+                            Thread
+                          </button>
                         </div>
                       }
                     </div>
+
+                    @if (($any(m).reactions?.length || 0) > 0) {
+                      <div class="flex flex-wrap gap-1 mt-1">
+                        @for (rx of $any(m).reactions; track rx.emoji) {
+                          <button
+                            type="button"
+                            (click)="reactToMessage(m, rx.emoji)"
+                            [ngClass]="rx.reactedByMe ? 'bg-[#EBF2FF] border-lark-primary text-lark-primary' : 'bg-white border-[#DEE0E3] text-lark-subtext'"
+                            class="px-1.5 py-0.5 rounded-full border text-[11px] inline-flex items-center gap-1"
+                          >
+                            <span>{{ rx.emoji }}</span>
+                            <span>{{ rx.count }}</span>
+                          </button>
+                        }
+                      </div>
+                    }
 
                     <span class="text-[10.5px] text-lark-muted mt-0.5 px-0.5">{{ formatTime(m.createdAt) }}</span>
                   </div>
@@ -588,6 +669,16 @@ interface ParsedActionCard {
                 <lucide-icon [img]="PaperclipIcon" class="w-4 h-4"></lucide-icon>
                 <input type="file" class="hidden" (change)="onFileSelected($event)" />
               </label>
+
+              <button
+                type="button"
+                (click)="toggleVoiceToText()"
+                [ngClass]="isRecordingVoice() ? 'bg-red-50 border-red-400 text-red-600' : 'border-[#DEE0E3] text-lark-subtext hover:bg-[#F7F8FA]'"
+                class="w-9 h-9 rounded-[6px] border flex items-center justify-center shrink-0 transition-colors"
+                title="Nhập giọng nói (Voice-to-Text)"
+              >
+                🎤
+              </button>
 
               <textarea
                 #composerEl
@@ -2136,6 +2227,90 @@ export class MessagesComponent implements OnInit, OnDestroy {
       const el = this.timelineEl?.nativeElement;
       if (el) el.scrollTop = el.scrollHeight;
     }, 30);
+  }
+
+  // P2.2: Reactions, Thread, Search, Voice-to-Text, AI Summary
+  msgSearchQuery = '';
+  readonly msgSearchResults = signal<ChatMessage[]>([]);
+  readonly roomSummaryText = signal<string | null>(null);
+  readonly summarizing = signal(false);
+  readonly isRecordingVoice = signal(false);
+  private speechRecognition: any = null;
+
+  reactToMessage(m: ChatMessage, emoji: string): void {
+    this.chatService.toggleReaction(m.id, emoji).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.messages.update((list) => list.map((x) => (x.id === m.id ? ({ ...x, reactions: res.data } as any) : x)));
+        }
+      }
+    });
+  }
+
+  openThread(m: ChatMessage): void {
+    const rid = this.selectedRoomId();
+    if (!rid) return;
+    this.chatService.getThread(rid, m.id).subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          this.replyingTo.set(m);
+          this.toastService.show('Thread', `${res.data.replies.length} phản hồi cho tin nhắn này.`, 'info');
+        }
+      }
+    });
+  }
+
+  searchInRoom(): void {
+    const rid = this.selectedRoomId();
+    const q = this.msgSearchQuery.trim();
+    if (!rid || !q) {
+      this.msgSearchResults.set([]);
+      return;
+    }
+    this.chatService.searchMessages(rid, q).subscribe({
+      next: (res) => {
+        if (res.success && res.data) this.msgSearchResults.set(res.data);
+      }
+    });
+  }
+
+  summarizeActiveRoom(): void {
+    const rid = this.selectedRoomId();
+    if (!rid || this.summarizing()) return;
+    this.summarizing.set(true);
+    this.chatService.summarizeRoom(rid).subscribe({
+      next: (res) => {
+        this.summarizing.set(false);
+        if (res.success && res.data) this.roomSummaryText.set(res.data.summary);
+      },
+      error: () => this.summarizing.set(false)
+    });
+  }
+
+  toggleVoiceToText(): void {
+    const w = window as any;
+    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      this.toastService.show('Voice-to-Text', 'Trình duyệt không hỗ trợ Web Speech API.', 'warning');
+      return;
+    }
+    if (this.isRecordingVoice() && this.speechRecognition) {
+      this.speechRecognition.stop();
+      this.isRecordingVoice.set(false);
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = document.documentElement.lang === 'en' ? 'en-US' : 'vi-VN';
+    rec.interimResults = false;
+    rec.onresult = (ev: any) => {
+      const text = ev?.results?.[0]?.[0]?.transcript || '';
+      if (text) this.draftText = this.draftText ? `${this.draftText} ${text}` : text;
+    };
+    rec.onend = () => this.isRecordingVoice.set(false);
+    rec.onerror = () => this.isRecordingVoice.set(false);
+    this.speechRecognition = rec;
+    this.isRecordingVoice.set(true);
+    rec.start();
   }
 }
 
