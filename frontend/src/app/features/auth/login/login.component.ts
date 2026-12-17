@@ -2,10 +2,11 @@ import { CommonModule } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { CheckCircle2, Eye, EyeOff, LucideAngularModule } from 'lucide-angular';
+import { CheckCircle2, Eye, EyeOff, LucideAngularModule, Moon, Sun } from 'lucide-angular';
 import { TranslateModule } from '@ngx-translate/core';
 import { AuthService } from '../../../core/services/auth.service';
 import { LanguageService } from '../../../core/services/language.service';
+import { ThemeService } from '../../../core/services/theme.service';
 import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.component';
 
 @Component({
@@ -61,8 +62,18 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
 
       <!-- Right Split Panel: Clean Login Card -->
       <div class="relative flex-1 flex items-center justify-center p-6">
-        <!-- Compact VI | EN Switcher -->
-        <div class="absolute top-5 right-6 inline-flex items-center rounded-[6px] border border-lark-border bg-white p-0.5 text-[12px] font-medium shadow-xs">
+        <!-- Theme Toggle + VI | EN Switcher -->
+        <div class="absolute top-5 right-6 flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="theme-toggle-login"
+            (click)="themeService.toggleTheme()"
+            class="w-8 h-8 rounded-[6px] border border-lark-border bg-lark-surface hover:bg-lark-rowHover text-lark-subtext hover:text-lark-text inline-flex items-center justify-center shadow-xs transition-colors"
+            [title]="themeService.isDark() ? 'Chế độ sáng' : 'Chế độ tối'"
+          >
+            <lucide-icon [img]="themeService.isDark() ? SunIcon : MoonIcon" class="w-4 h-4" [class.text-amber-400]="themeService.isDark()"></lucide-icon>
+          </button>
+          <div class="inline-flex items-center rounded-[6px] border border-lark-border bg-white p-0.5 text-[12px] font-medium shadow-xs">
           <button
             type="button"
             (click)="langService.setLanguage('vi', false)"
@@ -79,6 +90,7 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
           >
             EN
           </button>
+          </div>
         </div>
 
         <div class="w-full max-w-[420px] bg-lark-surface border border-lark-border rounded-[8px] shadow-sm p-8">
@@ -174,10 +186,13 @@ export class LoginComponent {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
   readonly langService = inject(LanguageService);
+  readonly themeService = inject(ThemeService);
 
   readonly CheckIcon = CheckCircle2;
   readonly EyeIcon = Eye;
   readonly EyeOffIcon = EyeOff;
+  readonly SunIcon = Sun;
+  readonly MoonIcon = Moon;
 
   readonly loading = signal(false);
   readonly showPassword = signal(false);

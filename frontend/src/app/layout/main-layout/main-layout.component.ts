@@ -37,10 +37,12 @@ import {
   Maximize2,
   Menu,
   MessageSquare,
+  Moon,
   Plus,
   Search,
   Settings,
   Sparkles,
+  Sun,
   User,
   Users,
   Wallet,
@@ -49,6 +51,7 @@ import {
 import { TranslateModule } from '@ngx-translate/core';
 import { AuthService } from '../../core/services/auth.service';
 import { LanguageService } from '../../core/services/language.service';
+import { ThemeService } from '../../core/services/theme.service';
 import { AiAgentService, AiConversationItem } from '../../core/services/ai-agent.service';
 import { ApprovalService } from '../../core/services/approval.service';
 import { SignalRService } from '../../core/services/signalr.service';
@@ -246,6 +249,18 @@ interface NotificationView {
               <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
               <span class="hidden sm:inline whitespace-nowrap">{{ 'NAV.QUICK_CREATE_REQUEST' | translate }}</span>
             </a>
+
+            <!-- Theme Toggle (Light / Dark Mode) -->
+            <button
+              type="button"
+              data-testid="theme-toggle"
+              (click)="themeService.toggleTheme()"
+              class="w-9 h-9 rounded-[6px] border border-lark-border bg-lark-surface hover:bg-lark-rowHover text-lark-subtext hover:text-lark-text inline-flex items-center justify-center transition-colors"
+              [title]="themeService.isDark() ? 'Chuyển sang chế độ sáng (Ban ngày)' : 'Chuyển sang chế độ tối (Ban đêm)'"
+              [attr.aria-label]="themeService.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
+            >
+              <lucide-icon [img]="themeService.isDark() ? SunIcon : MoonIcon" class="w-[18px] h-[18px]" [class.text-amber-400]="themeService.isDark()"></lucide-icon>
+            </button>
 
             <!-- Language Switcher (VI / EN) -->
             <div class="relative">
@@ -557,6 +572,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   readonly toastService = inject(ToastService);
   readonly langService = inject(LanguageService);
+  readonly themeService = inject(ThemeService);
 
   @ViewChild('searchInput') searchInput?: ElementRef<HTMLInputElement>;
 
@@ -597,6 +613,8 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   readonly MessageSquareIcon = MessageSquare;
   readonly GlobeIcon = Globe;
   readonly CheckIcon = Check;
+  readonly SunIcon = Sun;
+  readonly MoonIcon = Moon;
   readonly chatUnreadCount = this.chatSignalRService.totalUnreadCount;
   readonly taskPendingCount = this.chatTaskService.myPendingCount;
   readonly probationPendingCount = this.probationReviewService.pendingMyActionCount;
