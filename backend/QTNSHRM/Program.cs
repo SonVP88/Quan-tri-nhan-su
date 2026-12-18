@@ -4,6 +4,8 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
 using FluentValidation;
+using FluentValidation.AspNetCore;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.EntityFrameworkCore;
@@ -31,6 +33,7 @@ builder.Services.AddScoped<IOutboxService, OutboxService>();
 var assembly = Assembly.GetExecutingAssembly();
 builder.Services.AddAutoMapper(assembly);
 builder.Services.AddValidatorsFromAssembly(assembly);
+builder.Services.AddFluentValidationAutoValidation();
 
 // EF Core & AuditLog Interceptor
 builder.Services.AddScoped<AuditLogInterceptor>();
@@ -63,6 +66,7 @@ builder.Services.AddScoped<IEmployeeService, EmployeeService>();
 builder.Services.AddScoped<IContractService, ContractService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<ILeaveService, LeaveService>();
+builder.Services.AddScoped<ILeaveConfigService, LeaveConfigService>();
 builder.Services.AddScoped<IApprovalService, ApprovalService>();
 builder.Services.AddScoped<IPayrollService, PayrollService>();
 builder.Services.AddScoped<IAnalyticsService, AnalyticsService>();
@@ -75,10 +79,33 @@ builder.Services.AddSingleton<ChatPresenceTracker>();
 builder.Services.AddScoped<IChatService, ChatService>();
 builder.Services.AddScoped<IAiKnowledgeService, AiKnowledgeService>();
 builder.Services.AddScoped<IOnboardingOkrService, OnboardingOkrService>();
+builder.Services.AddScoped<ITaxPolicyService, TaxPolicyService>();
 builder.Services.AddHostedService<ReminderBackgroundService>();
 builder.Services.AddHostedService<OutboxDispatcher>();
 
 builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var localizer = context.HttpContext.RequestServices.GetService<IMessageLocalizer>();
+            var message = localizer?.Get("Validation.General") is { } vMsg && vMsg != "Validation.General"
+                ? vMsg
+                : "Dữ liệu đầu vào không hợp lệ.";
+            var errors = context.ModelState
+                .Where(kv => kv.Value?.Errors.Count > 0)
+                .ToDictionary(
+                    kv => string.IsNullOrWhiteSpace(kv.Key) ? "general" : kv.Key,
+                    kv => kv.Value!.Errors.Select(e => string.IsNullOrWhiteSpace(e.ErrorMessage) ? message : e.ErrorMessage).Distinct().ToArray()
+                );
+            return new BadRequestObjectResult(new
+            {
+                code = "VALIDATION_ERROR",
+                message,
+                errors
+            });
+        };
+    })
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
@@ -247,6 +274,10 @@ using (var scope = app.Services.CreateScope())
         await aiKnowledgeService.EnsureSchemaAsync();
         var onboardingOkrService = scope.ServiceProvider.GetRequiredService<IOnboardingOkrService>();
         await onboardingOkrService.EnsureSchemaAsync();
+        var taxPolicyService = scope.ServiceProvider.GetRequiredService<ITaxPolicyService>();
+        await taxPolicyService.EnsureSchemaAsync();
+        var leaveConfigService = scope.ServiceProvider.GetRequiredService<ILeaveConfigService>();
+        await leaveConfigService.EnsureSchemaAsync();
         logger.LogInformation("WorkHub, Chat and ProbationReview schemas verified and up to date.");
     }
     catch (Exception ex)

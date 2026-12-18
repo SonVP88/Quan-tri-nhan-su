@@ -364,7 +364,7 @@ public class AiAgentController : ControllerBase
         if (msg.Conversation.UserId != userId)
             throw new ForbiddenException("Bạn không có quyền xác nhận hành động của người khác.");
         if (msg.ActionStatus != "Pending" || string.IsNullOrWhiteSpace(msg.ActionCardJson))
-            throw new AppException("Thẻ hành động đã được xử lý hoặc không hợp lệ.");
+            throw new BusinessValidationException("actionStatus", "Thẻ hành động đã được xử lý hoặc không còn ở trạng thái chờ xác nhận.");
 
         using var doc = JsonDocument.Parse(msg.ActionCardJson);
         var root = doc.RootElement;

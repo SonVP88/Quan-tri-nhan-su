@@ -1241,3 +1241,174 @@ GO
 
 PRINT N'=== Database initialized successfully! ===';
 GO
+
+-- ============================================================================
+-- TAX & PAYROLL ENGINE UPGRADE (TaxInsurancePolicies, EmployeeTaxProfiles,
+-- EmployeeDependents, PayrollAdjustments, AuditLogs.IsAdminOverride)
+-- ============================================================================
+IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = 'Accountant')
+BEGIN
+    INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
+    VALUES ('Accountant', N'Kế toán tiền lương', N'Quản lý bảng lương, bảo hiểm, thuế TNCN và xuất báo cáo', 'All', 1, GETUTCDATE());
+END
+
+IF COL_LENGTH('dbo.AuditLogs', 'IsAdminOverride') IS NULL
+    ALTER TABLE dbo.AuditLogs ADD IsAdminOverride BIT NOT NULL DEFAULT 0;
+
+IF COL_LENGTH('dbo.PayrollPeriods', 'PolicyId') IS NULL
+    ALTER TABLE dbo.PayrollPeriods ADD PolicyId INT NULL;
+IF COL_LENGTH('dbo.PayrollPeriods', 'PolicySnapshotJson') IS NULL
+    ALTER TABLE dbo.PayrollPeriods ADD PolicySnapshotJson NVARCHAR(MAX) NULL;
+IF COL_LENGTH('dbo.PayrollPeriods', 'CalculatedByUserId') IS NULL
+    ALTER TABLE dbo.PayrollPeriods ADD CalculatedByUserId INT NULL;
+IF COL_LENGTH('dbo.PayrollPeriods', 'CalculatedAt') IS NULL
+    ALTER TABLE dbo.PayrollPeriods ADD CalculatedAt DATETIME2 NULL;
+IF COL_LENGTH('dbo.PayrollPeriods', 'ApprovedByUserId') IS NULL
+    ALTER TABLE dbo.PayrollPeriods ADD ApprovedByUserId INT NULL;
+IF COL_LENGTH('dbo.PayrollPeriods', 'IsTaxFiled') IS NULL
+    ALTER TABLE dbo.PayrollPeriods ADD IsTaxFiled BIT NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.PayrollPeriods', 'TaxFiledAt') IS NULL
+    ALTER TABLE dbo.PayrollPeriods ADD TaxFiledAt DATETIME2 NULL;
+IF COL_LENGTH('dbo.PayrollPeriods', 'TaxFiledByUserId') IS NULL
+    ALTER TABLE dbo.PayrollPeriods ADD TaxFiledByUserId INT NULL;
+IF COL_LENGTH('dbo.PayrollPeriods', 'PaymentReference') IS NULL
+    ALTER TABLE dbo.PayrollPeriods ADD PaymentReference NVARCHAR(200) NULL;
+
+IF COL_LENGTH('dbo.Payslips', 'TaxMethod') IS NULL
+    ALTER TABLE dbo.Payslips ADD TaxMethod NVARCHAR(30) NULL;
+IF COL_LENGTH('dbo.Payslips', 'TaxExemptIncome') IS NULL
+    ALTER TABLE dbo.Payslips ADD TaxExemptIncome DECIMAL(18,2) NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Payslips', 'OtTaxExemptAmount') IS NULL
+    ALTER TABLE dbo.Payslips ADD OtTaxExemptAmount DECIMAL(18,2) NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Payslips', 'DependentsAppliedCount') IS NULL
+    ALTER TABLE dbo.Payslips ADD DependentsAppliedCount INT NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Payslips', 'TotalDeductionsForTax') IS NULL
+    ALTER TABLE dbo.Payslips ADD TotalDeductionsForTax DECIMAL(18,2) NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Payslips', 'AssessableIncome') IS NULL
+    ALTER TABLE dbo.Payslips ADD AssessableIncome DECIMAL(18,2) NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Payslips', 'EmployerBhxh') IS NULL
+    ALTER TABLE dbo.Payslips ADD EmployerBhxh DECIMAL(18,2) NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Payslips', 'EmployerBhyt') IS NULL
+    ALTER TABLE dbo.Payslips ADD EmployerBhyt DECIMAL(18,2) NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Payslips', 'EmployerBhtn') IS NULL
+    ALTER TABLE dbo.Payslips ADD EmployerBhtn DECIMAL(18,2) NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Payslips', 'EmployerUnionFee') IS NULL
+    ALTER TABLE dbo.Payslips ADD EmployerUnionFee DECIMAL(18,2) NOT NULL DEFAULT 0;
+IF COL_LENGTH('dbo.Payslips', 'TotalEmployerCost') IS NULL
+    ALTER TABLE dbo.Payslips ADD TotalEmployerCost DECIMAL(18,2) NOT NULL DEFAULT 0;
+
+IF OBJECT_ID('dbo.TaxInsurancePolicies', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.TaxInsurancePolicies (
+        Id INT IDENTITY(1,1) PRIMARY KEY,
+        VersionName NVARCHAR(100) NOT NULL,
+        EffectiveFrom DATE NOT NULL,
+        IsActive BIT NOT NULL DEFAULT 1,
+        PersonalDeduction DECIMAL(18,2) NOT NULL,
+        DependentDeduction DECIMAL(18,2) NOT NULL,
+        TaxBracketsJson NVARCHAR(MAX) NOT NULL,
+        FlatTaxThreshold DECIMAL(18,2) NOT NULL DEFAULT 2000000,
+        FlatTaxRate DECIMAL(5,2) NOT NULL DEFAULT 10.00,
+        LunchAllowanceTaxFreeCap DECIMAL(18,2) NOT NULL DEFAULT 730000,
+        PhoneAllowanceTaxFreeCap DECIMAL(18,2) NOT NULL DEFAULT 500000,
+        SocialInsuranceCap DECIMAL(18,2) NOT NULL DEFAULT 46800000,
+        UnemploymentInsuranceCap DECIMAL(18,2) NOT NULL DEFAULT 99200000,
+        EmployeeRatesJson NVARCHAR(MAX) NOT NULL,
+        EmployerRatesJson NVARCHAR(MAX) NOT NULL,
+        CreatedByUserId INT NULL,
+        CreatedAt DATETIME2 NOT NULL DEFAULT GETUTCDATE()
+    );
+END
+
+IF OBJECT_ID('dbo.EmployeeTaxProfiles', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.EmployeeTaxProfiles (
+        EmployeeId INT PRIMARY KEY,
+        TaxCode NVARCHAR(30) NULL,
+        HasCommitment08 BIT NOT NULL DEFAULT 0,
+        Commitment08Year INT NULL,
+        Commitment08DocUrl NVARCHAR(500) NULL,
+        VerificationStatus NVARCHAR(20) NOT NULL DEFAULT 'Pending',
+        VerifiedByUserId INT NULL,
+        VerifiedAt DATETIME2 NULL,
+        CONSTRAINT FK_EmployeeTaxProfiles_Employee FOREIGN KEY (EmployeeId) REFERENCES dbo.Employees(Id) ON DELETE CASCADE
+    );
+END
+
+IF OBJECT_ID('dbo.EmployeeDependents', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.EmployeeDependents (
+        Id INT IDENTITY(1,1) PRIMARY KEY,
+        EmployeeId INT NOT NULL,
+        FullName NVARCHAR(150) NOT NULL,
+        Relationship NVARCHAR(50) NOT NULL,
+        IdentityNumber NVARCHAR(30) NULL,
+        TaxCode NVARCHAR(30) NULL,
+        EffectiveFrom DATE NOT NULL,
+        EffectiveTo DATE NULL,
+        ProofDocUrl NVARCHAR(500) NULL,
+        VerificationStatus NVARCHAR(20) NOT NULL DEFAULT 'Pending',
+        VerifiedByUserId INT NULL,
+        VerifiedAt DATETIME2 NULL,
+        CONSTRAINT FK_EmployeeDependents_Employee FOREIGN KEY (EmployeeId) REFERENCES dbo.Employees(Id) ON DELETE CASCADE
+    );
+END
+
+IF OBJECT_ID('dbo.PayrollAdjustments', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.PayrollAdjustments (
+        Id INT IDENTITY(1,1) PRIMARY KEY,
+        PayrollPeriodId INT NOT NULL,
+        EmployeeId INT NOT NULL,
+        AdjustmentType NVARCHAR(20) NOT NULL,
+        Title NVARCHAR(200) NOT NULL,
+        Amount DECIMAL(18,2) NOT NULL,
+        IsTaxable BIT NOT NULL DEFAULT 1,
+        Reason NVARCHAR(500) NOT NULL,
+        CreatedByUserId INT NOT NULL,
+        CreatedAt DATETIME2 NOT NULL DEFAULT GETUTCDATE(),
+        CONSTRAINT FK_PayrollAdjustments_Period FOREIGN KEY (PayrollPeriodId) REFERENCES dbo.PayrollPeriods(Id) ON DELETE CASCADE,
+        CONSTRAINT FK_PayrollAdjustments_Employee FOREIGN KEY (EmployeeId) REFERENCES dbo.Employees(Id) ON DELETE CASCADE
+    );
+END
+
+-- ============================================================================
+-- 10 LARK LEAVE TYPES (LeaveTypeConfigs) & PARTIAL-DAY LEAVE COLUMNS
+-- ============================================================================
+IF COL_LENGTH('dbo.ApprovalRequests', 'LeaveTypeCode') IS NULL
+    ALTER TABLE dbo.ApprovalRequests ADD LeaveTypeCode NVARCHAR(30) NULL;
+IF COL_LENGTH('dbo.ApprovalRequests', 'LeaveSession') IS NULL
+    ALTER TABLE dbo.ApprovalRequests ADD LeaveSession NVARCHAR(20) NULL;
+IF COL_LENGTH('dbo.ApprovalRequests', 'LeaveStartTime') IS NULL
+    ALTER TABLE dbo.ApprovalRequests ADD LeaveStartTime TIME NULL;
+IF COL_LENGTH('dbo.ApprovalRequests', 'LeaveEndTime') IS NULL
+    ALTER TABLE dbo.ApprovalRequests ADD LeaveEndTime TIME NULL;
+IF COL_LENGTH('dbo.ApprovalRequests', 'LeaveDurationHours') IS NULL
+    ALTER TABLE dbo.ApprovalRequests ADD LeaveDurationHours DECIMAL(5,2) NULL;
+IF COL_LENGTH('dbo.ApprovalRequests', 'LeaveDurationDays') IS NULL
+    ALTER TABLE dbo.ApprovalRequests ADD LeaveDurationDays DECIMAL(5,2) NULL;
+
+IF OBJECT_ID('dbo.LeaveTypeConfigs', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.LeaveTypeConfigs (
+        Id INT IDENTITY(1,1) PRIMARY KEY,
+        Code NVARCHAR(30) NOT NULL UNIQUE,
+        NameVi NVARCHAR(150) NOT NULL,
+        NameEn NVARCHAR(150) NOT NULL,
+        MinUnit NVARCHAR(20) NOT NULL DEFAULT 'HalfDay',
+        CountMethod NVARCHAR(20) NOT NULL DEFAULT 'WorkingDays',
+        IsPaid BIT NOT NULL DEFAULT 1,
+        DeductsLeaveBalance BIT NOT NULL DEFAULT 0,
+        BalanceType NVARCHAR(30) NOT NULL DEFAULT 'None',
+        AllowProbation BIT NOT NULL DEFAULT 1,
+        GenderRestriction NVARCHAR(10) NOT NULL DEFAULT 'All',
+        MaxDaysPerRequest DECIMAL(5,2) NULL,
+        MaxDaysPerYear DECIMAL(5,2) NULL,
+        RequireDocThresholdDays DECIMAL(5,2) NULL,
+        AllowRetroactiveDays INT NOT NULL DEFAULT 7,
+        DisplayOrder INT NOT NULL DEFAULT 0,
+        IsActive BIT NOT NULL DEFAULT 1,
+        CreatedAt DATETIME2 NOT NULL DEFAULT GETUTCDATE(),
+        UpdatedAt DATETIME2 NOT NULL DEFAULT GETUTCDATE()
+    );
+END

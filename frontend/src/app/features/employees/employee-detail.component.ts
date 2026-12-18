@@ -22,6 +22,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { FaceVerificationService } from '../../core/services/face-verification.service';
 import { ChatSignalRService } from '../../core/services/chat-signalr.service';
+import { EmployeeDependentItem, EmployeeTaxProfileItem, TaxPolicyService } from '../../core/services/tax-policy.service';
 import { ToastService } from '../../core/services/toast.service';
 import { Department, Employee360, EmployeeAssetItem, PositionLookup } from '../../core/models/core-hr.model';
 import { environment } from '../../../environments/environment';
@@ -34,7 +35,7 @@ import {
   LarkSkeletonComponent
 } from '../../shared/lark-ui';
 
-type TabKey = 'general' | 'contracts' | 'leaveAttendance' | 'histories' | 'checklist' | 'assets';
+type TabKey = 'general' | 'contracts' | 'leaveAttendance' | 'histories' | 'checklist' | 'assets' | 'tax';
 
 interface ChecklistRow {
   id: string;
@@ -391,6 +392,106 @@ interface ChecklistRow {
                 }
               </div>
             }
+
+            @if (activeTab() === 'tax') {
+              <div class="space-y-5 text-[13px]">
+                <!-- Tax Profile & Commitment 08 -->
+                <div class="p-4 rounded-[8px] border border-lark-border space-y-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-lark-border">
+                    <div class="font-semibold text-[14px] text-lark-text">Hồ sơ Thuế TNCN &amp; Cam kết 08</div>
+                    <div class="flex items-center gap-2">
+                      <lark-badge [variant]="taxProfile()?.verificationStatus === 'Verified' ? 'success' : (taxProfile()?.verificationStatus === 'Rejected' ? 'danger' : 'warning')">
+                        {{ taxProfile()?.verificationStatus === 'Verified' ? 'Đã xác minh ✅' : (taxProfile()?.verificationStatus === 'Rejected' ? 'Từ chối' : 'Chờ Kế toán xác minh') }}
+                      </lark-badge>
+                      @if (canVerifyTax()) {
+                        <lark-button variant="primary" size="sm" (click)="verifyTaxProfile('Verified')">Xác minh ✅</lark-button>
+                        <lark-button variant="danger" size="sm" (click)="verifyTaxProfile('Rejected')">Từ chối</lark-button>
+                      }
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                    <div>
+                      <label class="block text-[12px] font-medium mb-1">Mã số thuế cá nhân</label>
+                      <input [(ngModel)]="taxProfileForm.taxCode" [disabled]="!canEditTax()" placeholder="VD: 8012345678" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block text-[12px] font-medium mb-1">Năm cam kết 08</label>
+                      <input type="number" [(ngModel)]="taxProfileForm.commitment08Year" [disabled]="!canEditTax()" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div>
+                      <label class="block text-[12px] font-medium mb-1">Tệp Cam kết 08 (URL)</label>
+                      <input [(ngModel)]="taxProfileForm.commitment08DocUrl" [disabled]="!canEditTax()" placeholder="/uploads/ck08.pdf" class="w-full px-3 border border-lark-border" />
+                    </div>
+                    <div class="flex items-end pb-1">
+                      <label class="inline-flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" [(ngModel)]="taxProfileForm.hasCommitment08" [disabled]="!canEditTax()" class="w-4 h-4 accent-[#3370FF]" />
+                        <span>Có Cam kết 08</span>
+                      </label>
+                    </div>
+                  </div>
+                  @if (canEditTax()) {
+                    <div class="flex justify-end">
+                      <lark-button variant="primary" size="sm" [loading]="saving()" (click)="saveTaxProfile()">Lưu hồ sơ thuế</lark-button>
+                    </div>
+                  }
+                </div>
+
+                <!-- Dependents -->
+                <div class="p-4 rounded-[8px] border border-lark-border space-y-3">
+                  <div class="font-semibold text-[14px] text-lark-text">Người phụ thuộc (Giảm trừ gia cảnh)</div>
+                  @if (canEditTax()) {
+                    <div class="grid grid-cols-1 md:grid-cols-6 gap-2 p-3 rounded-[6px] bg-lark-canvas/50 border border-lark-border">
+                      <input [(ngModel)]="depForm.fullName" placeholder="Họ tên NPT *" class="px-2.5 border border-lark-border md:col-span-2" />
+                      <input [(ngModel)]="depForm.relationship" placeholder="Quan hệ (Con/Mẹ...)" class="px-2.5 border border-lark-border" />
+                      <input [(ngModel)]="depForm.identityNumber" placeholder="CCCD / Khai sinh" class="px-2.5 border border-lark-border" />
+                      <input type="date" [(ngModel)]="depForm.effectiveFrom" class="px-2.5 border border-lark-border" />
+                      <lark-button variant="primary" size="sm" (click)="addDependent()">+ Thêm NPT</lark-button>
+                    </div>
+                  }
+                  @if (dependents().length === 0) {
+                    <div class="text-lark-muted text-[12.5px]">Chưa có người phụ thuộc nào được khai báo.</div>
+                  } @else {
+                    <div class="overflow-x-auto border border-lark-border rounded-[6px]">
+                      <table class="w-full text-left border-collapse">
+                        <thead class="bg-lark-canvas/60 text-[12px] text-lark-subtext">
+                          <tr>
+                            <th class="py-2 px-3 border-b border-lark-border">Họ tên</th>
+                            <th class="py-2 px-3 border-b border-lark-border">Quan hệ</th>
+                            <th class="py-2 px-3 border-b border-lark-border">CCCD</th>
+                            <th class="py-2 px-3 border-b border-lark-border">Hiệu lực</th>
+                            <th class="py-2 px-3 border-b border-lark-border">Trạng thái</th>
+                            @if (canVerifyTax()) {
+                              <th class="py-2 px-3 border-b border-lark-border text-right">Xác minh</th>
+                            }
+                          </tr>
+                        </thead>
+                        <tbody>
+                          @for (d of dependents(); track d.id) {
+                            <tr class="border-b border-lark-border last:border-b-0">
+                              <td class="py-2 px-3 font-medium">{{ d.fullName }}</td>
+                              <td class="py-2 px-3">{{ d.relationship }}</td>
+                              <td class="py-2 px-3">{{ d.identityNumber || '—' }}</td>
+                              <td class="py-2 px-3">{{ d.effectiveFrom }} {{ d.effectiveTo ? ('→ ' + d.effectiveTo) : '' }}</td>
+                              <td class="py-2 px-3">
+                                <lark-badge [variant]="d.verificationStatus === 'Verified' ? 'success' : (d.verificationStatus === 'Rejected' ? 'danger' : 'warning')">
+                                  {{ d.verificationStatus === 'Verified' ? 'Đã xác minh ✅' : (d.verificationStatus === 'Rejected' ? 'Từ chối' : 'Chờ xác minh') }}
+                                </lark-badge>
+                              </td>
+                              @if (canVerifyTax()) {
+                                <td class="py-2 px-3 text-right space-x-2">
+                                  <button type="button" (click)="verifyDependent(d.id, 'Verified')" class="text-emerald-600 hover:underline font-medium">Xác minh ✅</button>
+                                  <button type="button" (click)="verifyDependent(d.id, 'Rejected')" class="text-red-600 hover:underline font-medium">Từ chối</button>
+                                </td>
+                              }
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  }
+                </div>
+              </div>
+            }
           </div>
         </div>
       }
@@ -621,6 +722,7 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly coreHrService = inject(CoreHrService);
+  private readonly taxPolicyService = inject(TaxPolicyService);
   private readonly authService = inject(AuthService);
   private readonly faceService = inject(FaceVerificationService);
   private readonly chatSignalRService = inject(ChatSignalRService);
@@ -656,6 +758,13 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
   readonly isManagerRole = computed(() => this.authService.userRole() === 'Manager');
   readonly canManage = computed(() => this.authService.hasPermission('employees.manage'));
   readonly currentUser = this.authService.currentUser;
+  readonly canVerifyTax = computed(() => ['SuperAdmin', 'Accountant', 'CB'].includes(this.authService.userRole() ?? ''));
+  readonly canEditTax = computed(() => this.canVerifyTax() || this.authService.userRole() === 'HR' || this.currentUser()?.employeeId === this.employee()?.id);
+
+  readonly taxProfile = signal<EmployeeTaxProfileItem | null>(null);
+  readonly dependents = signal<EmployeeDependentItem[]>([]);
+  taxProfileForm = { taxCode: '', hasCommitment08: false, commitment08Year: new Date().getFullYear(), commitment08DocUrl: '' };
+  depForm = { fullName: '', relationship: 'Con', identityNumber: '', effectiveFrom: new Date().toISOString().slice(0, 10) };
 
   messageEmployee(): void {
     const uid = this.employee()?.userId;
@@ -701,7 +810,8 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
     { key: 'leaveAttendance', label: 'Quỹ phép & Chấm công', icon: CalendarClock },
     { key: 'histories', label: 'Quá trình công tác', icon: History },
     { key: 'checklist', label: 'Onboarding / Offboarding', icon: CheckSquare },
-    { key: 'assets', label: 'Tài sản cấp phát', icon: Laptop }
+    { key: 'assets', label: 'Tài sản cấp phát', icon: Laptop },
+    { key: 'tax', label: 'Thuế & Giảm trừ', icon: FileText }
   ];
 
   readonly showAssetModal = signal(false);
@@ -728,7 +838,10 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.route.paramMap.subscribe((params) => {
       const id = Number(params.get('id'));
-      if (id) this.loadEmployee(id);
+      if (id) {
+        this.loadEmployee(id);
+        this.loadTaxData(id);
+      }
     });
   }
 
@@ -1018,5 +1131,87 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
   getInitials(name: string): string {
     const parts = name.trim().split(/\s+/);
     return parts.length >= 2 ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase() : name.slice(0, 2).toUpperCase();
+  }
+
+  loadTaxData(employeeId: number): void {
+    this.taxPolicyService.getTaxProfile(employeeId).subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          this.taxProfile.set(res.data);
+          this.taxProfileForm = {
+            taxCode: res.data.taxCode || '',
+            hasCommitment08: res.data.hasCommitment08,
+            commitment08Year: res.data.commitment08Year ?? new Date().getFullYear(),
+            commitment08DocUrl: res.data.commitment08DocUrl || ''
+          };
+        }
+      }
+    });
+    this.taxPolicyService.getDependents(employeeId).subscribe({
+      next: (res) => {
+        if (res.success && res.data) this.dependents.set(res.data);
+      }
+    });
+  }
+
+  saveTaxProfile(): void {
+    const empId = this.employee()?.id;
+    if (!empId) return;
+    this.saving.set(true);
+    this.taxPolicyService.upsertTaxProfile(empId, this.taxProfileForm).subscribe({
+      next: (res) => {
+        this.saving.set(false);
+        if (res.success && res.data) {
+          this.taxProfile.set(res.data);
+          this.toastService.show('Thành công', 'Đã lưu hồ sơ thuế (chờ Kế toán xác minh).', 'success');
+        }
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.toastService.show('Lỗi', err?.error?.message || 'Không thể lưu hồ sơ thuế.', 'danger');
+      }
+    });
+  }
+
+  verifyTaxProfile(status: 'Verified' | 'Rejected'): void {
+    const empId = this.employee()?.id;
+    if (!empId) return;
+    this.taxPolicyService.verifyTaxProfile(empId, status).subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          this.taxProfile.set(res.data);
+          this.toastService.show('Thành công', `Đã cập nhật trạng thái: ${status}`, 'success');
+        }
+      }
+    });
+  }
+
+  addDependent(): void {
+    const empId = this.employee()?.id;
+    if (!empId || !this.depForm.fullName.trim()) {
+      this.toastService.show('Thiếu thông tin', 'Vui lòng nhập họ tên người phụ thuộc.', 'warning');
+      return;
+    }
+    this.taxPolicyService.createDependent(empId, this.depForm).subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          this.dependents.update((list) => [res.data!, ...list]);
+          this.depForm.fullName = '';
+          this.depForm.identityNumber = '';
+          this.toastService.show('Thành công', 'Đã thêm người phụ thuộc.', 'success');
+        }
+      }
+    });
+  }
+
+  verifyDependent(id: number, status: 'Verified' | 'Rejected'): void {
+    this.taxPolicyService.verifyDependent(id, status).subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          this.dependents.update((list) => list.map((d) => (d.id === id ? res.data! : d)));
+          this.toastService.show('Thành công', `Đã ${status === 'Verified' ? 'xác minh' : 'từ chối'} người phụ thuộc.`, 'success');
+        }
+      }
+    });
   }
 }

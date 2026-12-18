@@ -1,7 +1,9 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { Calendar, Clock, Download, LucideAngularModule } from 'lucide-angular';
+import { ApprovalService } from '../../core/services/approval.service';
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
@@ -11,7 +13,7 @@ import { AttendanceSummaryResponse, MyTimesheetResponse } from '../../core/model
 @Component({
   selector: 'app-attendance',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, TranslateModule, LucideAngularModule],
   template: `
     <div class="space-y-5">
       <!-- Header -->
@@ -138,9 +140,24 @@ import { AttendanceSummaryResponse, MyTimesheetResponse } from '../../core/model
                       <td class="py-3 px-4 text-right" [class.text-lark-warning]="log.lateMinutes > 0">{{ log.lateMinutes }}p</td>
                       <td class="py-3 px-4 text-right font-medium">{{ log.workHours }}h</td>
                       <td class="py-3 px-4">
-                        <span class="px-2 py-0.5 rounded-full text-[11px] font-medium" [ngClass]="statusBadgeClass(log.status)">
-                          {{ log.status }}
-                        </span>
+                        @if (getPartialLeaveInfo(log.workDate, log.workHours); as pl) {
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-lark-success/10 text-lark-success">
+                              {{ 'SMART_LEAVE.PARTIAL_WORK_BADGE' | translate:{ days: pl.workDays } }}
+                            </span>
+                            <span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-purple-100 text-purple-700">
+                              {{ 'SMART_LEAVE.PARTIAL_LEAVE_BADGE' | translate:{
+                                days: pl.leaveDays,
+                                name: (pl.leaveNameKey | translate),
+                                session: (pl.sessionKey | translate)
+                              } }}
+                            </span>
+                          </div>
+                        } @else {
+                          <span class="px-2 py-0.5 rounded-full text-[11px] font-medium" [ngClass]="statusBadgeClass(log.status)">
+                            {{ log.status }}
+                          </span>
+                        }
                       </td>
                       <td class="py-3 px-4 text-lark-muted">{{ log.checkInSource || '—' }}</td>
                     </tr>
@@ -213,8 +230,11 @@ import { AttendanceSummaryResponse, MyTimesheetResponse } from '../../core/model
 })
 export class AttendanceComponent implements OnInit {
   private readonly attendanceService = inject(AttendanceLeaveService);
+  private readonly approvalService = inject(ApprovalService);
   private readonly coreHrService = inject(CoreHrService);
   private readonly authService = inject(AuthService);
+
+  readonly approvedLeavesByDate = signal<Record<string, { leaveTypeCode: string; session: string; totalDays: number }>>({});
 
   readonly ClockIcon = Clock;
   readonly CalendarIcon = Calendar;
@@ -263,6 +283,49 @@ export class AttendanceComponent implements OnInit {
       },
       error: () => this.loading.set(false)
     });
+    this.approvalService.getCenter().subscribe({
+      next: (res) => {
+        if (!res.success || !res.data) return;
+        const map: Record<string, { leaveTypeCode: string; session: string; totalDays: number }> = {};
+        for (const req of res.data.myRequests) {
+          if (req.requestType !== 'Leave' || req.status !== 'Approved' || !req.payloadJson) continue;
+          try {
+            const p = JSON.parse(req.payloadJson);
+            const session = p.session || p.leaveSession || 'FullDay';
+            if (p.startDate && (session === 'Morning' || session === 'Afternoon' || session === 'Hourly')) {
+              map[String(p.startDate).slice(0, 10)] = {
+                leaveTypeCode: p.leaveTypeCode || 'Annual',
+                session,
+                totalDays: Number(p.totalDays ?? 0.5)
+              };
+            }
+          } catch {
+            // ignore malformed payload
+          }
+        }
+        this.approvedLeavesByDate.set(map);
+      }
+    });
+  }
+
+  getPartialLeaveInfo(workDate: string, workHours: number): { workDays: number; leaveDays: number; leaveNameKey: string; sessionKey: string } | null {
+    const key = String(workDate).slice(0, 10);
+    const info = this.approvedLeavesByDate()[key];
+    if (!info) return null;
+    const leaveDays = info.totalDays > 0 && info.totalDays < 1 ? info.totalDays : 0.5;
+    const workDays = workHours > 0 ? Math.max(0, Math.round((1 - leaveDays) * 100) / 100) : 0;
+    const sessionKey =
+      info.session === 'Morning'
+        ? 'SMART_LEAVE.SESSION_MORNING'
+        : info.session === 'Afternoon'
+          ? 'SMART_LEAVE.SESSION_AFTERNOON'
+          : 'SMART_LEAVE.SESSION_HOURLY';
+    return {
+      workDays,
+      leaveDays,
+      leaveNameKey: `LEAVE_TYPES.NAMES.${info.leaveTypeCode}`,
+      sessionKey
+    };
   }
 
   loadSummary(): void {

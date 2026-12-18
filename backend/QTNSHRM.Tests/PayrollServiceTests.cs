@@ -17,7 +17,7 @@ public class PayrollServiceTests
     public async Task CalculatePeriod_OfficialEmployee_NoDependents_ComputesInsuranceAndProgressivePit()
     {
         using var ctx = TestDbFactory.CreateInMemoryContext();
-        var user = new FakeCurrentUserProvider { UserId = 1, EmployeeId = 1, Role = "CB" };
+        var user = new FakeCurrentUserProvider { UserId = 1, EmployeeId = 1, Role = "CB", Permissions = new[] { Permissions.PayrollManage, Permissions.PayrollApprove } };
         var service = CreateService(ctx, user);
 
         var period = await service.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 11, 22m));
@@ -115,6 +115,8 @@ public class PayrollServiceTests
 
         var service = CreateService(ctx, new FakeCurrentUserProvider { Role = "CB" });
         var period = await service.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 7, 22m));
+        ctx.AttendancePeriods.Add(new AttendancePeriod { Month = 7, Year = 2026, Status = "Locked", LockedAt = DateTime.UtcNow, LockedByUserId = 1, CreatedAt = DateTime.UtcNow });
+        await ctx.SaveChangesAsync();
         var payslips = await service.CalculatePeriodAsync(period.Id);
 
         var devSlip = payslips.Single(p => p.EmployeeId == 3);
@@ -127,17 +129,19 @@ public class PayrollServiceTests
     public async Task LockPeriod_BlocksSubsequentCalculationAndAdjustment()
     {
         using var ctx = TestDbFactory.CreateInMemoryContext();
-        var service = CreateService(ctx, new FakeCurrentUserProvider { UserId = 1, Role = "CB" });
-        var hrService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 4, Role = "HR" });
+        var service = CreateService(ctx, new FakeCurrentUserProvider { UserId = 1, Role = "CB", Permissions = Permissions.Resolve("CB", null) });
+        var hrService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 4, Role = "SuperAdmin", Permissions = Permissions.Resolve("SuperAdmin", null) });
         var period = await service.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 6, 22m));
+        ctx.AttendancePeriods.Add(new AttendancePeriod { Month = 6, Year = 2026, Status = "Locked", LockedAt = DateTime.UtcNow, LockedByUserId = 1, CreatedAt = DateTime.UtcNow });
+        await ctx.SaveChangesAsync();
         var payslips = await service.CalculatePeriodAsync(period.Id);
         await service.SubmitPeriodAsync(period.Id);
         await hrService.ApprovePeriodAsync(period.Id, "OK");
         await service.LockPeriodAsync(period.Id);
 
-        await Assert.ThrowsAsync<AppException>(() => service.CalculatePeriodAsync(period.Id));
-        await Assert.ThrowsAsync<AppException>(() =>
-            service.UpdatePayslipAdjustmentAsync(payslips[0].Id, new UpdatePayslipAdjustmentRequest(0m, 1_000_000m, 0m, null)));
+        await Assert.ThrowsAnyAsync<AppException>(() => service.CalculatePeriodAsync(period.Id));
+        await Assert.ThrowsAnyAsync<AppException>(() =>
+            service.UpdatePayslipAdjustmentAsync(payslips[0].Id, new UpdatePayslipAdjustmentRequest(0m, 1_000_000m, 0m, "Test")));
     }
 
     [Fact]

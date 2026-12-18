@@ -5,6 +5,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { AlertTriangle, ArrowLeft, Calculator, CheckCircle2, Download, LucideAngularModule, MessageSquare, RotateCcw, SendHorizonal } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { PayrollService } from '../../core/services/payroll.service';
+import { PreFlightCheckResult, TaxPolicyService } from '../../core/services/tax-policy.service';
 import { ToastService } from '../../core/services/toast.service';
 import { PayrollPeriodItem, PayslipFeedbackMessage, PayslipItem } from '../../core/models/payroll.model';
 import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModalComponent, LarkSkeletonComponent } from '../../shared/lark-ui';
@@ -33,34 +34,64 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
               {{ openFeedbackCount() }} thắc mắc chưa giải đáp
             </span>
           }
-          <lark-button variant="secondary" [disabled]="payslips().length === 0" (click)="exportBankTransfer()">
-            <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
-            Xuất file chuyển khoản NH (.xlsx)
-          </lark-button>
+          @if (isAccountingTeam() && (period()?.status === 'Approved' || period()?.status === 'Paid' || period()?.status === 'TaxFiled')) {
+            <lark-button variant="secondary" (click)="exportAccountingBankTransfer()">
+              <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
+              Xuất File Ngân hàng
+            </lark-button>
+          }
+          @if (isAccountingTeam() && (period()?.status === 'Paid' || period()?.status === 'TaxFiled')) {
+            <lark-button variant="secondary" (click)="exportTaxDeclaration()">
+              <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
+              Xuất Bảng kê Thuế TNCN
+            </lark-button>
+            <lark-button variant="secondary" (click)="exportInsuranceSummary()">
+              <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
+              Xuất Tổng hợp BHXH
+            </lark-button>
+          }
           <lark-button variant="secondary" [disabled]="payslips().length === 0" (click)="exportExcel()">
             <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
             Xuất Excel (.xlsx)
           </lark-button>
-          @if (canManagePayroll() && !isLocked()) {
+          @if (isAccountingTeam() && !isLocked()) {
             <lark-button variant="secondary" [loading]="calculating()" (click)="recalculateAll()">
               <lucide-icon [img]="CalcIcon" class="w-4 h-4"></lucide-icon>
               Tính lại toàn bộ
             </lark-button>
           }
-          @if (canManagePayroll() && period()?.status === 'Calculated' && payslips().length > 0) {
-            <lark-button variant="primary" [loading]="acting()" (click)="submitForApproval()">
+          @if (isAccountingTeam() && period()?.status === 'Calculated' && payslips().length > 0) {
+            <lark-button variant="primary" [loading]="acting()" [disabled]="acting() || !!(preFlight() && !preFlight()!.canSubmit)" (click)="submitForApproval()">
               <lucide-icon [img]="SubmitIcon" class="w-4 h-4"></lucide-icon>
               Trình duyệt
             </lark-button>
           }
-          @if (canApprovePayroll() && period()?.status === 'PendingApproval') {
+          @if (period()?.status === 'PendingApproval' && !isSuperAdmin()) {
+            <lark-badge variant="warning">Đang chờ SuperAdmin phê duyệt</lark-badge>
+          }
+          @if (isSuperAdmin() && period()?.status === 'PendingApproval') {
             <lark-button variant="danger" [loading]="acting()" (click)="openRejectModal()">
               <lucide-icon [img]="RejectIcon" class="w-4 h-4"></lucide-icon>
-              Trả lại sửa
+              Từ chối / Trả lại Kế toán
             </lark-button>
-            <lark-button variant="primary" [loading]="acting()" (click)="approvePayroll()">
+            <lark-button variant="primary" [loading]="acting()" (click)="openApproveModal()">
               <lucide-icon [img]="ApproveIcon" class="w-4 h-4"></lucide-icon>
-              Phê duyệt bảng lương
+              Phê duyệt kỳ lương
+            </lark-button>
+          }
+          @if (isAccountingTeam() && period()?.status === 'Approved') {
+            <lark-button variant="primary" [loading]="acting()" (click)="markPaid()">
+              Xác nhận Đã chi trả (Paid)
+            </lark-button>
+          }
+          @if (isAccountingTeam() && period()?.status === 'Paid') {
+            <lark-button variant="primary" [loading]="acting()" (click)="markTaxFiled()">
+              Chốt Đã nộp tờ khai thuế (TaxFiled)
+            </lark-button>
+          }
+          @if (isSuperAdmin() && (period()?.status === 'Approved' || period()?.status === 'Paid' || period()?.status === 'TaxFiled')) {
+            <lark-button variant="danger" [loading]="acting()" (click)="openEmergencyUnlockModal()">
+              Mở khóa khẩn cấp
             </lark-button>
           }
         </div>
@@ -102,6 +133,31 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
             }
           </div>
         </div>
+      }
+
+      <!-- Pre-Flight Check Panel -->
+      @if (preFlight(); as pf) {
+        @if (pf.blockingErrors.length > 0 || pf.warnings.length > 0) {
+          <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4 space-y-2 text-[12.5px]">
+            <div class="font-semibold text-lark-text">Kiểm tra trước trình duyệt (Pre-Flight Check)</div>
+            @if (pf.blockingErrors.length > 0) {
+              <div class="p-2.5 rounded-[6px] bg-red-50 border border-red-200 text-red-700 space-y-1">
+                <div class="font-semibold">Lỗi chặn trình duyệt ({{ pf.blockingErrors.length }}):</div>
+                @for (err of pf.blockingErrors; track $index) {
+                  <div>• {{ err }}</div>
+                }
+              </div>
+            }
+            @if (pf.warnings.length > 0) {
+              <div class="p-2.5 rounded-[6px] bg-amber-50 border border-amber-200 text-amber-800 space-y-1">
+                <div class="font-semibold">Cảnh báo kiểm tra ({{ pf.warnings.length }}):</div>
+                @for (w of pf.warnings; track $index) {
+                  <div>• {{ w }}</div>
+                }
+              </div>
+            }
+          </div>
+        }
       }
 
       <!-- Rejection Reason Banner -->
@@ -351,12 +407,46 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
           }
         </div>
       </lark-drawer>
+
+      <!-- Emergency Unlock Modal (SuperAdmin only) -->
+      <lark-modal [open]="showEmergencyUnlockModal()" title="Mở khóa khẩn cấp kỳ lương (SuperAdmin)" (closed)="showEmergencyUnlockModal.set(false)">
+        <div class="space-y-3 text-[13px]">
+          <div class="p-3 rounded-[6px] bg-red-50 border border-red-200 text-red-700">
+            @if (period()?.status === 'TaxFiled') {
+              <strong>CẢNH BÁO ĐỎ:</strong> Kỳ lương này đã chốt kê khai thuế (TaxFiled). Việc mở khóa sẽ reset trạng thái để khai bổ sung và ghi Audit Log <code>IsAdminOverride = true</code>!
+            } @else {
+              Thao tác này sẽ mở khóa kỳ lương về trạng thái <strong>Calculated</strong> và gửi thông báo tới toàn bộ Kế toán.
+            }
+          </div>
+          <div>
+            <label class="block font-medium mb-1">Lý do mở khóa khẩn cấp (tối thiểu 10 ký tự) *</label>
+            <textarea rows="3" [(ngModel)]="emergencyUnlockReason" placeholder="VD: Khai bổ sung tờ khai thuế TNCN theo yêu cầu..." class="w-full p-2.5 border border-lark-border rounded-[6px]"></textarea>
+          </div>
+        </div>
+        <div modal-footer class="flex justify-end gap-2">
+          <lark-button variant="secondary" (click)="showEmergencyUnlockModal.set(false)">Hủy</lark-button>
+          <lark-button variant="danger" [loading]="acting()" [disabled]="acting() || emergencyUnlockReason.trim().length < 10" (click)="confirmEmergencyUnlock()">Xác nhận mở khóa</lark-button>
+        </div>
+      </lark-modal>
+
+      <!-- Approve Modal (with Admin Override reason if needed) -->
+      <lark-modal [open]="showApproveModal()" title="Phê duyệt kỳ lương" (closed)="showApproveModal.set(false)">
+        <div class="space-y-3 text-[13px]">
+          <p class="text-lark-subtext">Nếu đây là kỳ lương do chính bạn tính, hệ thống yêu cầu nhập lý do tự duyệt tối thiểu 10 ký tự để ghi Audit Log.</p>
+          <textarea rows="3" [(ngModel)]="approveComment" placeholder="Ghi chú phê duyệt / Lý do Admin Override (nếu tự duyệt)..." class="w-full p-2.5 border border-lark-border rounded-[6px]"></textarea>
+        </div>
+        <div modal-footer class="flex justify-end gap-2">
+          <lark-button variant="secondary" (click)="showApproveModal.set(false)">Hủy</lark-button>
+          <lark-button variant="primary" [loading]="acting()" (click)="confirmApprovePayroll()">Phê duyệt</lark-button>
+        </div>
+      </lark-modal>
     </div>
   `
 })
 export class PayrollDetailComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly payrollService = inject(PayrollService);
+  private readonly taxPolicyService = inject(TaxPolicyService);
   private readonly authService = inject(AuthService);
   private readonly toastService = inject(ToastService);
 
@@ -409,10 +499,10 @@ export class PayrollDetailComponent implements OnInit {
   readonly workflowSteps = [
     { key: 'Draft', label: '1. Nháp' },
     { key: 'Calculated', label: '2. Đã tính' },
-    { key: 'PendingApproval', label: '3. Chờ duyệt' },
+    { key: 'PendingApproval', label: '3. Chờ SuperAdmin duyệt' },
     { key: 'Approved', label: '4. Đã duyệt' },
-    { key: 'Locked', label: '5. Đã khóa' },
-    { key: 'Paid', label: '6. Đã phát hành' }
+    { key: 'Paid', label: '5. Đã chi trả' },
+    { key: 'TaxFiled', label: '6. Đã chốt thuế 🔒' }
   ];
 
   private periodId = 0;
@@ -447,7 +537,14 @@ export class PayrollDetailComponent implements OnInit {
   adjustForm = { allowances: 0, bonus: 0, otherDeductions: 0, notes: '' };
 
   readonly canManagePayroll = computed(() => this.authService.hasPermission('payroll.manage'));
-  readonly canApprovePayroll = computed(() => this.authService.hasPermission('payroll.approve'));
+  readonly isSuperAdmin = computed(() => this.authService.userRole() === 'SuperAdmin');
+  readonly isAccountingTeam = computed(() => ['SuperAdmin', 'Accountant', 'CB'].includes(this.authService.userRole() ?? ''));
+  readonly canApprovePayroll = computed(() => this.isSuperAdmin());
+  readonly preFlight = signal<PreFlightCheckResult | null>(null);
+  readonly showEmergencyUnlockModal = signal(false);
+  readonly showApproveModal = signal(false);
+  emergencyUnlockReason = '';
+  approveComment = '';
 
   readonly currentStepIndex = computed(() => {
     const s = this.period()?.status;
@@ -490,6 +587,11 @@ export class PayrollDetailComponent implements OnInit {
         if (res.success) this.payslips.set(res.data);
       },
       error: () => this.loading.set(false)
+    });
+    this.taxPolicyService.preFlightCheck(this.periodId).subscribe({
+      next: (res) => {
+        if (res.success && res.data) this.preFlight.set(res.data);
+      }
     });
   }
 
@@ -611,5 +713,101 @@ export class PayrollDetailComponent implements OnInit {
       a.click();
       URL.revokeObjectURL(url);
     });
+  }
+
+  openApproveModal(): void {
+    this.approveComment = '';
+    this.showApproveModal.set(true);
+  }
+
+  confirmApprovePayroll(): void {
+    this.acting.set(true);
+    this.payrollService.approvePeriod(this.periodId, this.approveComment.trim() || undefined).subscribe({
+      next: (res) => {
+        this.acting.set(false);
+        if (res.success) {
+          this.showApproveModal.set(false);
+          this.period.set(res.data);
+          this.toastService.show('Đã phê duyệt', res.message, 'success');
+        }
+      },
+      error: (err) => {
+        this.acting.set(false);
+        this.toastService.show('Lỗi', err?.error?.message || 'Không thể phê duyệt.', 'danger');
+      }
+    });
+  }
+
+  markPaid(): void {
+    this.acting.set(true);
+    this.payrollService.publishPeriod(this.periodId).subscribe({
+      next: (res) => {
+        this.acting.set(false);
+        if (res.success) {
+          this.period.set(res.data);
+          this.toastService.show('Thành công', 'Đã xác nhận chi trả (Paid).', 'success');
+        }
+      },
+      error: () => this.acting.set(false)
+    });
+  }
+
+  markTaxFiled(): void {
+    this.acting.set(true);
+    this.taxPolicyService.markTaxFiled(this.periodId).subscribe({
+      next: (res) => {
+        this.acting.set(false);
+        if (res.success) {
+          this.loadData();
+          this.toastService.show('Thành công', 'Đã chốt kê khai thuế (TaxFiled).', 'success');
+        }
+      },
+      error: () => this.acting.set(false)
+    });
+  }
+
+  openEmergencyUnlockModal(): void {
+    this.emergencyUnlockReason = '';
+    this.showEmergencyUnlockModal.set(true);
+  }
+
+  confirmEmergencyUnlock(): void {
+    if (this.emergencyUnlockReason.trim().length < 10) return;
+    this.acting.set(true);
+    this.taxPolicyService.emergencyUnlock(this.periodId, this.emergencyUnlockReason.trim()).subscribe({
+      next: (res) => {
+        this.acting.set(false);
+        if (res.success) {
+          this.showEmergencyUnlockModal.set(false);
+          this.loadData();
+          this.toastService.show('Đã mở khóa', 'Kỳ lương đã được mở khóa khẩn cấp.', 'warning');
+        }
+      },
+      error: (err) => {
+        this.acting.set(false);
+        this.toastService.show('Lỗi', err?.error?.message || 'Không thể mở khóa.', 'danger');
+      }
+    });
+  }
+
+  exportAccountingBankTransfer(): void {
+    this.taxPolicyService.exportAccountingBankTransfer(this.periodId).subscribe((blob) => this.downloadBlob(blob, `ChuyenKhoan_${this.periodId}.xlsx`));
+  }
+
+  exportTaxDeclaration(): void {
+    this.taxPolicyService.exportTaxDeclaration(this.periodId).subscribe((blob) => this.downloadBlob(blob, `ToKhaiTNCN_${this.periodId}.xlsx`));
+  }
+
+  exportInsuranceSummary(): void {
+    this.taxPolicyService.exportInsuranceSummary(this.periodId).subscribe((blob) => this.downloadBlob(blob, `TongHopBHXH_${this.periodId}.xlsx`));
+  }
+
+  private downloadBlob(blob: Blob, fileName: string): void {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 }

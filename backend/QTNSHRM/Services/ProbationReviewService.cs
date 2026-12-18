@@ -198,12 +198,12 @@ public class ProbationReviewService : IProbationReviewService
             ?? throw new NotFoundException("Không tìm thấy nhân viên.");
 
         if (!emp.Status.Equals("Probation", StringComparison.OrdinalIgnoreCase))
-            throw new AppException("Nhân viên này không ở trạng thái Thử việc (Probation).");
+            throw new BusinessValidationException("employeeId", "Nhân viên này không ở trạng thái Thử việc (Probation).");
 
         var hasOpen = await _db.ProbationReviews.AnyAsync(r =>
             r.EmployeeId == emp.Id && r.Status != "Approved" && r.Status != "Rejected", ct);
         if (hasOpen)
-            throw new AppException("Nhân viên này đang có một phiếu đánh giá thử việc chưa hoàn tất.");
+            throw new BusinessValidationException("employeeId", "Nhân viên này đang có một phiếu đánh giá thử việc chưa hoàn tất.");
 
         var reviewerUserId = request.ReviewerUserId ?? await ResolveReviewerUserIdAsync(emp, ct);
         var startDate = request.ProbationStartDate ?? emp.HireDate;
@@ -292,16 +292,20 @@ public class ProbationReviewService : IProbationReviewService
 
         var scores = new[] { request.Technical, request.Delivery, request.Proactivity, request.Teamwork, request.Compliance };
         if (scores.Any(s => s < 1 || s > 10))
-            throw new AppException("Điểm mỗi tiêu chí phải nằm trong thang từ 1 đến 10.");
+            throw new BusinessValidationException("scores", "Điểm mỗi tiêu chí phải nằm trong thang từ 1 đến 10.");
 
         var result = (request.Result ?? "").Trim();
         if (result is not ("Pass" or "Extend" or "Fail"))
-            throw new AppException("Kết quả đánh giá phải là Pass, Extend hoặc Fail.");
+            throw new BusinessValidationException("result", "Kết quả đánh giá phải là Pass, Extend hoặc Fail.");
 
         if (result == "Pass")
         {
             if ((request.ProposedBaseSalary ?? 0) <= 0 || (request.ProposedInsuranceSalary ?? 0) <= 0)
-                throw new AppException("Khi đề xuất Đạt (Pass), vui lòng nhập mức Lương cơ bản và Lương đóng BHXH đề xuất (> 0).");
+                throw new BusinessValidationException("proposedBaseSalary", "Khi đề xuất Đạt (Pass), vui lòng nhập mức Lương cơ bản và Lương đóng BHXH đề xuất (> 0).");
+        }
+        else if (result == "Extend" && request.ExtendDays is < 1 or > 60)
+        {
+            throw new BusinessValidationException("extendDays", "Số ngày gia hạn thử việc phải nằm trong khoảng từ 1 đến 60 ngày.");
         }
 
         var evalPayload = new ManagerEvaluationPayload(
@@ -404,6 +408,8 @@ public class ProbationReviewService : IProbationReviewService
                 throw new AppException("Lương chính thức và Lương đóng BHXH chốt cuối cùng phải lớn hơn 0.");
 
             var effectiveDate = request.OfficialEffectiveDate ?? review.ProbationEndDate.AddDays(1);
+            if (effectiveDate < review.ProbationStartDate)
+                throw new BusinessValidationException("officialEffectiveDate", "Ngày hiệu lực chính thức không được nhỏ hơn ngày bắt đầu thử việc.");
 
             var hasInitialHistory = await _db.EmployeeSalaryHistories.AnyAsync(h => h.EmployeeId == emp.Id, ct);
             if (!hasInitialHistory)

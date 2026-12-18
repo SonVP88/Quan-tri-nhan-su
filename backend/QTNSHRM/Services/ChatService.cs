@@ -430,11 +430,11 @@ public class ChatService : IChatService
         var userId = RequireUserId();
         var name = (request.Name ?? "").Trim();
         if (string.IsNullOrWhiteSpace(name))
-            throw new AppException("Vui lòng nhập tên nhóm chat.");
+            throw new BusinessValidationException("name", "Vui lòng nhập tên nhóm chat.");
 
         var memberIds = (request.MemberUserIds ?? []).Where(id => id > 0 && id != userId).Distinct().ToList();
-        if (memberIds.Count == 0)
-            throw new AppException("Nhóm chat cần ít nhất 1 thành viên khác ngoài bạn.");
+        if (memberIds.Count < 2)
+            throw new BusinessValidationException("memberUserIds", "Nhóm chat phải có tối thiểu 2 thành viên khác ngoài bạn.");
 
         var activeCount = await _db.Users.CountAsync(u => memberIds.Contains(u.Id) && u.IsActive, ct);
         if (activeCount != memberIds.Count)
@@ -967,7 +967,7 @@ public class ChatService : IChatService
         if (msg.IsRecalled)
             return ToMessageDto(msg);
         if ((DateTime.UtcNow - msg.CreatedAt).TotalMinutes > 5)
-            throw new AppException("Chỉ có thể thu hồi tin nhắn trong vòng 5 phút sau khi gửi.");
+            throw new BusinessValidationException("messageId", "Chỉ có thể thu hồi tin nhắn trong vòng 5 phút sau khi gửi.");
 
         msg.IsRecalled = true;
         msg.Content = "Tin nhắn đã được thu hồi";

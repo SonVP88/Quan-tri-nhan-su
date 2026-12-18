@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import {
   AlertTriangle,
   ArrowDown,
@@ -10,6 +11,7 @@ import {
   CalendarClock,
   Check,
   Clock,
+  Edit3,
   Eye,
   EyeOff,
   GitBranch,
@@ -28,7 +30,9 @@ import {
 } from 'lucide-angular';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../../core/models/auth.model';
-import { OfficeLocationItem } from '../../core/models/attendance-leave.model';
+import { AuthService } from '../../core/services/auth.service';
+import { TaxInsurancePolicyItem, TaxPolicyService } from '../../core/services/tax-policy.service';
+import { LeaveTypeConfigItem, OfficeLocationItem, UpsertLeaveTypeConfigPayload } from '../../core/models/attendance-leave.model';
 import {
   AiAgentService,
   AiGeneralSettings,
@@ -57,7 +61,7 @@ import {
   LarkSkeletonComponent
 } from '../../shared/lark-ui';
 
-type AdminTab = 'company' | 'rbac' | 'attendance' | 'approval' | 'payroll' | 'automation' | 'ai';
+type AdminTab = 'company' | 'rbac' | 'attendance' | 'leaveTypes' | 'approval' | 'payroll' | 'taxPolicies' | 'automation' | 'ai';
 
 interface AuditLogItem {
   id: number;
@@ -77,6 +81,7 @@ interface AuditLogItem {
   imports: [
     CommonModule,
     FormsModule,
+    TranslateModule,
     LucideAngularModule,
     LarkButtonComponent,
     LarkBadgeComponent,
@@ -95,7 +100,7 @@ interface AuditLogItem {
           </p>
         </div>
 
-        @if (activeTab() !== 'rbac') {
+        @if (activeTab() !== 'rbac' && activeTab() !== 'leaveTypes' && activeTab() !== 'taxPolicies') {
           <div class="flex items-center gap-3">
             @if (hasUnsavedChanges()) {
               <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-lark-warning">
@@ -114,7 +119,7 @@ interface AuditLogItem {
       <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden flex flex-col lg:flex-row min-h-[640px]">
         <!-- Vertical Sidebar (6 items) -->
         <aside class="lg:w-[250px] shrink-0 border-b lg:border-b-0 lg:border-r border-lark-border bg-lark-canvas/40 p-3 space-y-1">
-          @for (item of navTabs; track item.key) {
+          @for (item of visibleNavTabs(); track item.key) {
             <button
               type="button"
               (click)="switchTab(item.key)"
@@ -132,6 +137,162 @@ interface AuditLogItem {
           @if (loading()) {
             <lark-skeleton [rows]="6"></lark-skeleton>
           } @else {
+            @if (activeTab() === 'leaveTypes') {
+              <div class="space-y-4 text-[13px]">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-lark-border">
+                  <div>
+                    <h3 class="text-[15px] font-semibold text-lark-text">{{ 'LEAVE_TYPES.TAB_TITLE' | translate }}</h3>
+                    <p class="text-[12px] text-lark-subtext">{{ 'LEAVE_TYPES.SUBTITLE' | translate }}</p>
+                  </div>
+                  <lark-button variant="primary" (click)="openLeaveTypeDrawer(null)">
+                    <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+                    {{ 'LEAVE_TYPES.ADD_BTN' | translate }}
+                  </lark-button>
+                </div>
+
+                @if (loadingLeaveTypes()) {
+                  <lark-skeleton [rows]="5"></lark-skeleton>
+                } @else {
+                  <div class="overflow-x-auto border border-lark-border rounded-[8px]">
+                    <table class="w-full text-left border-collapse">
+                      <thead class="bg-lark-canvas/60 text-lark-subtext text-[12px]">
+                        <tr class="border-b border-lark-border">
+                          <th class="py-2.5 px-3">{{ 'LEAVE_TYPES.COL_NAME' | translate }}</th>
+                          <th class="py-2.5 px-3">{{ 'LEAVE_TYPES.COL_CODE' | translate }}</th>
+                          <th class="py-2.5 px-3">{{ 'LEAVE_TYPES.COL_MIN_UNIT' | translate }}</th>
+                          <th class="py-2.5 px-3">{{ 'LEAVE_TYPES.COL_COUNT_METHOD' | translate }}</th>
+                          <th class="py-2.5 px-3">{{ 'LEAVE_TYPES.COL_SCOPE' | translate }}</th>
+                          <th class="py-2.5 px-3">{{ 'LEAVE_TYPES.COL_PAID' | translate }}</th>
+                          <th class="py-2.5 px-3">{{ 'LEAVE_TYPES.COL_DOC' | translate }}</th>
+                          <th class="py-2.5 px-3 text-center">{{ 'LEAVE_TYPES.COL_STATUS' | translate }}</th>
+                          <th class="py-2.5 px-3 text-right">{{ 'LEAVE_TYPES.COL_ACTION' | translate }}</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-lark-border">
+                        @for (lt of adminLeaveTypes(); track lt.id) {
+                          <tr class="hover:bg-lark-canvas/40" [class.opacity-50]="!lt.isActive">
+                            <td class="py-2.5 px-3">
+                              <div class="font-medium text-lark-text">{{ lt.nameVi }}</div>
+                              <div class="text-[11px] text-lark-muted">{{ lt.nameEn }}</div>
+                            </td>
+                            <td class="py-2.5 px-3 font-mono text-[12px] text-lark-primary">{{ lt.code }}</td>
+                            <td class="py-2.5 px-3">{{ minUnitLabel(lt.minUnit) | translate }}</td>
+                            <td class="py-2.5 px-3 text-[12px]">
+                              {{ (lt.countMethod === 'CalendarDays' ? 'LEAVE_TYPES.COUNT_CALENDAR' : 'LEAVE_TYPES.COUNT_WORKING') | translate }}
+                            </td>
+                            <td class="py-2.5 px-3">
+                              <div class="flex flex-wrap gap-1">
+                                @if (lt.genderRestriction === 'Female') {
+                                  <lark-badge variant="warning">{{ 'LEAVE_TYPES.SCOPE_FEMALE' | translate }}</lark-badge>
+                                } @else if (lt.genderRestriction === 'Male') {
+                                  <lark-badge variant="info">{{ 'LEAVE_TYPES.SCOPE_MALE' | translate }}</lark-badge>
+                                }
+                                @if (!lt.allowProbation) {
+                                  <lark-badge variant="neutral">{{ 'LEAVE_TYPES.SCOPE_OFFICIAL_ONLY' | translate }}</lark-badge>
+                                }
+                                @if (lt.genderRestriction === 'All' && lt.allowProbation) {
+                                  <span class="text-[11px] text-lark-muted">{{ 'LEAVE_TYPES.SCOPE_ALL' | translate }}</span>
+                                }
+                              </div>
+                            </td>
+                            <td class="py-2.5 px-3">
+                              <lark-badge [variant]="lt.isPaid ? 'success' : 'neutral'">
+                                {{ (lt.isPaid ? 'LEAVE_TYPES.PAID_YES' : 'LEAVE_TYPES.PAID_NO') | translate }}
+                              </lark-badge>
+                            </td>
+                            <td class="py-2.5 px-3 text-[12px]">
+                              @if (lt.requireDocThresholdDays === null || lt.requireDocThresholdDays === undefined) {
+                                <span class="text-lark-muted">{{ 'LEAVE_TYPES.DOC_NONE' | translate }}</span>
+                              } @else if (lt.requireDocThresholdDays === 0) {
+                                <span class="text-lark-warning font-medium">{{ 'LEAVE_TYPES.DOC_ALWAYS' | translate }}</span>
+                              } @else {
+                                <span class="text-lark-primary font-medium">{{ 'LEAVE_TYPES.DOC_THRESHOLD' | translate:{ days: lt.requireDocThresholdDays } }}</span>
+                              }
+                            </td>
+                            <td class="py-2.5 px-3 text-center">
+                              <input
+                                type="checkbox"
+                                [checked]="lt.isActive"
+                                [disabled]="togglingLeaveTypeId() === lt.id"
+                                (change)="toggleLeaveType(lt)"
+                                class="w-4 h-4 accent-lark-primary cursor-pointer"
+                              />
+                            </td>
+                            <td class="py-2.5 px-3 text-right">
+                              <button
+                                type="button"
+                                (click)="openLeaveTypeDrawer(lt)"
+                                class="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-lark-border text-[12px] text-lark-primary hover:bg-lark-light"
+                              >
+                                <lucide-icon [img]="EditIcon" class="w-3.5 h-3.5"></lucide-icon>
+                                {{ 'COMMON.EDIT' | translate }}
+                              </button>
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                }
+              </div>
+            }
+
+            @if (activeTab() === 'taxPolicies') {
+              <div class="space-y-4 text-[13px]">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-lark-border">
+                  <div>
+                    <h3 class="text-[15px] font-semibold text-lark-text">Chính sách Thuế TNCN &amp; BHXH theo phiên bản</h3>
+                    <p class="text-[12px] text-lark-subtext">
+                      @if (isSuperAdmin()) {
+                        Chỉ SuperAdmin được tạo phiên bản mới. Phiên bản đã dùng tính lương bị khóa chỉnh sửa.
+                      } @else {
+                        Chế độ chỉ đọc (Read-only) dành cho Kế toán tiền lương.
+                      }
+                    </p>
+                  </div>
+                  @if (isSuperAdmin()) {
+                    <lark-button variant="primary" (click)="openNewTaxPolicyDrawer()">
+                      <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+                      Tạo phiên bản mới
+                    </lark-button>
+                  }
+                </div>
+
+                <div class="overflow-x-auto border border-lark-border rounded-[8px]">
+                  <table class="w-full text-left border-collapse">
+                    <thead class="bg-lark-canvas/60 text-lark-subtext text-[12px]">
+                      <tr>
+                        <th class="py-2.5 px-3 border-b border-lark-border">Phiên bản</th>
+                        <th class="py-2.5 px-3 border-b border-lark-border">Hiệu lực từ</th>
+                        <th class="py-2.5 px-3 border-b border-lark-border text-right">Giảm trừ BT / NPT</th>
+                        <th class="py-2.5 px-3 border-b border-lark-border text-right">Trần BHXH / BHTN</th>
+                        <th class="py-2.5 px-3 border-b border-lark-border">Trạng thái</th>
+                        <th class="py-2.5 px-3 border-b border-lark-border text-right">Chi tiết</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (p of taxPolicies(); track p.id; let idx = $index) {
+                        <tr class="border-b border-lark-border last:border-b-0 hover:bg-lark-rowHover/50">
+                          <td class="py-2.5 px-3 font-medium text-lark-text">{{ p.versionName }}</td>
+                          <td class="py-2.5 px-3">{{ p.effectiveFrom }}</td>
+                          <td class="py-2.5 px-3 text-right">{{ p.personalDeduction | number:'1.0-0' }} / {{ p.dependentDeduction | number:'1.0-0' }}</td>
+                          <td class="py-2.5 px-3 text-right">{{ p.socialInsuranceCap | number:'1.0-0' }} / {{ p.unemploymentInsuranceCap | number:'1.0-0' }}</td>
+                          <td class="py-2.5 px-3">
+                            <lark-badge [variant]="idx === 0 ? 'success' : 'neutral'">
+                              {{ idx === 0 ? 'Đang áp dụng' : 'Đã khóa lịch sử 🔒' }}
+                            </lark-badge>
+                          </td>
+                          <td class="py-2.5 px-3 text-right">
+                            <button type="button" (click)="selectedTaxPolicy.set(p)" class="text-lark-primary hover:underline font-medium">Xem chi tiết</button>
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            }
+
             <!-- TAB 1: Doanh nghiệp & Email -->
             @if (activeTab() === 'company') {
               <div class="space-y-6 max-w-4xl text-[13px]">
@@ -1383,15 +1544,256 @@ interface AuditLogItem {
           </div>
         }
       </lark-drawer>
+
+      <!-- Tax Policy Detail / Create Drawer (640px) -->
+      <lark-drawer
+        [open]="!!selectedTaxPolicy() || showCreateTaxPolicyDrawer()"
+        [title]="showCreateTaxPolicyDrawer() ? 'Tạo phiên bản Chính sách Thuế & BHXH mới' : ('Chi tiết phiên bản: ' + (selectedTaxPolicy()?.versionName || ''))"
+        size="640px"
+        (closed)="selectedTaxPolicy.set(null); showCreateTaxPolicyDrawer.set(false)"
+      >
+        @if (showCreateTaxPolicyDrawer()) {
+          <div class="space-y-4 text-[13px]">
+            <div class="flex justify-end">
+              <lark-button variant="secondary" size="sm" (click)="cloneCurrentTaxPolicy()">Nhân bản từ phiên bản hiện tại</lark-button>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-medium mb-1">Tên phiên bản *</label>
+                <input [(ngModel)]="taxPolicyForm.versionName" placeholder="VD: TT111-2026-Update" class="w-full px-3 border border-lark-border" />
+              </div>
+              <div>
+                <label class="block font-medium mb-1">Hiệu lực từ *</label>
+                <input type="date" [(ngModel)]="taxPolicyForm.effectiveFrom" class="w-full px-3 border border-lark-border" />
+              </div>
+              <div>
+                <label class="block font-medium mb-1">Giảm trừ bản thân</label>
+                <input type="number" [(ngModel)]="taxPolicyForm.personalDeduction" class="w-full px-3 border border-lark-border" />
+              </div>
+              <div>
+                <label class="block font-medium mb-1">Giảm trừ NPT</label>
+                <input type="number" [(ngModel)]="taxPolicyForm.dependentDeduction" class="w-full px-3 border border-lark-border" />
+              </div>
+              <div>
+                <label class="block font-medium mb-1">Ngưỡng thuế vãng lai</label>
+                <input type="number" [(ngModel)]="taxPolicyForm.flatTaxThreshold" class="w-full px-3 border border-lark-border" />
+              </div>
+              <div>
+                <label class="block font-medium mb-1">Thuế suất vãng lai (%)</label>
+                <input type="number" [(ngModel)]="taxPolicyForm.flatTaxRate" class="w-full px-3 border border-lark-border" />
+              </div>
+              <div>
+                <label class="block font-medium mb-1">Trần BHXH / BHYT</label>
+                <input type="number" [(ngModel)]="taxPolicyForm.socialInsuranceCap" class="w-full px-3 border border-lark-border" />
+              </div>
+              <div>
+                <label class="block font-medium mb-1">Trần BHTN</label>
+                <input type="number" [(ngModel)]="taxPolicyForm.unemploymentInsuranceCap" class="w-full px-3 border border-lark-border" />
+              </div>
+              <div>
+                <label class="block font-medium mb-1">Miễn thuế Ăn trưa</label>
+                <input type="number" [(ngModel)]="taxPolicyForm.lunchAllowanceTaxFreeCap" class="w-full px-3 border border-lark-border" />
+              </div>
+              <div>
+                <label class="block font-medium mb-1">Miễn thuế Điện thoại</label>
+                <input type="number" [(ngModel)]="taxPolicyForm.phoneAllowanceTaxFreeCap" class="w-full px-3 border border-lark-border" />
+              </div>
+            </div>
+            <div class="p-3 rounded-[8px] border border-lark-border space-y-2">
+              <div class="font-semibold">Biểu thuế lũy tiến từng phần (JSON)</div>
+              <textarea rows="4" [(ngModel)]="taxPolicyForm.taxBracketsJson" class="w-full p-2 rounded border border-lark-border font-mono text-[11.5px]"></textarea>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div class="p-3 rounded-[8px] border border-lark-border space-y-1.5">
+                <div class="font-semibold">Tỷ lệ NV đóng (JSON)</div>
+                <textarea rows="2" [(ngModel)]="taxPolicyForm.employeeRatesJson" class="w-full p-2 rounded border border-lark-border font-mono text-[11.5px]"></textarea>
+              </div>
+              <div class="p-3 rounded-[8px] border border-lark-border space-y-1.5">
+                <div class="font-semibold">Tỷ lệ DN đóng (JSON)</div>
+                <textarea rows="2" [(ngModel)]="taxPolicyForm.employerRatesJson" class="w-full p-2 rounded border border-lark-border font-mono text-[11.5px]"></textarea>
+              </div>
+            </div>
+          </div>
+        } @else {
+          @if (selectedTaxPolicy(); as tp) {
+          <div class="space-y-3 text-[13px]">
+            <div class="grid grid-cols-2 gap-3 p-3.5 rounded-[8px] bg-lark-canvas/40 border border-lark-border">
+              <div><span class="text-lark-muted">Hiệu lực từ:</span> <strong>{{ tp.effectiveFrom }}</strong></div>
+              <div><span class="text-lark-muted">Giảm trừ BT:</span> <strong>{{ tp.personalDeduction | number:'1.0-0' }} ₫</strong></div>
+              <div><span class="text-lark-muted">Giảm trừ NPT:</span> <strong>{{ tp.dependentDeduction | number:'1.0-0' }} ₫</strong></div>
+              <div><span class="text-lark-muted">Thuế vãng lai:</span> <strong>{{ tp.flatTaxRate }}% (>= {{ tp.flatTaxThreshold | number:'1.0-0' }} ₫)</strong></div>
+              <div><span class="text-lark-muted">Trần BHXH/BHYT:</span> <strong>{{ tp.socialInsuranceCap | number:'1.0-0' }} ₫</strong></div>
+              <div><span class="text-lark-muted">Trần BHTN:</span> <strong>{{ tp.unemploymentInsuranceCap | number:'1.0-0' }} ₫</strong></div>
+            </div>
+            <div>
+              <div class="font-semibold mb-1">Biểu thuế lũy tiến</div>
+              <pre class="p-3 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[11.5px] overflow-x-auto">{{ formatJson(tp.taxBracketsJson) }}</pre>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <div class="font-semibold mb-1">NV đóng</div>
+                <pre class="p-2.5 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[11.5px]">{{ formatJson(tp.employeeRatesJson) }}</pre>
+              </div>
+              <div>
+                <div class="font-semibold mb-1">DN đóng</div>
+                <pre class="p-2.5 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[11.5px]">{{ formatJson(tp.employerRatesJson) }}</pre>
+              </div>
+            </div>
+          </div>
+          }
+        }
+        @if (showCreateTaxPolicyDrawer()) {
+          <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
+            <lark-button variant="secondary" (click)="showCreateTaxPolicyDrawer.set(false)">Hủy</lark-button>
+            <lark-button variant="primary" [loading]="saving()" (click)="submitCreateTaxPolicy()">Lưu phiên bản mới</lark-button>
+          </div>
+        }
+      </lark-drawer>
+
+      <!-- Drawer Tạo/Sửa Loại nghỉ phép (4 nhóm chuẩn Lark) -->
+      <lark-drawer
+        [open]="showLeaveTypeDrawer()"
+        [title]="(editingLeaveTypeId() ? 'LEAVE_TYPES.EDIT_TITLE' : 'LEAVE_TYPES.CREATE_TITLE') | translate"
+        width="560px"
+        (closed)="showLeaveTypeDrawer.set(false)"
+      >
+        <div class="space-y-5 text-[13px]">
+          <!-- Nhóm 1: Thông tin & Phạm vi -->
+          <div class="border border-lark-border rounded-[8px] p-4 space-y-3 bg-lark-canvas/30">
+            <div class="font-semibold text-lark-text">{{ 'LEAVE_TYPES.SEC_1_TITLE' | translate }}</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[12px] font-medium text-lark-subtext mb-1">{{ 'LEAVE_TYPES.NAME_VI' | translate }} *</label>
+                <input [(ngModel)]="leaveTypeForm.nameVi" class="w-full h-9 px-3 rounded border border-lark-border bg-white text-[13px]" />
+              </div>
+              <div>
+                <label class="block text-[12px] font-medium text-lark-subtext mb-1">{{ 'LEAVE_TYPES.NAME_EN' | translate }} *</label>
+                <input [(ngModel)]="leaveTypeForm.nameEn" class="w-full h-9 px-3 rounded border border-lark-border bg-white text-[13px]" />
+              </div>
+              <div>
+                <label class="block text-[12px] font-medium text-lark-subtext mb-1">{{ 'LEAVE_TYPES.CODE_LABEL' | translate }} *</label>
+                <input [(ngModel)]="leaveTypeForm.code" [disabled]="!!editingLeaveTypeId()" class="w-full h-9 px-3 rounded border border-lark-border bg-white font-mono text-[13px] disabled:bg-lark-canvas" />
+              </div>
+              <div>
+                <label class="block text-[12px] font-medium text-lark-subtext mb-1">{{ 'LEAVE_TYPES.GENDER_LABEL' | translate }}</label>
+                <select [(ngModel)]="leaveTypeForm.genderRestriction" class="w-full h-9 px-3 rounded border border-lark-border bg-white text-[13px]">
+                  <option value="All">{{ 'LEAVE_TYPES.SCOPE_ALL' | translate }}</option>
+                  <option value="Female">{{ 'LEAVE_TYPES.SCOPE_FEMALE' | translate }}</option>
+                  <option value="Male">{{ 'LEAVE_TYPES.SCOPE_MALE' | translate }}</option>
+                </select>
+              </div>
+            </div>
+            <label class="flex items-center gap-2 cursor-pointer pt-1">
+              <input type="checkbox" [(ngModel)]="leaveTypeForm.allowProbation" class="w-4 h-4 accent-lark-primary" />
+              <span class="text-[12.5px] text-lark-text">{{ 'LEAVE_TYPES.ALLOW_PROBATION' | translate }}</span>
+            </label>
+          </div>
+
+          <!-- Nhóm 2: Đơn vị & Cách tính -->
+          <div class="border border-lark-border rounded-[8px] p-4 space-y-3 bg-lark-canvas/30">
+            <div class="font-semibold text-lark-text">{{ 'LEAVE_TYPES.SEC_2_TITLE' | translate }}</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[12px] font-medium text-lark-subtext mb-1">{{ 'LEAVE_TYPES.MIN_UNIT_LABEL' | translate }}</label>
+                <select [(ngModel)]="leaveTypeForm.minUnit" class="w-full h-9 px-3 rounded border border-lark-border bg-white text-[13px]">
+                  <option value="Day">{{ 'LEAVE_TYPES.UNIT_DAY' | translate }}</option>
+                  <option value="HalfDay">{{ 'LEAVE_TYPES.UNIT_HALF_DAY' | translate }}</option>
+                  <option value="Hour">{{ 'LEAVE_TYPES.UNIT_HOUR' | translate }}</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[12px] font-medium text-lark-subtext mb-1">{{ 'LEAVE_TYPES.COUNT_METHOD_LABEL' | translate }}</label>
+                <select [(ngModel)]="leaveTypeForm.countMethod" class="w-full h-9 px-3 rounded border border-lark-border bg-white text-[13px]">
+                  <option value="WorkingDays">{{ 'LEAVE_TYPES.COUNT_WORKING' | translate }}</option>
+                  <option value="CalendarDays">{{ 'LEAVE_TYPES.COUNT_CALENDAR' | translate }}</option>
+                </select>
+              </div>
+            </div>
+            <label class="flex items-center gap-2 cursor-pointer pt-1">
+              <input type="checkbox" [(ngModel)]="leaveTypeForm.isPaid" class="w-4 h-4 accent-lark-primary" />
+              <span class="text-[12.5px] text-lark-text">{{ 'LEAVE_TYPES.IS_PAID_LABEL' | translate }}</span>
+            </label>
+          </div>
+
+          <!-- Nhóm 3: Quỹ phép & Hạn mức -->
+          <div class="border border-lark-border rounded-[8px] p-4 space-y-3 bg-lark-canvas/30">
+            <div class="font-semibold text-lark-text">{{ 'LEAVE_TYPES.SEC_3_TITLE' | translate }}</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[12px] font-medium text-lark-subtext mb-1">{{ 'LEAVE_TYPES.BALANCE_TYPE' | translate }}</label>
+                <select
+                  [(ngModel)]="leaveTypeForm.balanceType"
+                  (ngModelChange)="leaveTypeForm.deductsLeaveBalance = $event !== 'None'"
+                  class="w-full h-9 px-3 rounded border border-lark-border bg-white text-[13px]"
+                >
+                  <option value="None">{{ 'LEAVE_TYPES.BAL_NONE' | translate }}</option>
+                  <option value="Annual">{{ 'LEAVE_TYPES.BAL_ANNUAL' | translate }}</option>
+                  <option value="Compensatory">{{ 'LEAVE_TYPES.BAL_COMP' | translate }}</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[12px] font-medium text-lark-subtext mb-1">{{ 'LEAVE_TYPES.RETRO_DAYS' | translate }}</label>
+                <input type="number" min="0" [(ngModel)]="leaveTypeForm.allowRetroactiveDays" class="w-full h-9 px-3 rounded border border-lark-border bg-white text-[13px]" />
+              </div>
+              <div>
+                <label class="block text-[12px] font-medium text-lark-subtext mb-1">{{ 'LEAVE_TYPES.MAX_PER_REQUEST' | translate }}</label>
+                <input type="number" min="0" step="0.5" [(ngModel)]="leaveTypeForm.maxDaysPerRequest" class="w-full h-9 px-3 rounded border border-lark-border bg-white text-[13px]" />
+              </div>
+              <div>
+                <label class="block text-[12px] font-medium text-lark-subtext mb-1">{{ 'LEAVE_TYPES.MAX_PER_YEAR' | translate }}</label>
+                <input type="number" min="0" step="0.5" [(ngModel)]="leaveTypeForm.maxDaysPerYear" class="w-full h-9 px-3 rounded border border-lark-border bg-white text-[13px]" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Nhóm 4: Chứng từ đính kèm -->
+          <div class="border border-lark-border rounded-[8px] p-4 space-y-2.5 bg-lark-canvas/30">
+            <div class="font-semibold text-lark-text">{{ 'LEAVE_TYPES.SEC_4_TITLE' | translate }}</div>
+            <div class="space-y-2">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input type="radio" name="docRuleMode" value="none" [(ngModel)]="leaveTypeDocMode" class="accent-lark-primary" />
+                <span>{{ 'LEAVE_TYPES.DOC_RULE_NONE' | translate }}</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input type="radio" name="docRuleMode" value="always" [(ngModel)]="leaveTypeDocMode" class="accent-lark-primary" />
+                <span>{{ 'LEAVE_TYPES.DOC_RULE_ALWAYS' | translate }}</span>
+              </label>
+              <div class="flex items-center gap-3">
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input type="radio" name="docRuleMode" value="threshold" [(ngModel)]="leaveTypeDocMode" class="accent-lark-primary" />
+                  <span>{{ 'LEAVE_TYPES.DOC_RULE_THRESHOLD' | translate }}</span>
+                </label>
+                @if (leaveTypeDocMode === 'threshold') {
+                  <input
+                    type="number"
+                    min="0.5"
+                    step="0.5"
+                    [(ngModel)]="leaveTypeDocThreshold"
+                    class="w-24 h-8 px-2.5 rounded border border-lark-border bg-white text-[13px]"
+                  />
+                }
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div drawer-footer class="flex items-center justify-end gap-2">
+          <lark-button variant="secondary" [disabled]="savingLeaveType()" (click)="showLeaveTypeDrawer.set(false)">{{ 'COMMON.CANCEL' | translate }}</lark-button>
+          <lark-button variant="primary" [loading]="savingLeaveType()" [disabled]="savingLeaveType()" (click)="submitLeaveType()">{{ 'COMMON.SAVE' | translate }}</lark-button>
+        </div>
+      </lark-drawer>
     </div>
   `
 })
 export class SystemSettingsComponent implements OnInit {
   private readonly http = inject(HttpClient);
+  private readonly authService = inject(AuthService);
+  private readonly taxPolicyService = inject(TaxPolicyService);
   private readonly adminSettingsService = inject(AdminSettingsService);
   private readonly attendanceService = inject(AttendanceLeaveService);
   private readonly aiAgentService = inject(AiAgentService);
   private readonly toastService = inject(ToastService);
+  private readonly translate = inject(TranslateService);
 
   readonly SaveIcon = Save;
   readonly AlertIcon = AlertTriangle;
@@ -1400,6 +1802,7 @@ export class SystemSettingsComponent implements OnInit {
   readonly UploadIcon = Upload;
   readonly TrashIcon = Trash2;
   readonly PlusIcon = Plus;
+  readonly EditIcon = Edit3;
   readonly ArrowUpIcon = ArrowUp;
   readonly ArrowDownIcon = ArrowDown;
   readonly EyeIcon = Eye;
@@ -1409,11 +1812,66 @@ export class SystemSettingsComponent implements OnInit {
     { key: 'company', label: 'Doanh nghiệp & Email', icon: Building2 },
     { key: 'rbac', label: 'Phân quyền & Vai trò', icon: Shield },
     { key: 'attendance', label: 'Chấm công, Lễ & Wi-Fi', icon: Wifi },
+    { key: 'leaveTypes', label: 'Loại nghỉ phép (Leave Types)', icon: CalendarClock },
     { key: 'approval', label: 'Luồng Phê duyệt', icon: GitBranch },
     { key: 'payroll', label: 'Lương, Bảo hiểm & Thuế', icon: Wallet },
+    { key: 'taxPolicies', label: 'Chính sách Thuế & BHXH', icon: Shield },
     { key: 'automation', label: 'Tự động hóa & Audit', icon: History },
     { key: 'ai', label: 'Cấu hình AI Agent', icon: Sparkles }
   ];
+
+  readonly isSuperAdmin = computed(() => this.authService.userRole() === 'SuperAdmin');
+  readonly visibleNavTabs = computed(() => {
+    const role = this.authService.userRole();
+    if (role === 'SuperAdmin') return this.navTabs;
+    if (role === 'Accountant' || role === 'CB') return this.navTabs.filter((t) => t.key === 'taxPolicies');
+    return this.navTabs.filter((t) => t.key !== 'taxPolicies');
+  });
+
+  readonly taxPolicies = signal<TaxInsurancePolicyItem[]>([]);
+  readonly selectedTaxPolicy = signal<TaxInsurancePolicyItem | null>(null);
+  readonly showCreateTaxPolicyDrawer = signal(false);
+
+  readonly adminLeaveTypes = signal<LeaveTypeConfigItem[]>([]);
+  readonly loadingLeaveTypes = signal(false);
+  readonly savingLeaveType = signal(false);
+  readonly togglingLeaveTypeId = signal<number | null>(null);
+  readonly showLeaveTypeDrawer = signal(false);
+  readonly editingLeaveTypeId = signal<number | null>(null);
+  leaveTypeDocMode: 'none' | 'always' | 'threshold' = 'none';
+  leaveTypeDocThreshold = 1;
+  leaveTypeForm: UpsertLeaveTypeConfigPayload = {
+    code: '',
+    nameVi: '',
+    nameEn: '',
+    minUnit: 'HalfDay',
+    countMethod: 'WorkingDays',
+    isPaid: true,
+    deductsLeaveBalance: false,
+    balanceType: 'None',
+    allowProbation: true,
+    genderRestriction: 'All',
+    maxDaysPerRequest: null,
+    maxDaysPerYear: null,
+    requireDocThresholdDays: null,
+    allowRetroactiveDays: 7,
+    displayOrder: 20
+  };
+  taxPolicyForm = {
+    versionName: '',
+    effectiveFrom: new Date().toISOString().slice(0, 10),
+    personalDeduction: 11_000_000,
+    dependentDeduction: 4_400_000,
+    flatTaxThreshold: 2_000_000,
+    flatTaxRate: 10,
+    lunchAllowanceTaxFreeCap: 730_000,
+    phoneAllowanceTaxFreeCap: 500_000,
+    socialInsuranceCap: 46_800_000,
+    unemploymentInsuranceCap: 99_200_000,
+    taxBracketsJson: '[]',
+    employeeRatesJson: '{"bhxh":0.08,"bhyt":0.015,"bhtn":0.01}',
+    employerRatesJson: '{"bhxh":0.175,"bhyt":0.03,"bhtn":0.01,"unionFee":0.02}'
+  };
 
   readonly permissionRows = [
     { moduleName: 'Core HR (Nhân viên & Org)', viewPerm: 'employees.view', managePerm: 'employees.manage', approvePerm: null },
@@ -1503,6 +1961,13 @@ export class SystemSettingsComponent implements OnInit {
   };
 
   ngOnInit(): void {
+    const role = this.authService.userRole();
+    if (role === 'Accountant' || role === 'CB') {
+      this.activeTab.set('taxPolicies');
+      this.loading.set(false);
+      this.loadTaxPolicies();
+      return;
+    }
     this.loadAllSettings();
     this.loadAiSettings();
   }
@@ -1515,7 +1980,190 @@ export class SystemSettingsComponent implements OnInit {
     this.activeTab.set(tab);
     if (tab === 'rbac' && this.roles().length === 0) this.loadRoles();
     if (tab === 'attendance' && this.offices().length === 0) this.loadOffices();
+    if (tab === 'leaveTypes') this.loadAdminLeaveTypes();
     if (tab === 'automation' && this.auditLogs().length === 0) this.loadAuditLogs();
+    if (tab === 'taxPolicies') this.loadTaxPolicies();
+  }
+
+  minUnitLabel(unit: string): string {
+    if (unit === 'Day') return 'LEAVE_TYPES.UNIT_DAY';
+    if (unit === 'Hour') return 'LEAVE_TYPES.UNIT_HOUR';
+    return 'LEAVE_TYPES.UNIT_HALF_DAY';
+  }
+
+  loadAdminLeaveTypes(): void {
+    this.loadingLeaveTypes.set(true);
+    this.attendanceService.getAdminLeaveTypes().subscribe({
+      next: (res) => {
+        this.loadingLeaveTypes.set(false);
+        if (res.success && res.data) this.adminLeaveTypes.set(res.data);
+      },
+      error: () => this.loadingLeaveTypes.set(false)
+    });
+  }
+
+  openLeaveTypeDrawer(item: LeaveTypeConfigItem | null): void {
+    if (item) {
+      this.editingLeaveTypeId.set(item.id);
+      this.leaveTypeForm = {
+        code: item.code,
+        nameVi: item.nameVi,
+        nameEn: item.nameEn,
+        minUnit: item.minUnit,
+        countMethod: item.countMethod,
+        isPaid: item.isPaid,
+        deductsLeaveBalance: item.deductsLeaveBalance,
+        balanceType: item.balanceType,
+        allowProbation: item.allowProbation,
+        genderRestriction: item.genderRestriction,
+        maxDaysPerRequest: item.maxDaysPerRequest ?? null,
+        maxDaysPerYear: item.maxDaysPerYear ?? null,
+        requireDocThresholdDays: item.requireDocThresholdDays ?? null,
+        allowRetroactiveDays: item.allowRetroactiveDays,
+        displayOrder: item.displayOrder
+      };
+      if (item.requireDocThresholdDays === null || item.requireDocThresholdDays === undefined) {
+        this.leaveTypeDocMode = 'none';
+        this.leaveTypeDocThreshold = 1;
+      } else if (item.requireDocThresholdDays === 0) {
+        this.leaveTypeDocMode = 'always';
+        this.leaveTypeDocThreshold = 1;
+      } else {
+        this.leaveTypeDocMode = 'threshold';
+        this.leaveTypeDocThreshold = item.requireDocThresholdDays;
+      }
+    } else {
+      this.editingLeaveTypeId.set(null);
+      this.leaveTypeDocMode = 'none';
+      this.leaveTypeDocThreshold = 1;
+      this.leaveTypeForm = {
+        code: '',
+        nameVi: '',
+        nameEn: '',
+        minUnit: 'HalfDay',
+        countMethod: 'WorkingDays',
+        isPaid: true,
+        deductsLeaveBalance: false,
+        balanceType: 'None',
+        allowProbation: true,
+        genderRestriction: 'All',
+        maxDaysPerRequest: null,
+        maxDaysPerYear: null,
+        requireDocThresholdDays: null,
+        allowRetroactiveDays: 7,
+        displayOrder: (this.adminLeaveTypes().length || 10) + 1
+      };
+    }
+    this.showLeaveTypeDrawer.set(true);
+  }
+
+  submitLeaveType(): void {
+    if (!this.leaveTypeForm.code.trim() || !this.leaveTypeForm.nameVi.trim() || !this.leaveTypeForm.nameEn.trim()) {
+      this.toastService.show('Lỗi', this.translate.instant('VALIDATION.REQUIRED'), 'danger');
+      return;
+    }
+    const payload: UpsertLeaveTypeConfigPayload = {
+      ...this.leaveTypeForm,
+      code: this.leaveTypeForm.code.trim(),
+      nameVi: this.leaveTypeForm.nameVi.trim(),
+      nameEn: this.leaveTypeForm.nameEn.trim(),
+      deductsLeaveBalance: this.leaveTypeForm.balanceType !== 'None',
+      requireDocThresholdDays:
+        this.leaveTypeDocMode === 'none'
+          ? null
+          : this.leaveTypeDocMode === 'always'
+            ? 0
+            : Number(this.leaveTypeDocThreshold || 1)
+    };
+    this.savingLeaveType.set(true);
+    const id = this.editingLeaveTypeId();
+    const obs = id
+      ? this.attendanceService.updateAdminLeaveType(id, payload)
+      : this.attendanceService.createAdminLeaveType(payload);
+    obs.subscribe({
+      next: (res) => {
+        this.savingLeaveType.set(false);
+        if (res.success) {
+          this.toastService.show('Thành công', this.translate.instant('LEAVE_TYPES.SAVED_MSG'), 'success');
+          this.showLeaveTypeDrawer.set(false);
+          this.loadAdminLeaveTypes();
+        }
+      },
+      error: (err) => {
+        this.savingLeaveType.set(false);
+        this.toastService.show('Lỗi', err?.error?.message ?? this.translate.instant('VALIDATION.INVALID'), 'danger');
+      }
+    });
+  }
+
+  toggleLeaveType(item: LeaveTypeConfigItem): void {
+    this.togglingLeaveTypeId.set(item.id);
+    this.attendanceService.toggleAdminLeaveType(item.id).subscribe({
+      next: (res) => {
+        this.togglingLeaveTypeId.set(null);
+        if (res.success && res.data) {
+          this.adminLeaveTypes.update((list) => list.map((x) => (x.id === item.id ? res.data! : x)));
+          this.toastService.show('Thành công', this.translate.instant('LEAVE_TYPES.TOGGLED_MSG'), 'success');
+        }
+      },
+      error: () => this.togglingLeaveTypeId.set(null)
+    });
+  }
+
+  loadTaxPolicies(): void {
+    this.taxPolicyService.getPolicies().subscribe({
+      next: (res) => {
+        if (res.success && res.data) this.taxPolicies.set(res.data);
+      }
+    });
+  }
+
+  openNewTaxPolicyDrawer(): void {
+    this.selectedTaxPolicy.set(null);
+    this.cloneCurrentTaxPolicy();
+    this.showCreateTaxPolicyDrawer.set(true);
+  }
+
+  cloneCurrentTaxPolicy(): void {
+    const cur = this.taxPolicies()[0];
+    if (!cur) return;
+    this.taxPolicyForm = {
+      versionName: `${cur.versionName}-Copy`,
+      effectiveFrom: new Date().toISOString().slice(0, 10),
+      personalDeduction: cur.personalDeduction,
+      dependentDeduction: cur.dependentDeduction,
+      flatTaxThreshold: cur.flatTaxThreshold,
+      flatTaxRate: cur.flatTaxRate,
+      lunchAllowanceTaxFreeCap: cur.lunchAllowanceTaxFreeCap,
+      phoneAllowanceTaxFreeCap: cur.phoneAllowanceTaxFreeCap,
+      socialInsuranceCap: cur.socialInsuranceCap,
+      unemploymentInsuranceCap: cur.unemploymentInsuranceCap,
+      taxBracketsJson: cur.taxBracketsJson,
+      employeeRatesJson: cur.employeeRatesJson,
+      employerRatesJson: cur.employerRatesJson
+    };
+  }
+
+  submitCreateTaxPolicy(): void {
+    if (!this.taxPolicyForm.versionName.trim()) {
+      this.toastService.show('Thiếu thông tin', 'Vui lòng nhập tên phiên bản chính sách.', 'warning');
+      return;
+    }
+    this.saving.set(true);
+    this.taxPolicyService.createPolicy(this.taxPolicyForm).subscribe({
+      next: (res) => {
+        this.saving.set(false);
+        if (res.success) {
+          this.showCreateTaxPolicyDrawer.set(false);
+          this.toastService.show('Thành công', res.message || 'Đã tạo phiên bản chính sách mới.', 'success');
+          this.loadTaxPolicies();
+        }
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.toastService.show('Lỗi', err?.error?.message || 'Không thể tạo chính sách.', 'danger');
+      }
+    });
   }
 
   loadAllSettings(): void {

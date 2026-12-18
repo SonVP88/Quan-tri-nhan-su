@@ -97,7 +97,7 @@ public class ApprovalServiceTests
             TotalDays: 3m
         ));
 
-        await Assert.ThrowsAsync<AppException>(() => service.CreateAsync(new CreateApprovalRequestDto(
+        await Assert.ThrowsAnyAsync<AppException>(() => service.CreateAsync(new CreateApprovalRequestDto(
             RequestType: "Leave",
             Title: "Đơn trùng",
             Reason: "Test",
@@ -208,7 +208,8 @@ public class ApprovalServiceTests
             RequestType: "Payment",
             Title: $"Thanh toán {amount:N0}",
             Reason: "Chi phí dự án",
-            TotalAmount: amount
+            TotalAmount: amount,
+            Items: new[] { new ExpenseLineItemDto("Hạng mục dự án", 1, amount, amount) }
         ));
 
         Assert.Equal("Finance", created.Category);
@@ -222,13 +223,14 @@ public class ApprovalServiceTests
         using var ctx = TestDbFactory.CreateInMemoryContext();
         var devService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 3, EmployeeId = 3, Role = "Employee" });
         var mgrService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 2, EmployeeId = 2, Role = "Manager" });
-        var cbService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 4, EmployeeId = 4, Role = "CB" });
+        var cbService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 4, EmployeeId = 4, Role = "CB", Permissions = new[] { QTNSHRM.Common.Permissions.PayrollManage } });
 
         var created = await devService.CreateAsync(new CreateApprovalRequestDto(
             RequestType: "Reimbursement",
             Title: "Hoàn ứng tiếp khách",
             Reason: "Tiếp khách hàng",
-            Items: new[] { new ExpenseLineItemDto("Ăn trưa", 2, 1_500_000m, 3_000_000m) }
+            Items: new[] { new ExpenseLineItemDto("Ăn trưa", 2, 1_500_000m, 3_000_000m) },
+            Attachments: new[] { new AttachmentItemDto("receipt.png", "/uploads/receipt.png", 1024, "image/png") }
         ));
 
         Assert.Equal(3_000_000m, created.TotalAmount);

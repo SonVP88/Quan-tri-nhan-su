@@ -6,6 +6,9 @@ import { Download, LucideAngularModule, MoreHorizontal, Plus, Search, Upload, X 
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { ToastService } from '../../core/services/toast.service';
+import { FieldErrorComponent } from '../../shared/components/field-error/field-error.component';
+import { applyServerValidationErrors } from '../../shared/validators/form-error.helper';
+import { insuranceSalaryValidator, vnPhoneValidator } from '../../shared/validators/hrm-validators';
 import {
   Department,
   EmployeeListItem,
@@ -30,6 +33,7 @@ import {
     FormsModule,
     ReactiveFormsModule,
     LucideAngularModule,
+    FieldErrorComponent,
     LarkButtonComponent,
     LarkBadgeComponent,
     LarkDrawerComponent,
@@ -271,10 +275,12 @@ import {
             <div class="sm:col-span-2">
               <label class="block font-medium mb-1">Email *</label>
               <input formControlName="email" type="email" placeholder="a.nguyen@larkhrm.vn" class="w-full px-3 border border-lark-border" />
+              <app-field-error [control]="createForm.controls.email" />
             </div>
             <div>
               <label class="block font-medium mb-1">Số điện thoại</label>
               <input formControlName="phoneNumber" placeholder="0901234567" class="w-full px-3 border border-lark-border" />
+              <app-field-error [control]="createForm.controls.phoneNumber" />
             </div>
             <div>
               <label class="block font-medium mb-1">Trạng thái *</label>
@@ -314,6 +320,7 @@ import {
             <div class="sm:col-span-2">
               <label class="block font-medium mb-1">Lương cơ bản (VNĐ) *</label>
               <input formControlName="baseSalary" type="number" class="w-full px-3 border border-lark-border" />
+              <app-field-error [control]="createForm.controls.baseSalary" />
             </div>
             <div>
               <label class="block font-medium mb-1">Loại hình nhân sự</label>
@@ -334,6 +341,7 @@ import {
             <div>
               <label class="block font-medium mb-1">Lương đóng BHXH (để trống = Lương CB)</label>
               <input formControlName="insuranceSalary" type="number" class="w-full px-3 border border-lark-border" />
+              <app-field-error [control]="createForm.controls.insuranceSalary" />
             </div>
             <div>
               <label class="block font-medium mb-1">Tỷ lệ thử việc (%)</label>
@@ -463,7 +471,7 @@ export class EmployeeListComponent implements OnInit {
     employeeCode: ['', Validators.required],
     fullName: ['', Validators.required],
     email: ['', [Validators.required, Validators.email]],
-    phoneNumber: [''],
+    phoneNumber: ['', [vnPhoneValidator()]],
     departmentId: [1, Validators.required],
     positionId: [1, Validators.required],
     defaultShiftId: [1],
@@ -477,7 +485,7 @@ export class EmployeeListComponent implements OnInit {
     hasTaxCommitment08: [false],
     autoCreateAccount: [true],
     roleId: [5]
-  });
+  }, { validators: [insuranceSalaryValidator('baseSalary', 'insuranceSalary')] });
 
   ngOnInit(): void {
     this.coreHrService.getDepartments().subscribe((res) => {
@@ -623,6 +631,7 @@ export class EmployeeListComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
+        applyServerValidationErrors(this.createForm, err);
         this.drawerError.set(err?.error?.message || 'Không thể tạo nhân viên.');
       }
     });

@@ -85,13 +85,27 @@ public partial class AttendanceService : IAttendanceService
             .FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == today, cancellationToken);
 
         if (existing is not null)
-            throw new AppException($"Bạn đã check-in hôm nay lúc {existing.CheckInTime:HH:mm}.", 400);
+            throw new BusinessValidationException("workDate", $"Bạn đã check-in hôm nay lúc {existing.CheckInTime:HH:mm}.");
 
         var (clientIp, matchedOffice, hasRemoteApproval) = await ValidateOfficeWifiAndGetMatchAsync(
             empId, today, request.IsWfh, cancellationToken, null, request.WifiBssid, request.Latitude, request.Longitude);
         var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(employee, request.FaceDescriptor, request.PhotoBase64, "in", cancellationToken);
 
         var shiftStartDt = today.ToDateTime(shift.StartTime);
+        var approvedMorningLeave = await GetApprovedLeaveForDateAsync(empId, today, cancellationToken);
+        if (approvedMorningLeave is { LeaveSession: "Morning" })
+        {
+            var attRules = _settingService is not null
+                ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
+                : new AttendanceRulesSettings();
+            var afternoonStart = TimeOnly.TryParse(attRules.AfternoonShiftStart, out var asTime) ? asTime : new TimeOnly(13, 30);
+            shiftStartDt = today.ToDateTime(afternoonStart);
+        }
+        else if (approvedMorningLeave is { LeaveSession: "Hourly", LeaveDurationHours: > 0 } &&
+                 approvedMorningLeave.LeaveStartTime <= shift.StartTime)
+        {
+            shiftStartDt = shiftStartDt.AddHours((double)approvedMorningLeave.LeaveDurationHours.Value);
+        }
         var graceDeadline = shiftStartDt.AddMinutes(shift.GraceMinutes);
 
         int lateMinutes = 0;
@@ -164,10 +178,13 @@ public partial class AttendanceService : IAttendanceService
             .Include(a => a.WorkShift)
             .Include(a => a.OfficeLocation)
             .FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == today, cancellationToken)
-            ?? throw new AppException("Bạn chưa check-in hôm nay nên không thể check-out.", 400);
+            ?? throw new BusinessValidationException("checkOutTime", "Bạn chưa check-in hôm nay nên không thể check-out.");
 
         if (log.CheckOutTime.HasValue)
-            throw new AppException($"Bạn đã check-out hôm nay lúc {log.CheckOutTime:HH:mm}.", 400);
+            throw new BusinessValidationException("checkOutTime", $"Bạn đã check-out hôm nay lúc {log.CheckOutTime:HH:mm}.");
+
+        if (log.CheckInTime.HasValue && nowLocal <= log.CheckInTime.Value)
+            throw new BusinessValidationException("checkOutTime", "Giờ check-out phải lớn hơn giờ check-in.");
 
         await ValidateOfficeWifiAndGetMatchAsync(
             empId, today, log.Status == "WFH", cancellationToken, null, request.WifiBssid, request.Latitude, request.Longitude);
@@ -175,6 +192,20 @@ public partial class AttendanceService : IAttendanceService
 
         var shift = log.WorkShift;
         var shiftEndDt = today.ToDateTime(shift.EndTime);
+        var approvedLeave = await GetApprovedLeaveForDateAsync(empId, today, cancellationToken);
+        if (approvedLeave is { LeaveSession: "Afternoon" })
+        {
+            var attRules = _settingService is not null
+                ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
+                : new AttendanceRulesSettings();
+            var morningEnd = TimeOnly.TryParse(attRules.MorningShiftEnd, out var meTime) ? meTime : new TimeOnly(12, 0);
+            shiftEndDt = today.ToDateTime(morningEnd);
+        }
+        else if (approvedLeave is { LeaveSession: "Hourly", LeaveDurationHours: > 0 } &&
+                 approvedLeave.LeaveEndTime >= shift.EndTime)
+        {
+            shiftEndDt = shiftEndDt.AddHours(-(double)approvedLeave.LeaveDurationHours.Value);
+        }
 
         int earlyLeaveMins = 0;
         if (log.Status != "WFH" && nowLocal < shiftEndDt)
@@ -237,6 +268,32 @@ public partial class AttendanceService : IAttendanceService
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return MapDto(log, log.Employee, shift);
+    }
+
+    private async Task<ApprovalRequest?> GetApprovedLeaveForDateAsync(int employeeId, DateOnly date, CancellationToken ct)
+    {
+        var approvedLeaves = await _dbContext.ApprovalRequests.AsNoTracking()
+            .Where(r => r.RequesterId == employeeId &&
+                        (r.RequestType == "Leave" || r.RequestType == "LEAVE") &&
+                        r.Status == "Approved")
+            .OrderByDescending(r => r.Id)
+            .ToListAsync(ct);
+
+        var targetStr = date.ToString("yyyy-MM-dd");
+        foreach (var r in approvedLeaves)
+        {
+            using var doc = JsonDocument.Parse(r.PayloadJson);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("startDate", out var sEl) && root.TryGetProperty("endDate", out var eEl))
+            {
+                if (string.CompareOrdinal(sEl.GetString(), targetStr) <= 0 &&
+                    string.CompareOrdinal(targetStr, eEl.GetString()) <= 0)
+                {
+                    return r;
+                }
+            }
+        }
+        return null;
     }
 
     public async Task<MyTimesheetResponse> GetMyTimesheetAsync(int month, int year, CancellationToken cancellationToken = default)

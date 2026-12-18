@@ -80,7 +80,10 @@ public record CreateApprovalRequestDto(
     DateOnly? ExpectedDate = null,
     int? OptionalSecondApproverId = null,
     string? Details = null,
-    Dictionary<string, string?>? ExtraFields = null
+    Dictionary<string, string?>? ExtraFields = null,
+    string? LeaveTypeCode = null,
+    TimeOnly? LeaveStartTime = null,
+    TimeOnly? LeaveEndTime = null
 );
 
 public record PreviewApprovalFlowRequest(

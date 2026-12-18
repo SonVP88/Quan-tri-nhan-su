@@ -328,12 +328,18 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
       <div class="space-y-3 text-[13px]">
         <div>
           <label class="block font-medium mb-1">Chọn nhân viên đang thử việc *</label>
-          <select [(ngModel)]="createForm.employeeId" class="w-full h-[36px] px-2.5 rounded-[6px] border border-[#DEE0E3] bg-white">
-            <option [ngValue]="0">— Chọn nhân viên —</option>
-            @for (e of probationEmployees(); track e.id) {
-              <option [ngValue]="e.id">{{ e.employeeCode }} - {{ e.fullName }} ({{ e.departmentName }})</option>
-            }
-          </select>
+          @if (probationEmployees().length === 0) {
+            <div class="p-3 rounded-[6px] bg-lark-canvas border border-[#DEE0E3] text-[12px] text-lark-subtext">
+              Không còn nhân viên thử việc nào chưa có phiếu đánh giá đang mở.
+            </div>
+          } @else {
+            <select [(ngModel)]="createForm.employeeId" class="w-full h-[36px] px-2.5 rounded-[6px] border border-[#DEE0E3] bg-white">
+              <option [ngValue]="0">— Chọn nhân viên —</option>
+              @for (e of probationEmployees(); track e.id) {
+                <option [ngValue]="e.id">{{ e.employeeCode }} - {{ e.fullName }} ({{ e.departmentName }})</option>
+              }
+            </select>
+          }
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
@@ -348,7 +354,7 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
       </div>
       <div modal-footer class="flex justify-end gap-2">
         <lark-button variant="secondary" (click)="showCreateModal.set(false)">Hủy</lark-button>
-        <lark-button variant="primary" (click)="submitCreateManual()">Tạo phiếu</lark-button>
+        <lark-button variant="primary" [loading]="saving()" [disabled]="saving() || !createForm.employeeId" (click)="submitCreateManual()">Tạo phiếu</lark-button>
       </div>
     </lark-modal>
 
@@ -807,7 +813,14 @@ export class ProbationReviewsComponent implements OnInit {
   openCreateModal(): void {
     this.createForm = { employeeId: 0, probationStartDate: '', probationEndDate: '' };
     this.coreHrService.getEmployees({ status: 'Probation', page: 1, pageSize: 100 }).subscribe((res) => {
-      if (res.success && res.data) this.probationEmployees.set(res.data.items);
+      if (res.success && res.data) {
+        const openEmpIds = new Set(
+          this.reviews()
+            .filter((r) => r.status !== 'Approved' && r.status !== 'Rejected')
+            .map((r) => r.employeeId)
+        );
+        this.probationEmployees.set(res.data.items.filter((e) => !openEmpIds.has(e.id)));
+      }
     });
     this.showCreateModal.set(true);
   }

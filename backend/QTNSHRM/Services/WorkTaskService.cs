@@ -893,6 +893,9 @@ public class WorkTaskService : IWorkTaskService
             phaseId = null;
         }
 
+        if (r.Deadline.HasValue && r.Deadline.Value < DateOnly.FromDateTime(VietnamTimeHelper.Now()))
+            throw new BusinessValidationException("deadline", "Hạn chót công việc không được nhỏ hơn ngày hiện tại.");
+
         // Dates & Estimated hours
         var startDate = r.StartDate;
         var endDate = r.EndDate;

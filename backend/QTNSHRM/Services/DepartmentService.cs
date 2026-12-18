@@ -173,11 +173,23 @@ public class DepartmentService : IDepartmentService
             ?? throw new NotFoundException($"Không tìm thấy phòng ban với Id = {id}.");
 
         if (request.ParentId == id)
-            throw new AppException("Phòng ban không thể là cha của chính nó.");
+            throw new BusinessValidationException("parentId", "Phòng ban không thể là cha của chính nó.");
 
         int level = 1;
         if (request.ParentId.HasValue)
         {
+            var visited = new HashSet<int> { id };
+            int? cursor = request.ParentId;
+            while (cursor.HasValue)
+            {
+                if (!visited.Add(cursor.Value))
+                    throw new BusinessValidationException("parentId", "Không thể chọn phòng ban con làm phòng ban cha.");
+                cursor = await _dbContext.Departments.AsNoTracking()
+                    .Where(d => d.Id == cursor.Value)
+                    .Select(d => d.ParentId)
+                    .FirstOrDefaultAsync(cancellationToken);
+            }
+
             var parent = await _dbContext.Departments.FindAsync(new object[] { request.ParentId.Value }, cancellationToken)
                 ?? throw new NotFoundException("Phòng ban cha không tồn tại.");
             level = parent.Level + 1;
@@ -202,11 +214,11 @@ public class DepartmentService : IDepartmentService
 
         var hasChildren = await _dbContext.Departments.AnyAsync(d => d.ParentId == id, cancellationToken);
         if (hasChildren)
-            throw new AppException("Không thể xóa phòng ban đang có phòng ban con.");
+            throw new BusinessValidationException("departmentId", "Không thể xóa phòng ban đang có phòng ban con.");
 
-        var hasEmployees = await _dbContext.Employees.AnyAsync(e => e.DepartmentId == id, cancellationToken);
+        var hasEmployees = await _dbContext.Employees.AnyAsync(e => e.DepartmentId == id && e.Status != "Resigned", cancellationToken);
         if (hasEmployees)
-            throw new AppException("Không thể xóa phòng ban đang có nhân viên.");
+            throw new BusinessValidationException("departmentId", "Không thể xóa phòng ban khi vẫn còn nhân viên đang hoạt động.");
 
         _dbContext.Departments.Remove(entity);
         await _dbContext.SaveChangesAsync(cancellationToken);

@@ -6,6 +6,9 @@ import { AlertTriangle, FileText, LucideAngularModule, Plus, Upload } from 'luci
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { ToastService } from '../../core/services/toast.service';
+import { FieldErrorComponent } from '../../shared/components/field-error/field-error.component';
+import { applyServerValidationErrors } from '../../shared/validators/form-error.helper';
+import { dateRangeValidator } from '../../shared/validators/hrm-validators';
 import { ContractItem, EmployeeListItem } from '../../core/models/core-hr.model';
 import { environment } from '../../../environments/environment';
 import {
@@ -25,6 +28,7 @@ import {
     ReactiveFormsModule,
     RouterLink,
     LucideAngularModule,
+    FieldErrorComponent,
     LarkButtonComponent,
     LarkBadgeComponent,
     LarkDrawerComponent,
@@ -207,7 +211,8 @@ import {
             </div>
             <div>
               <label class="block font-medium mb-1">Ngày kết thúc</label>
-              <input formControlName="endDate" type="date" class="w-full px-3 border border-lark-border" />
+              <input formControlName="endDate" [min]="createForm.controls.startDate.value" type="date" class="w-full px-3 border border-lark-border" />
+              <app-field-error [control]="createForm.controls.endDate" />
             </div>
           </div>
         </form>
@@ -254,7 +259,7 @@ export class ContractsComponent implements OnInit {
     startDate: [new Date().toISOString().slice(0, 10), Validators.required],
     endDate: [''],
     baseSalary: [18000000, [Validators.required, Validators.min(0)]]
-  });
+  }, { validators: [dateRangeValidator('startDate', 'endDate')] });
 
   ngOnInit(): void {
     this.loadContracts();
@@ -314,6 +319,7 @@ export class ContractsComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
+        applyServerValidationErrors(this.createForm, err);
         this.drawerError.set(err?.error?.message || 'Không thể tạo hợp đồng.');
       }
     });

@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import {
   Banknote,
   Briefcase,
@@ -45,7 +46,13 @@ import {
   ExpenseLineItem,
   PreviewApprovalFlowResponse
 } from '../../core/models/approval.model';
-import { LeaveBalanceItem, LeaveTypeItem } from '../../core/models/attendance-leave.model';
+import {
+  AttendanceLeaveContext,
+  AvailableLeaveTypeItem,
+  CalculateLeaveDurationResponse,
+  LeaveBalanceItem,
+  LeaveTypeItem
+} from '../../core/models/attendance-leave.model';
 import { ApprovalService } from '../../core/services/approval.service';
 import {
   AdminSettingsService,
@@ -85,6 +92,7 @@ interface ApprovalTemplate {
   imports: [
     CommonModule,
     FormsModule,
+    TranslateModule,
     LucideAngularModule,
     ConfirmModalComponent,
     LarkButtonComponent,
@@ -540,9 +548,10 @@ interface ApprovalTemplate {
                   @if (canActOnSelected()) {
                     <button
                       type="button"
-                      [disabled]="acting()"
+                      [disabled]="acting() || actionComment.trim().length < 5"
+                      title="Nhập lý do từ chối tối thiểu 5 ký tự"
                       (click)="showRejectConfirm.set(true)"
-                      class="flex-1 h-[38px] rounded-[6px] border border-lark-danger text-lark-danger hover:bg-lark-dangerBg/50 text-[13px] font-semibold inline-flex items-center justify-center gap-1.5"
+                      class="flex-1 h-[38px] rounded-[6px] border border-lark-danger text-lark-danger hover:bg-lark-dangerBg/50 text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
                     >
                       <lucide-icon [img]="RejectIcon" class="w-4 h-4"></lucide-icon>
                       Từ chối
@@ -710,34 +719,149 @@ interface ApprovalTemplate {
 
           <!-- Leave -->
           @if (form.requestType === 'Leave') {
-            <div class="grid grid-cols-2 gap-3">
-              <div class="col-span-2">
-                <label class="block font-medium mb-1">Loại phép *</label>
-                <select [(ngModel)]="form.leaveTypeId" class="w-full px-3 border border-lark-border">
-                  @for (lt of leaveTypes(); track lt.id) {
-                    <option [ngValue]="lt.id">{{ lt.leaveTypeName }} ({{ lt.leaveTypeCode }})</option>
+            <div class="space-y-3">
+              @if (attendanceLeaveContext(); as ctx) {
+                @if (ctx.blockReason || ctx.allowedSessions.length === 0) {
+                  <div class="p-3 rounded-[6px] bg-red-50 border border-red-200 text-red-700 text-[12.5px] font-medium">
+                    {{ ctx.blockReason || ('SMART_LEAVE.FULL_ATTENDANCE_BANNER' | translate) }}
+                  </div>
+                } @else if (ctx.hasCheckedIn && !ctx.hasCheckedOut && !ctx.allowedSessions.includes('FullDay')) {
+                  <div class="p-3 rounded-[6px] bg-[#EBF2FF] border border-lark-primary/30 text-lark-primary text-[12.5px]">
+                    {{ 'SMART_LEAVE.CHECKED_IN_MORNING_BANNER' | translate:{ date: formatShortDate(form.startDate) } }}
+                  </div>
+                }
+              }
+
+              <div class="grid grid-cols-2 gap-3">
+                <div class="col-span-2">
+                  <label class="block font-medium mb-1">Loại phép *</label>
+                  <select
+                    [(ngModel)]="form.leaveTypeCode"
+                    (ngModelChange)="onAvailableLeaveTypeChange($event)"
+                    class="w-full px-3 border border-lark-border bg-white rounded-[6px] h-[36px]"
+                  >
+                    @for (lt of availableLeaveTypes(); track lt.code) {
+                      <option
+                        [value]="lt.code"
+                        [disabled]="isLeaveTypeDisabledByAttendance(lt)"
+                      >
+                        {{ currentLang() === 'en' ? lt.nameEn : lt.nameVi }}
+                        @if (lt.deductsLeaveBalance && lt.availableDays !== null && lt.availableDays !== undefined) {
+                          ({{ 'SMART_LEAVE.AVAILABLE_DAYS_TAG' | translate:{ days: lt.availableDays } }})
+                        }
+                        @if (!lt.isPaid) {
+                          — {{ 'SMART_LEAVE.UNPAID_TAG' | translate }}
+                        }
+                        @if (lt.countMethod === 'CalendarDays') {
+                          — {{ 'SMART_LEAVE.CALENDAR_DAYS_TAG' | translate }}
+                        }
+                        @if (isLeaveTypeDisabledByAttendance(lt)) {
+                          — {{ 'SMART_LEAVE.FULL_DAY_ONLY_HINT' | translate }}
+                        }
+                      </option>
+                    }
+                  </select>
+                  @if (selectedAvailableLeaveType(); as slt) {
+                    <div class="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11.5px]">
+                      @if (!slt.isPaid) {
+                        <span class="px-2 py-0.5 rounded bg-gray-100 text-lark-subtext">{{ 'SMART_LEAVE.UNPAID_TAG' | translate }}</span>
+                      }
+                      @if (slt.countMethod === 'CalendarDays') {
+                        <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-700">{{ 'SMART_LEAVE.CALENDAR_DAYS_TAG' | translate }}</span>
+                      }
+                      @if (slt.deductsLeaveBalance && slt.availableDays !== null && slt.availableDays !== undefined) {
+                        <span class="px-2 py-0.5 rounded bg-[#EBF2FF] text-lark-primary font-medium">
+                          {{ 'SMART_LEAVE.AVAILABLE_DAYS_TAG' | translate:{ days: slt.availableDays } }}
+                        </span>
+                      }
+                    </div>
                   }
-                </select>
-              </div>
-              <div>
-                <label class="block font-medium mb-1">Từ ngày *</label>
-                <input type="date" [(ngModel)]="form.startDate" (change)="recalculateLeaveDays()" class="w-full px-3 border border-lark-border" />
-              </div>
-              <div>
-                <label class="block font-medium mb-1">Đến ngày *</label>
-                <input type="date" [(ngModel)]="form.endDate" (change)="recalculateLeaveDays()" class="w-full px-3 border border-lark-border" />
-              </div>
-              <div>
-                <label class="block font-medium mb-1">Buổi nghỉ *</label>
-                <select [(ngModel)]="form.session" (change)="recalculateLeaveDays()" class="w-full px-3 border border-lark-border">
-                  <option value="FullDay">Cả ngày (1.0)</option>
-                  <option value="Morning">Buổi sáng (0.5)</option>
-                  <option value="Afternoon">Buổi chiều (0.5)</option>
-                </select>
-              </div>
-              <div>
-                <label class="block font-medium mb-1">Số ngày làm việc (trừ T7/CN)</label>
-                <input type="number" [(ngModel)]="form.totalDays" readonly class="w-full px-3 border border-lark-border bg-lark-canvas/60 text-lark-subtext" />
+                </div>
+
+                <div>
+                  <label class="block font-medium mb-1">Từ ngày *</label>
+                  <input type="date" [(ngModel)]="form.startDate" (change)="onLeaveStartDateChanged()" class="w-full px-3 border border-lark-border" />
+                </div>
+                <div>
+                  <label class="block font-medium mb-1">Đến ngày *</label>
+                  <input
+                    type="date"
+                    [(ngModel)]="form.endDate"
+                    [min]="form.startDate"
+                    [disabled]="form.session === 'Morning' || form.session === 'Afternoon' || form.session === 'Hourly'"
+                    (change)="recalculateLeaveDays()"
+                    class="w-full px-3 border border-lark-border disabled:opacity-60"
+                  />
+                </div>
+
+                @if (selectedAvailableLeaveType(); as slt) {
+                  @if (slt.minUnit !== 'Day') {
+                    <div class="col-span-2">
+                      <label class="block font-medium mb-1.5">Khung thời gian nghỉ *</label>
+                      <div class="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          [disabled]="!isSessionAllowed('FullDay')"
+                          (click)="selectLeaveSession('FullDay')"
+                          class="px-3 py-1.5 rounded-[6px] border text-[12.5px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                          [ngClass]="form.session === 'FullDay' ? 'bg-lark-primary text-white border-lark-primary' : 'bg-white border-lark-border text-lark-text hover:bg-lark-canvas'"
+                        >
+                          {{ 'SMART_LEAVE.SESSION_FULL' | translate }}
+                        </button>
+                        <button
+                          type="button"
+                          [disabled]="!isSessionAllowed('Morning')"
+                          (click)="selectLeaveSession('Morning')"
+                          class="px-3 py-1.5 rounded-[6px] border text-[12.5px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                          [ngClass]="form.session === 'Morning' ? 'bg-lark-primary text-white border-lark-primary' : 'bg-white border-lark-border text-lark-text hover:bg-lark-canvas'"
+                        >
+                          {{ 'SMART_LEAVE.SESSION_MORNING' | translate }}
+                        </button>
+                        <button
+                          type="button"
+                          [disabled]="!isSessionAllowed('Afternoon')"
+                          (click)="selectLeaveSession('Afternoon')"
+                          class="px-3 py-1.5 rounded-[6px] border text-[12.5px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                          [ngClass]="form.session === 'Afternoon' ? 'bg-lark-primary text-white border-lark-primary' : 'bg-white border-lark-border text-lark-text hover:bg-lark-canvas'"
+                        >
+                          {{ 'SMART_LEAVE.SESSION_AFTERNOON' | translate }}
+                        </button>
+                        @if (slt.minUnit === 'Hour') {
+                          <button
+                            type="button"
+                            [disabled]="!isSessionAllowed('Hourly')"
+                            (click)="selectLeaveSession('Hourly')"
+                            class="px-3 py-1.5 rounded-[6px] border text-[12.5px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                            [ngClass]="form.session === 'Hourly' ? 'bg-lark-primary text-white border-lark-primary' : 'bg-white border-lark-border text-lark-text hover:bg-lark-canvas'"
+                          >
+                            {{ 'SMART_LEAVE.SESSION_HOURLY' | translate }}
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  }
+                }
+
+                @if (form.session === 'Hourly') {
+                  <div>
+                    <label class="block font-medium mb-1">{{ 'SMART_LEAVE.START_TIME' | translate }} *</label>
+                    <input type="time" [(ngModel)]="form.leaveStartTime" (change)="recalculateLeaveDays()" class="w-full px-3 border border-lark-border" />
+                  </div>
+                  <div>
+                    <label class="block font-medium mb-1">{{ 'SMART_LEAVE.END_TIME' | translate }} *</label>
+                    <input type="time" [(ngModel)]="form.leaveEndTime" (change)="recalculateLeaveDays()" class="w-full px-3 border border-lark-border" />
+                  </div>
+                }
+
+                @if (calculatedLeaveDuration(); as dur) {
+                  <div class="col-span-2 p-2.5 rounded-[6px] bg-[#EBF2FF] text-lark-primary text-[12.5px] font-medium">
+                    {{ 'SMART_LEAVE.DURATION_SUMMARY' | translate:{
+                      days: dur.durationDays,
+                      hours: dur.durationHours,
+                      unit: ((dur.countMethod === 'CalendarDays' ? 'SMART_LEAVE.UNIT_CALENDAR' : 'SMART_LEAVE.UNIT_WORKING') | translate)
+                    } }}
+                  </div>
+                }
               </div>
             </div>
           }
@@ -1066,7 +1190,14 @@ interface ApprovalTemplate {
 
           <!-- Drag & Drop Attachments -->
           <div class="space-y-2">
-            <label class="block font-medium">Đính kèm chứng từ / Hóa đơn (PDF, Ảnh, Excel, Word ≤ 10MB)</label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="block font-medium">Đính kèm chứng từ / Hóa đơn (PDF, Ảnh, Excel, Word ≤ 10MB)</label>
+              @if (form.requestType === 'Leave' && calculatedLeaveDuration()?.requireDocument) {
+                <span class="text-[11.5px] font-semibold text-lark-danger">
+                  * {{ 'SMART_LEAVE.DOC_REQUIRED_BADGE' | translate }}
+                </span>
+              }
+            </div>
             <label
               (dragover)="onDragOver($event)"
               (drop)="onDrop($event)"
@@ -1123,7 +1254,7 @@ interface ApprovalTemplate {
 
         <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
           <lark-button variant="secondary" (click)="showCreateDrawer.set(false)">Hủy</lark-button>
-          <lark-button variant="primary" [loading]="saving()" (click)="submitRequest()">
+          <lark-button variant="primary" [loading]="saving()" [disabled]="saving() || !canSubmitRequest()" (click)="submitRequest()">
             <lucide-icon [img]="SendIcon" class="w-4 h-4"></lucide-icon>
             Gửi phê duyệt
           </lark-button>
@@ -1296,6 +1427,7 @@ export class ApprovalsComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly chatSignalRService = inject(ChatSignalRService);
   private readonly toastService = inject(ToastService);
+  private readonly translate = inject(TranslateService);
 
   readonly PlusIcon = Plus;
   readonly SearchIcon = Search;
@@ -1372,6 +1504,14 @@ export class ApprovalsComponent implements OnInit {
   readonly previewFlow = signal<PreviewApprovalFlowResponse | null>(null);
   readonly leaveTypes = signal<LeaveTypeItem[]>([]);
   readonly leaveBalances = signal<LeaveBalanceItem[]>([]);
+  readonly availableLeaveTypes = signal<AvailableLeaveTypeItem[]>([]);
+  readonly attendanceLeaveContext = signal<AttendanceLeaveContext | null>(null);
+  readonly calculatedLeaveDuration = signal<CalculateLeaveDurationResponse | null>(null);
+  readonly selectedLeaveTypeCode = signal<string>('Annual');
+  readonly selectedAvailableLeaveType = computed(() =>
+    this.availableLeaveTypes().find((lt) => lt.code === this.selectedLeaveTypeCode()) ?? null
+  );
+  readonly currentLang = computed(() => this.translate.currentLang || 'vi');
   readonly markPaidProofUrl = signal<string | null>(null);
   readonly lightboxUrl = signal<string | null>(null);
   readonly lightboxTitle = signal<string>('');
@@ -1412,6 +1552,9 @@ export class ApprovalsComponent implements OnInit {
     title: string;
     reason: string;
     leaveTypeId: number;
+    leaveTypeCode: string;
+    leaveStartTime: string;
+    leaveEndTime: string;
     startDate: string;
     endDate: string;
     session: string;
@@ -1623,6 +1766,9 @@ export class ApprovalsComponent implements OnInit {
       title: '',
       reason: '',
       leaveTypeId: 1,
+      leaveTypeCode: 'Annual',
+      leaveStartTime: '13:30',
+      leaveEndTime: '17:30',
       startDate: today,
       endDate: today,
       session: 'FullDay',
@@ -1724,25 +1870,130 @@ export class ApprovalsComponent implements OnInit {
       this.leaveService.getLeaveBalances(new Date().getFullYear()).subscribe((r) => {
         if (r.success) this.leaveBalances.set(r.data);
       });
+      this.loadAvailableLeaveTypesForDate(this.form.startDate);
     }
 
     this.refreshPreviewFlow();
   }
 
+  formatShortDate(isoDate: string): string {
+    if (!isoDate || isoDate.length < 10) return isoDate;
+    return `${isoDate.slice(8, 10)}/${isoDate.slice(5, 7)}`;
+  }
+
+  isLeaveTypeDisabledByAttendance(lt: AvailableLeaveTypeItem): boolean {
+    const ctx = this.attendanceLeaveContext();
+    if (!ctx) return false;
+    if (ctx.allowedSessions.length === 0) return true;
+    return lt.minUnit === 'Day' && !ctx.allowedSessions.includes('FullDay');
+  }
+
+  isSessionAllowed(session: string): boolean {
+    const ctx = this.attendanceLeaveContext();
+    if (!ctx) return true;
+    return ctx.allowedSessions.includes(session);
+  }
+
+  onLeaveStartDateChanged(): void {
+    if (this.form.session === 'Morning' || this.form.session === 'Afternoon' || this.form.session === 'Hourly') {
+      this.form.endDate = this.form.startDate;
+    }
+    this.loadAvailableLeaveTypesForDate(this.form.startDate);
+  }
+
+  loadAvailableLeaveTypesForDate(date: string): void {
+    this.leaveService.getAvailableLeaveTypes(date).subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          this.availableLeaveTypes.set(res.data.leaveTypes);
+          this.attendanceLeaveContext.set(res.data.attendanceContext);
+          const ctx = res.data.attendanceContext;
+
+          const currentValid = res.data.leaveTypes.find(
+            (x) => x.code === this.form.leaveTypeCode && !this.isLeaveTypeDisabledByAttendance(x)
+          );
+          const fallback = res.data.leaveTypes.find((x) => !this.isLeaveTypeDisabledByAttendance(x)) ?? res.data.leaveTypes[0];
+          if (!currentValid && fallback) {
+            this.form.leaveTypeCode = fallback.code;
+            this.selectedLeaveTypeCode.set(fallback.code);
+            this.syncLegacyLeaveTypeId(fallback.code);
+          } else {
+            this.selectedLeaveTypeCode.set(this.form.leaveTypeCode);
+          }
+
+          if (ctx.hasCheckedIn && !ctx.hasCheckedOut && !ctx.allowedSessions.includes('FullDay')) {
+            if (this.form.session === 'FullDay' || this.form.session === 'Morning') {
+              this.form.session = 'Afternoon';
+              this.form.endDate = this.form.startDate;
+            }
+          }
+          this.recalculateLeaveDays();
+        }
+      }
+    });
+  }
+
+  onAvailableLeaveTypeChange(code: string): void {
+    this.form.leaveTypeCode = code;
+    this.selectedLeaveTypeCode.set(code);
+    this.syncLegacyLeaveTypeId(code);
+    const lt = this.selectedAvailableLeaveType();
+    if (lt?.minUnit === 'Day') {
+      this.form.session = 'FullDay';
+    } else if (lt?.minUnit === 'HalfDay' && this.form.session === 'Hourly') {
+      this.form.session = this.isSessionAllowed('Afternoon') ? 'Afternoon' : 'FullDay';
+    }
+    this.recalculateLeaveDays();
+  }
+
+  private syncLegacyLeaveTypeId(code: string): void {
+    const legacy = this.leaveTypes().find((x) => x.leaveTypeCode.toLowerCase() === code.toLowerCase());
+    if (legacy) this.form.leaveTypeId = legacy.id;
+  }
+
+  selectLeaveSession(session: string): void {
+    if (!this.isSessionAllowed(session)) return;
+    this.form.session = session;
+    if (session === 'Morning' || session === 'Afternoon' || session === 'Hourly') {
+      this.form.endDate = this.form.startDate;
+    }
+    this.recalculateLeaveDays();
+  }
+
   recalculateLeaveDays(): void {
+    if (this.form.session === 'Morning' || this.form.session === 'Afternoon' || this.form.session === 'Hourly') {
+      this.form.endDate = this.form.startDate;
+    }
     if (!this.form.startDate || !this.form.endDate) return;
     const s = new Date(this.form.startDate + 'T00:00:00');
     const e = new Date(this.form.endDate + 'T00:00:00');
     if (e < s) {
       this.form.totalDays = 0;
+      this.calculatedLeaveDuration.set(null);
       this.refreshPreviewFlow();
       return;
     }
 
-    if ((this.form.session === 'Morning' || this.form.session === 'Afternoon') && this.form.startDate === this.form.endDate) {
-      const day = s.getDay();
-      this.form.totalDays = day === 0 || day === 6 ? 0 : 0.5;
-      this.refreshPreviewFlow();
+    if (this.form.leaveTypeCode) {
+      this.leaveService.calculateLeaveDuration({
+        leaveTypeCode: this.form.leaveTypeCode,
+        startDate: this.form.startDate,
+        endDate: this.form.endDate,
+        leaveSession: this.form.session,
+        startTime: this.form.session === 'Hourly' ? this.form.leaveStartTime : null,
+        endTime: this.form.session === 'Hourly' ? this.form.leaveEndTime : null
+      }).subscribe({
+        next: (res) => {
+          if (res.success && res.data) {
+            this.calculatedLeaveDuration.set(res.data);
+            this.form.totalDays = res.data.durationDays;
+            this.refreshPreviewFlow();
+          }
+        },
+        error: () => {
+          this.calculatedLeaveDuration.set(null);
+        }
+      });
       return;
     }
 
@@ -1759,6 +2010,29 @@ export class ApprovalsComponent implements OnInit {
 
   addExpenseRow(): void {
     this.form.items = [...this.form.items, { description: '', quantity: 1, unitPrice: 0, amount: 0 }];
+  }
+
+  canSubmitRequest(): boolean {
+    if (this.form.requestType === 'Leave') {
+      const ctx = this.attendanceLeaveContext();
+      if (ctx && (ctx.blockReason || ctx.allowedSessions.length === 0)) {
+        return false;
+      }
+      const dur = this.calculatedLeaveDuration();
+      if (dur?.requireDocument && this.form.attachments.length === 0) {
+        return false;
+      }
+      const slt = this.selectedAvailableLeaveType();
+      if (slt?.deductsLeaveBalance && slt.availableDays !== null && slt.availableDays !== undefined && this.form.totalDays > slt.availableDays) {
+        return false;
+      }
+      if (this.form.totalDays <= 0) return false;
+    }
+    if (this.form.requestType === 'Reimbursement') {
+      const hasValidItem = this.form.items.some((i) => Number(i.amount) > 0);
+      if (!hasValidItem || this.form.attachments.length === 0) return false;
+    }
+    return true;
   }
 
   removeExpenseRow(index: number): void {
@@ -1843,6 +2117,9 @@ export class ApprovalsComponent implements OnInit {
     this.modalError.set(null);
     this.approvalService.createRequest({
       ...this.form,
+      leaveTypeCode: this.form.requestType === 'Leave' ? this.form.leaveTypeCode : null,
+      leaveStartTime: this.form.requestType === 'Leave' && this.form.session === 'Hourly' ? this.form.leaveStartTime : null,
+      leaveEndTime: this.form.requestType === 'Leave' && this.form.session === 'Hourly' ? this.form.leaveEndTime : null,
       totalAmount: this.form.totalAmount > 0 ? this.form.totalAmount : null
     }).subscribe({
       next: (res) => {

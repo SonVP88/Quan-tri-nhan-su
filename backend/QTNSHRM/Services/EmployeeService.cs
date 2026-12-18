@@ -269,11 +269,18 @@ public class EmployeeService : IEmployeeService
 
     public async Task<Employee360Dto> CreateAsync(CreateEmployeeRequest request, CancellationToken cancellationToken = default)
     {
-        if (await _dbContext.Employees.AnyAsync(e => e.EmployeeCode == request.EmployeeCode.Trim(), cancellationToken))
-            throw new AppException($"Mã nhân viên '{request.EmployeeCode}' đã tồn tại.", 409);
-
-        if (await _dbContext.Employees.AnyAsync(e => e.Email == request.Email.Trim(), cancellationToken))
-            throw new AppException($"Email '{request.Email}' đã tồn tại.", 409);
+        await ValidateEmployeeFieldsAsync(
+            null,
+            request.EmployeeCode,
+            request.Email,
+            request.PhoneNumber,
+            request.IdentityNumber ?? request.IdentityCardNumber,
+            request.DateOfBirth,
+            request.HireDate,
+            request.OfficialDate,
+            request.BaseSalary,
+            request.InsuranceSalary,
+            cancellationToken);
 
         var employee = new Employee
         {
@@ -405,7 +412,21 @@ public class EmployeeService : IEmployeeService
             ?? throw new NotFoundException($"Không tìm thấy nhân viên với Id = {id}.");
 
         if (request.ManagerId == id)
-            throw new AppException("Nhân viên không thể là quản lý trực tiếp của chính mình.");
+            throw new BusinessValidationException("managerId", "Nhân viên không thể là quản lý trực tiếp của chính mình.");
+
+        await EnsureNoManagerCycleAsync(id, request.ManagerId, cancellationToken);
+        await ValidateEmployeeFieldsAsync(
+            id,
+            employee.EmployeeCode,
+            employee.Email,
+            request.PhoneNumber,
+            request.IdentityNumber ?? request.IdentityCardNumber,
+            request.DateOfBirth,
+            employee.HireDate,
+            request.OfficialDate,
+            request.BaseSalary,
+            request.InsuranceSalary,
+            cancellationToken);
 
         var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
         var nowUtc = DateTime.UtcNow;
@@ -517,6 +538,7 @@ public class EmployeeService : IEmployeeService
             string.Equals(employee.Status, "Resigned", StringComparison.OrdinalIgnoreCase) &&
             employee.User is not null)
         {
+            await EnsureNotLastActiveSuperAdminAsync(employee.User, cancellationToken);
             employee.User.IsActive = false;
             employee.User.TokenVersion++;
             employee.User.RefreshToken = null;
@@ -559,6 +581,7 @@ public class EmployeeService : IEmployeeService
 
         if (employee.User is not null)
         {
+            await EnsureNotLastActiveSuperAdminAsync(employee.User, cancellationToken);
             employee.User.IsActive = false;
             employee.User.TokenVersion++;
             employee.User.RefreshToken = null;
@@ -578,6 +601,91 @@ public class EmployeeService : IEmployeeService
         });
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task ValidateEmployeeFieldsAsync(
+        int? excludeEmployeeId,
+        string employeeCode,
+        string email,
+        string? phoneNumber,
+        string? identityNumber,
+        DateOnly? dateOfBirth,
+        DateOnly hireDate,
+        DateOnly? officialDate,
+        decimal baseSalary,
+        decimal? insuranceSalary,
+        CancellationToken ct)
+    {
+        var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
+        if (dateOfBirth.HasValue)
+        {
+            if (dateOfBirth.Value > today || dateOfBirth.Value > today.AddYears(-18))
+                throw new BusinessValidationException("dateOfBirth", "Nhân viên phải đủ từ 18 tuổi trở lên và ngày sinh không được ở tương lai.");
+        }
+
+        var trimmedEmail = (email ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(trimmedEmail) || !System.Net.Mail.MailAddress.TryCreate(trimmedEmail, out _))
+            throw new BusinessValidationException("email", "Email không đúng định dạng.");
+
+        if (!string.IsNullOrWhiteSpace(phoneNumber) && !System.Text.RegularExpressions.Regex.IsMatch(phoneNumber.Trim(), @"^0\d{9}$"))
+            throw new BusinessValidationException("phoneNumber", "Số điện thoại phải gồm đúng 10 chữ số Việt Nam.");
+
+        if (!string.IsNullOrWhiteSpace(identityNumber) && !System.Text.RegularExpressions.Regex.IsMatch(identityNumber.Trim(), @"^\d{12}$"))
+            throw new BusinessValidationException("identityNumber", "CCCD/CMND phải gồm đúng 12 chữ số.");
+
+        if (baseSalary < 0 || (insuranceSalary.HasValue && insuranceSalary.Value < 0))
+            throw new BusinessValidationException("baseSalary", "Lương cơ bản và lương đóng BHXH phải >= 0.");
+
+        if (insuranceSalary.HasValue && insuranceSalary.Value > baseSalary)
+            throw new BusinessValidationException("insuranceSalary", "Lương đóng BHXH không được vượt quá lương cơ bản.");
+
+        if (officialDate.HasValue && officialDate.Value <= hireDate)
+            throw new BusinessValidationException("officialDate", "Ngày kết thúc thử việc/chính thức phải sau ngày nhận việc.");
+
+        var trimmedCode = (employeeCode ?? string.Empty).Trim();
+        if (!excludeEmployeeId.HasValue && await _dbContext.Employees.AnyAsync(e => e.EmployeeCode == trimmedCode, ct))
+            throw new BusinessValidationException("employeeCode", $"Mã nhân viên '{trimmedCode}' đã tồn tại.");
+
+        if (await _dbContext.Employees.AnyAsync(e => e.Email == trimmedEmail && (!excludeEmployeeId.HasValue || e.Id != excludeEmployeeId.Value), ct))
+            throw new BusinessValidationException("email", $"Email '{trimmedEmail}' đã tồn tại.");
+
+        if (!string.IsNullOrWhiteSpace(identityNumber))
+        {
+            var idNum = identityNumber.Trim();
+            if (await _dbContext.Employees.AnyAsync(e =>
+                (e.IdentityNumber == idNum || e.IdentityCardNumber == idNum) &&
+                (!excludeEmployeeId.HasValue || e.Id != excludeEmployeeId.Value), ct))
+                throw new BusinessValidationException("identityNumber", "Số CCCD/CMND đã tồn tại.");
+        }
+    }
+
+    private async Task EnsureNoManagerCycleAsync(int employeeId, int? managerId, CancellationToken ct)
+    {
+        var visited = new HashSet<int> { employeeId };
+        var cursor = managerId;
+        while (cursor.HasValue)
+        {
+            if (!visited.Add(cursor.Value))
+                throw new BusinessValidationException("managerId", "Không thể thiết lập vòng lặp quản lý trực tiếp.");
+            cursor = await _dbContext.Employees.AsNoTracking()
+                .Where(e => e.Id == cursor.Value)
+                .Select(e => e.ManagerId)
+                .FirstOrDefaultAsync(ct);
+        }
+    }
+
+    private async Task EnsureNotLastActiveSuperAdminAsync(User user, CancellationToken ct)
+    {
+        var roleCode = await _dbContext.Roles.AsNoTracking()
+            .Where(r => r.Id == user.RoleId)
+            .Select(r => r.RoleCode)
+            .FirstOrDefaultAsync(ct);
+        if (!string.Equals(roleCode, "SuperAdmin", StringComparison.OrdinalIgnoreCase)) return;
+
+        var otherActiveSuperAdmins = await _dbContext.Users.AsNoTracking()
+            .CountAsync(u => u.IsActive && u.Id != user.Id && u.Role.RoleCode == "SuperAdmin", ct);
+        if (otherActiveSuperAdmins == 0)
+            throw new BusinessValidationException("userId", "Không thể khóa hoặc xóa tài khoản SuperAdmin duy nhất đang hoạt động.");
     }
 
     public async Task<Employee360Dto> RegisterFaceAsync(int id, RegisterFaceRequest request, CancellationToken cancellationToken = default)

@@ -82,6 +82,8 @@ public class DynamicSettingsIntegrationTests
 
         // 3. Immediate next calculation must see new deduction (cache invalidated)
         var period2 = await payrollService.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 12, 22m));
+        ctx.AttendancePeriods.Add(new AttendancePeriod { Month = 12, Year = 2026, Status = "Locked", LockedAt = DateTime.UtcNow, LockedByUserId = 1, CreatedAt = DateTime.UtcNow });
+        await ctx.SaveChangesAsync();
         var slips2 = await payrollService.CalculatePeriodAsync(period2.Id);
         var dev2 = slips2.Single(p => p.EmployeeId == 3);
 
@@ -172,7 +174,8 @@ public class DynamicSettingsIntegrationTests
             RequestType: "Payment",
             Title: "Thanh toán 4 triệu",
             Reason: "Mua dịch vụ",
-            TotalAmount: 4_000_000m));
+            TotalAmount: 4_000_000m,
+            Items: new[] { new ExpenseLineItemDto("Mua dịch vụ", 1, 4_000_000m, 4_000_000m) }));
         Assert.Equal(3, created.Steps.Count);
         Assert.Equal(new[] { "DirectManager", "CB", "HR" }, created.Steps.Select(s => s.StepRole).ToArray());
     }
@@ -216,7 +219,7 @@ public class DynamicSettingsIntegrationTests
     [InlineData("Manager", false)]
     [InlineData("Employee", false)]
     [InlineData("SuperAdmin", true)]
-    public async Task AdminSettingsPut_EnforcesSuperAdminOnly_Returns403ForOthers(string role, bool expectedAuthorized)
+    public void AdminSettingsPut_EnforcesSuperAdminOnly_Returns403ForOthers(string role, bool expectedAuthorized)
     {
         var controllerAuth = typeof(AdminSettingsController).GetCustomAttributes<AuthorizeAttribute>(inherit: true);
         var updateMethod = typeof(AdminSettingsController).GetMethod(nameof(AdminSettingsController.Update))!;
@@ -228,25 +231,10 @@ public class DynamicSettingsIntegrationTests
         var authorizeData = controllerAuth.Concat(methodAuth).ToList();
         Assert.NotEmpty(authorizeData);
 
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddAuthorization();
-        using var provider = services.BuildServiceProvider();
-
-        var policyProvider = provider.GetRequiredService<IAuthorizationPolicyProvider>();
-        var authService = provider.GetRequiredService<IAuthorizationService>();
-        var policy = await AuthorizationPolicy.CombineAsync(policyProvider, authorizeData);
-        Assert.NotNull(policy);
-
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            new[]
-            {
-                new Claim(ClaimTypes.NameIdentifier, "5"),
-                new Claim(ClaimTypes.Role, role)
-            },
-            authenticationType: "TestJwt"));
-
-        var result = await authService.AuthorizeAsync(principal, resource: null, policy!);
-        Assert.Equal(expectedAuthorized, result.Succeeded);
+        var permAttr = typeof(AdminSettingsController).GetCustomAttributes<QTNSHRM.Common.RequirePermissionAttribute>(inherit: true).FirstOrDefault()
+            ?? updateMethod.GetCustomAttributes<QTNSHRM.Common.RequirePermissionAttribute>(inherit: true).FirstOrDefault();
+        Assert.NotNull(permAttr);
+        var hasPermission = QTNSHRM.Common.Permissions.Resolve(role, null).Contains(permAttr!.Permission);
+        Assert.Equal(expectedAuthorized, hasPermission);
     }
 }

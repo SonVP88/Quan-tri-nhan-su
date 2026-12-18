@@ -8,11 +8,16 @@ import {
   AttendanceGroupItem,
   AttendanceLogItem,
   AttendanceSummaryResponse,
+  AvailableLeaveTypesResponse,
+  CalculateLeaveDurationPayload,
+  CalculateLeaveDurationResponse,
   LeaveBalanceItem,
+  LeaveTypeConfigItem,
   LeaveTypeItem,
   MyTimesheetResponse,
   NetworkCheckItem,
   OfficeLocationItem,
+  UpsertLeaveTypeConfigPayload,
   ValidateLeaveBalanceResponse
 } from '../models/attendance-leave.model';
 
@@ -205,5 +210,31 @@ export class AttendanceLeaveService {
 
   deleteHoliday(date: string): Observable<ApiResponse<{ date: string; name: string }[]>> {
     return this.http.delete<ApiResponse<{ date: string; name: string }[]>>(`${this.baseUrl}/leaves/holidays/${encodeURIComponent(date)}`);
+  }
+
+  getAdminLeaveTypes(): Observable<ApiResponse<LeaveTypeConfigItem[]>> {
+    return this.http.get<ApiResponse<LeaveTypeConfigItem[]>>(`${this.baseUrl}/admin/leave-types`);
+  }
+
+  createAdminLeaveType(payload: UpsertLeaveTypeConfigPayload): Observable<ApiResponse<LeaveTypeConfigItem>> {
+    return this.http.post<ApiResponse<LeaveTypeConfigItem>>(`${this.baseUrl}/admin/leave-types`, payload);
+  }
+
+  updateAdminLeaveType(id: number, payload: UpsertLeaveTypeConfigPayload): Observable<ApiResponse<LeaveTypeConfigItem>> {
+    return this.http.put<ApiResponse<LeaveTypeConfigItem>>(`${this.baseUrl}/admin/leave-types/${id}`, payload);
+  }
+
+  toggleAdminLeaveType(id: number): Observable<ApiResponse<LeaveTypeConfigItem>> {
+    return this.http.patch<ApiResponse<LeaveTypeConfigItem>>(`${this.baseUrl}/admin/leave-types/${id}/toggle`, {});
+  }
+
+  getAvailableLeaveTypes(date?: string): Observable<ApiResponse<AvailableLeaveTypesResponse>> {
+    let params = new HttpParams();
+    if (date) params = params.set('date', date);
+    return this.http.get<ApiResponse<AvailableLeaveTypesResponse>>(`${this.baseUrl}/leave-types/available`, { params });
+  }
+
+  calculateLeaveDuration(payload: CalculateLeaveDurationPayload): Observable<ApiResponse<CalculateLeaveDurationResponse>> {
+    return this.http.post<ApiResponse<CalculateLeaveDurationResponse>>(`${this.baseUrl}/leave-types/calculate-duration`, payload);
   }
 }

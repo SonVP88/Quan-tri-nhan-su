@@ -199,52 +199,155 @@ public class ApprovalService : IApprovalService
         string payloadJson;
         decimal? totalAmount = request.TotalAmount;
         decimal? leaveOrTripDays = null;
+        string? leaveTypeCodeToSave = request.LeaveTypeCode;
+        string? leaveSessionToSave = null;
+        TimeOnly? leaveStartTimeToSave = request.LeaveStartTime;
+        TimeOnly? leaveEndTimeToSave = request.LeaveEndTime;
+        decimal? leaveDurationHoursToSave = null;
+        decimal? leaveDurationDaysToSave = null;
 
         switch (request.RequestType)
         {
             case "Leave":
             case "LEAVE":
-                if (!request.LeaveTypeId.HasValue || !request.StartDate.HasValue || !request.EndDate.HasValue)
-                    throw new AppException("Vui lòng nhập đầy đủ loại phép, ngày bắt đầu và ngày kết thúc.");
+                if (!request.StartDate.HasValue || !request.EndDate.HasValue || (!request.LeaveTypeId.HasValue && string.IsNullOrWhiteSpace(request.LeaveTypeCode)))
+                    throw new BusinessValidationException("leaveTypeCode", "Vui lòng nhập đầy đủ loại phép, ngày bắt đầu và ngày kết thúc.");
 
                 if (request.EndDate.Value < request.StartDate.Value)
-                    throw new AppException("Ngày kết thúc không được nhỏ hơn ngày bắt đầu.");
+                    throw new BusinessValidationException("endDate", "Ngày kết thúc không được nhỏ hơn ngày bắt đầu.");
 
-                var session = NormalizeSession(request.Session);
-                var calculatedDays = CalculateWorkingLeaveDays(request.StartDate.Value, request.EndDate.Value, session);
+                var rawSess = (request.Session ?? "FullDay").Trim();
+                var session = rawSess.Equals("Hourly", StringComparison.OrdinalIgnoreCase)
+                    ? "Hourly"
+                    : NormalizeSession(request.Session);
+
+                if (session is "Morning" or "Afternoon" or "Hourly" && request.StartDate.Value != request.EndDate.Value)
+                    throw new BusinessValidationException("endDate", "Nghỉ nửa ngày hoặc theo giờ bắt buộc ngày bắt đầu và ngày kết thúc phải trùng nhau.");
+
+                LeaveType? leaveType = null;
+                if (request.LeaveTypeId.HasValue)
+                    leaveType = await _dbContext.LeaveTypes.AsNoTracking().FirstOrDefaultAsync(lt => lt.Id == request.LeaveTypeId.Value, cancellationToken);
+
+                LeaveTypeConfig? leaveCfg = null;
+                if (!string.IsNullOrWhiteSpace(request.LeaveTypeCode))
+                {
+                    leaveCfg = await _dbContext.LeaveTypeConfigs.AsNoTracking()
+                        .FirstOrDefaultAsync(c => c.Code == request.LeaveTypeCode.Trim(), cancellationToken)
+                        ?? throw new BusinessValidationException("leaveTypeCode", $"Loại nghỉ '{request.LeaveTypeCode}' không tồn tại.");
+                }
+                else if (leaveType is not null)
+                {
+                    leaveCfg = await _dbContext.LeaveTypeConfigs.AsNoTracking()
+                        .FirstOrDefaultAsync(c => c.Code.ToUpper() == leaveType.LeaveTypeCode.ToUpper(), cancellationToken);
+                }
+
+                if (leaveCfg is not null)
+                {
+                    if (!leaveCfg.IsActive)
+                        throw new BusinessValidationException("leaveTypeCode", $"Loại nghỉ '{leaveCfg.NameVi}' hiện đang tạm khóa.");
+                    if (string.Equals(requester.Status, "Probation", StringComparison.OrdinalIgnoreCase) && !leaveCfg.AllowProbation)
+                        throw new BusinessValidationException("leaveTypeCode", $"Nhân viên thử việc không được phép sử dụng loại nghỉ '{leaveCfg.NameVi}'.");
+                    if (!leaveCfg.GenderRestriction.Equals("All", StringComparison.OrdinalIgnoreCase) &&
+                        !leaveCfg.GenderRestriction.Equals((requester.Gender ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+                        throw new BusinessValidationException("leaveTypeCode", $"Loại nghỉ '{leaveCfg.NameVi}' chỉ áp dụng cho giới tính {leaveCfg.GenderRestriction}.");
+
+                    if (leaveCfg.MinUnit == "Day" && session != "FullDay")
+                        throw new BusinessValidationException("session", $"Loại nghỉ '{leaveCfg.NameVi}' chỉ cho phép nghỉ cả ngày (Day).");
+                    if (leaveCfg.MinUnit == "HalfDay" && session == "Hourly")
+                        throw new BusinessValidationException("session", $"Loại nghỉ '{leaveCfg.NameVi}' không hỗ trợ nghỉ theo giờ.");
+
+                    var todayVn = DateOnly.FromDateTime(VietnamTimeHelper.Now());
+                    if (request.StartDate.Value < todayVn.AddDays(-leaveCfg.AllowRetroactiveDays))
+                        throw new BusinessValidationException("startDate", $"Chỉ được nộp đơn bù tối đa {leaveCfg.AllowRetroactiveDays} ngày quá khứ.");
+                }
+
+                // Check-in attendance context matching on StartDate
+                var dayLog = await _dbContext.AttendanceLogs.AsNoTracking()
+                    .FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == request.StartDate.Value, cancellationToken);
+                if (dayLog is not null && dayLog.CheckInTime.HasValue)
+                {
+                    var attRules = _settingService is not null
+                        ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
+                        : new AttendanceRulesSettings();
+                    var morningEnd = TimeOnly.TryParse(attRules.MorningShiftEnd, out var me) ? me : new TimeOnly(12, 0);
+                    var shiftHrs = attRules.HoursPerWorkDay > 0 ? attRules.HoursPerWorkDay : 8m;
+
+                    if (dayLog.CheckOutTime.HasValue && dayLog.WorkHours >= 0.75m * shiftHrs)
+                        throw new BusinessValidationException("session", "Bạn đã hoàn tất chấm công ngày này, không thể đăng ký nghỉ.");
+
+                    if (TimeOnly.FromDateTime(dayLog.CheckInTime.Value) < morningEnd && !dayLog.CheckOutTime.HasValue &&
+                        (session == "FullDay" || session == "Morning"))
+                        throw new BusinessValidationException("session", "Bạn đã check-in buổi sáng, chỉ có thể đăng ký nghỉ buổi Chiều hoặc theo giờ.");
+                }
+
+                decimal calculatedDays;
+                decimal calculatedHours;
+                if (session == "Hourly")
+                {
+                    if (!request.LeaveStartTime.HasValue || !request.LeaveEndTime.HasValue || request.LeaveEndTime.Value <= request.LeaveStartTime.Value)
+                        throw new BusinessValidationException("leaveEndTime", "Giờ kết thúc nghỉ phải lớn hơn giờ bắt đầu.");
+                    calculatedHours = Math.Round((decimal)(request.LeaveEndTime.Value.ToTimeSpan() - request.LeaveStartTime.Value.ToTimeSpan()).TotalHours, 2);
+                    if (leaveCfg?.Code == "Breastfeeding" && calculatedHours > 1.0m)
+                        throw new BusinessValidationException("leaveEndTime", "Nghỉ nuôi con nhỏ chỉ được tối đa 1 giờ/ngày.");
+                    calculatedDays = Math.Round(calculatedHours / 8m, 2);
+                }
+                else if (leaveCfg?.CountMethod == "CalendarDays" && session == "FullDay")
+                {
+                    calculatedDays = (decimal)(request.EndDate.Value.DayNumber - request.StartDate.Value.DayNumber + 1);
+                    calculatedHours = calculatedDays * 8m;
+                }
+                else
+                {
+                    calculatedDays = CalculateWorkingLeaveDays(request.StartDate.Value, request.EndDate.Value, session);
+                    calculatedHours = calculatedDays * 8m;
+                }
+
+                if (leaveCfg is not null)
+                {
+                    if (leaveCfg.MaxDaysPerRequest.HasValue && calculatedDays > leaveCfg.MaxDaysPerRequest.Value)
+                        throw new BusinessValidationException("totalDays", $"Số ngày nghỉ ({calculatedDays}) vượt quá mức tối đa {leaveCfg.MaxDaysPerRequest.Value} ngày/lần.");
+                    if (leaveCfg.RequireDocThresholdDays.HasValue && calculatedDays >= leaveCfg.RequireDocThresholdDays.Value &&
+                        (request.Attachments is null || request.Attachments.Count == 0))
+                        throw new BusinessValidationException("attachments", $"Loại nghỉ '{leaveCfg.NameVi}' từ {leaveCfg.RequireDocThresholdDays.Value} ngày trở lên bắt buộc có chứng từ đính kèm.");
+                }
 
                 await EnsureRangeNotInLockedPayrollAsync(request.StartDate.Value, request.EndDate.Value, cancellationToken);
-                await EnsureNoOverlappingLeaveAsync(empId, request.StartDate.Value, request.EndDate.Value, cancellationToken);
+                await EnsureNoOverlappingLeaveAsync(empId, request.StartDate.Value, request.EndDate.Value, session, cancellationToken);
 
-                var validation = await _leaveService.ValidateBalanceAsync(
-                    empId, request.LeaveTypeId.Value, calculatedDays, request.StartDate.Value.Year,
-                    request.StartDate, request.EndDate, cancellationToken);
-                if (!validation.IsValid)
-                    throw new AppException(validation.Message);
-
-                var leaveType = await _dbContext.LeaveTypes.AsNoTracking().FirstAsync(lt => lt.Id == request.LeaveTypeId.Value, cancellationToken);
-
-                // Reserve pending days if paid leave
-                if (leaveType.IsPaid && !string.Equals(leaveType.LeaveTypeCode, "UNPAID", StringComparison.OrdinalIgnoreCase))
+                if (leaveType is not null && (leaveCfg is null || leaveCfg.DeductsLeaveBalance))
                 {
-                    var balance = await _dbContext.LeaveBalances.FirstOrDefaultAsync(lb =>
-                        lb.EmployeeId == empId && lb.LeaveTypeId == leaveType.Id && lb.Year == request.StartDate.Value.Year, cancellationToken);
-                    if (balance is not null)
+                    var validation = await _leaveService.ValidateBalanceAsync(
+                        empId, leaveType.Id, calculatedDays, request.StartDate.Value.Year,
+                        request.StartDate, request.EndDate, cancellationToken);
+                    if (!validation.IsValid)
+                        throw new BusinessValidationException("totalDays", validation.Message);
+
+                    if (leaveType.IsPaid && !string.Equals(leaveType.LeaveTypeCode, "UNPAID", StringComparison.OrdinalIgnoreCase))
                     {
-                        balance.PendingDays += calculatedDays;
-                        balance.UpdatedAt = DateTime.UtcNow;
+                        var balance = await _dbContext.LeaveBalances.FirstOrDefaultAsync(lb =>
+                            lb.EmployeeId == empId && lb.LeaveTypeId == leaveType.Id && lb.Year == request.StartDate.Value.Year, cancellationToken);
+                        if (balance is not null)
+                        {
+                            balance.PendingDays += calculatedDays;
+                            balance.UpdatedAt = DateTime.UtcNow;
+                        }
                     }
                 }
 
+                leaveTypeCodeToSave = leaveCfg?.Code ?? leaveType?.LeaveTypeCode;
+                leaveSessionToSave = session;
+                leaveDurationHoursToSave = calculatedHours;
+                leaveDurationDaysToSave = calculatedDays;
                 leaveOrTripDays = calculatedDays;
                 payloadJson = JsonSerializer.Serialize(new
                 {
-                    leaveTypeId = leaveType.Id,
-                    leaveTypeCode = leaveType.LeaveTypeCode,
-                    leaveTypeName = leaveType.LeaveTypeName,
+                    leaveTypeId = leaveType?.Id ?? 0,
+                    leaveTypeCode = leaveTypeCodeToSave ?? "",
+                    leaveTypeName = leaveCfg?.NameVi ?? leaveType?.LeaveTypeName ?? "",
                     startDate = request.StartDate.Value.ToString("yyyy-MM-dd"),
                     endDate = request.EndDate.Value.ToString("yyyy-MM-dd"),
                     totalDays = calculatedDays,
+                    totalHours = calculatedHours,
                     session
                 });
                 break;
@@ -255,6 +358,7 @@ public class ApprovalService : IApprovalService
                     throw new AppException("Vui lòng nhập ngày làm thêm và số giờ OT hợp lệ.");
 
                 await EnsureRangeNotInLockedPayrollAsync(request.WorkDate.Value, request.WorkDate.Value, cancellationToken);
+                await EnsureNoApprovedLeaveOnDateAsync(empId, request.WorkDate.Value, cancellationToken);
 
                 if (_settingService is not null)
                 {
@@ -283,13 +387,6 @@ public class ApprovalService : IApprovalService
 
                 await EnsureRangeNotInLockedPayrollAsync(request.WorkDate.Value, request.WorkDate.Value, cancellationToken);
 
-                if (_settingService is not null)
-                {
-                    var attRules = await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken);
-                    if (attRules.OtMaxHoursPerDay > 0 && request.OtHours.Value > attRules.OtMaxHoursPerDay)
-                        throw new AppException($"Số giờ OT trong 1 ngày không được vượt quá {attRules.OtMaxHoursPerDay:0.##} giờ theo quy định.");
-                }
-
                 payloadJson = JsonSerializer.Serialize(new
                 {
                     workDate = request.WorkDate.Value.ToString("yyyy-MM-dd"),
@@ -305,13 +402,6 @@ public class ApprovalService : IApprovalService
 
                 await EnsureRangeNotInLockedPayrollAsync(request.WorkDate.Value, request.WorkDate.Value, cancellationToken);
 
-                if (_settingService is not null)
-                {
-                    var attRules = await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken);
-                    if (attRules.OtMaxHoursPerDay > 0 && request.OtHours.Value > attRules.OtMaxHoursPerDay)
-                        throw new AppException($"Số giờ OT trong 1 ngày không được vượt quá {attRules.OtMaxHoursPerDay:0.##} giờ theo quy định.");
-                }
-
                 payloadJson = JsonSerializer.Serialize(new
                 {
                     workDate = request.WorkDate.Value.ToString("yyyy-MM-dd"),
@@ -324,8 +414,9 @@ public class ApprovalService : IApprovalService
             {
                 var start = request.StartDate ?? request.WorkDate ?? throw new AppException("Vui lòng chọn ngày làm việc từ xa (WFH).");
                 var end = request.EndDate ?? start;
-                if (end < start) throw new AppException("Ngày kết thúc không được nhỏ hơn ngày bắt đầu.");
+                if (end < start) throw new BusinessValidationException("endDate", "Ngày kết thúc không được nhỏ hơn ngày bắt đầu.");
                 await EnsureRangeNotInLockedPayrollAsync(start, end, cancellationToken);
+                await EnsureNoOverlappingLeaveAsync(empId, start, end, "FullDay", cancellationToken);
                 var days = CalculateWorkingLeaveDays(start, end, "FullDay");
                 leaveOrTripDays = days;
                 payloadJson = JsonSerializer.Serialize(new
@@ -361,8 +452,13 @@ public class ApprovalService : IApprovalService
 
             case "Payment":
             {
-                if (!totalAmount.HasValue || totalAmount.Value <= 0)
-                    throw new AppException("Vui lòng nhập số tiền đề nghị thanh toán hợp lệ.");
+                var items = NormalizeExpenseItems(request.Items);
+                if (items.Count == 0 || items.Any(i => i.Amount <= 0))
+                    throw new BusinessValidationException("items", "Đơn tài chính bắt buộc có ít nhất 1 dòng chi tiết với số tiền > 0.");
+                var itemsSum = items.Sum(i => i.Amount);
+                if (request.TotalAmount.HasValue && Math.Abs(request.TotalAmount.Value - itemsSum) > 0.01m)
+                    throw new BusinessValidationException("totalAmount", "Tổng số tiền đơn tài chính phải khớp chính xác tổng các dòng chi tiết.");
+                totalAmount = itemsSum;
                 payloadJson = JsonSerializer.Serialize(new
                 {
                     vendorName = request.VendorName?.Trim() ?? "",
@@ -370,7 +466,8 @@ public class ApprovalService : IApprovalService
                     dueDate = request.DueDate?.ToString("yyyy-MM-dd") ?? "",
                     bankName = request.BankName?.Trim() ?? "",
                     bankAccountNo = request.BankAccountNo?.Trim() ?? "",
-                    accountHolder = request.AccountHolder?.Trim() ?? ""
+                    accountHolder = request.AccountHolder?.Trim() ?? "",
+                    items
                 });
                 break;
             }
@@ -378,10 +475,14 @@ public class ApprovalService : IApprovalService
             case "Reimbursement":
             {
                 var items = NormalizeExpenseItems(request.Items);
-                if (items.Count > 0)
-                    totalAmount = items.Sum(i => i.Amount);
-                if (!totalAmount.HasValue || totalAmount.Value <= 0)
-                    throw new AppException("Vui lòng nhập chi tiết hoặc số tiền hoàn ứng hợp lệ.");
+                if (items.Count == 0 || items.Any(i => i.Amount <= 0))
+                    throw new BusinessValidationException("items", "Đơn tài chính bắt buộc có ít nhất 1 dòng chi tiết với số tiền > 0.");
+                var itemsSum = items.Sum(i => i.Amount);
+                if (request.TotalAmount.HasValue && Math.Abs(request.TotalAmount.Value - itemsSum) > 0.01m)
+                    throw new BusinessValidationException("totalAmount", "Tổng số tiền đơn tài chính phải khớp chính xác tổng các dòng chi tiết.");
+                if (request.Attachments is null || request.Attachments.Count == 0)
+                    throw new BusinessValidationException("attachments", "Đơn hoàn ứng bắt buộc phải có ít nhất 1 tệp chứng từ đính kèm.");
+                totalAmount = itemsSum;
                 payloadJson = JsonSerializer.Serialize(new
                 {
                     bankName = request.BankName?.Trim() ?? "",
@@ -394,14 +495,20 @@ public class ApprovalService : IApprovalService
 
             case "CashAdvance":
             {
-                if (!totalAmount.HasValue || totalAmount.Value <= 0)
-                    throw new AppException("Vui lòng nhập số tiền tạm ứng hợp lệ.");
+                var items = NormalizeExpenseItems(request.Items);
+                if (items.Count == 0 || items.Any(i => i.Amount <= 0))
+                    throw new BusinessValidationException("items", "Đơn tài chính bắt buộc có ít nhất 1 dòng chi tiết với số tiền > 0.");
+                var itemsSum = items.Sum(i => i.Amount);
+                if (request.TotalAmount.HasValue && Math.Abs(request.TotalAmount.Value - itemsSum) > 0.01m)
+                    throw new BusinessValidationException("totalAmount", "Tổng số tiền đơn tài chính phải khớp chính xác tổng các dòng chi tiết.");
+                totalAmount = itemsSum;
                 payloadJson = JsonSerializer.Serialize(new
                 {
                     expectedDate = request.ExpectedDate?.ToString("yyyy-MM-dd") ?? "",
                     bankName = request.BankName?.Trim() ?? "",
                     bankAccountNo = request.BankAccountNo?.Trim() ?? "",
-                    accountHolder = request.AccountHolder?.Trim() ?? ""
+                    accountHolder = request.AccountHolder?.Trim() ?? "",
+                    items
                 });
                 break;
             }
@@ -507,6 +614,12 @@ public class ApprovalService : IApprovalService
             TotalAmount = totalAmount,
             AttachmentsJson = attachmentsJson,
             CcUserIdsJson = ccUserIds.Count > 0 ? JsonSerializer.Serialize(ccUserIds) : null,
+            LeaveTypeCode = leaveTypeCodeToSave,
+            LeaveSession = leaveSessionToSave,
+            LeaveStartTime = leaveStartTimeToSave,
+            LeaveEndTime = leaveEndTimeToSave,
+            LeaveDurationHours = leaveDurationHoursToSave,
+            LeaveDurationDays = leaveDurationDaysToSave,
             CurrentStep = 1,
             Status = "Pending",
             PaymentStatus = category == "Finance" ? "Unpaid" : "None",
@@ -581,6 +694,8 @@ public class ApprovalService : IApprovalService
 
         if (currentStep.ApproverId != empId && !string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
             throw new ForbiddenException("Bạn không phải người duyệt ở bước hiện tại.");
+
+        await EnsureRequestDatesNotInLockedPayrollAsync(request, cancellationToken);
 
         currentStep.Status = "Approved";
         currentStep.Comment = comment?.Trim();
@@ -668,6 +783,9 @@ public class ApprovalService : IApprovalService
 
     public async Task<ApprovalRequestDto> RejectAsync(int id, string? comment, CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(comment) || comment.Trim().Length < 5)
+            throw new BusinessValidationException("comment", "Lý do từ chối đơn phải có tối thiểu 5 ký tự.");
+
         await using var tx = _dbContext.Database.IsRelational() && _dbContext.Database.CurrentTransaction is null
             ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
@@ -698,6 +816,8 @@ public class ApprovalService : IApprovalService
 
         if (currentStep.ApproverId != empId && !string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
             throw new ForbiddenException("Bạn không phải người duyệt ở bước hiện tại.");
+
+        await EnsureRequestDatesNotInLockedPayrollAsync(request, cancellationToken);
 
         currentStep.Status = "Rejected";
         currentStep.Comment = comment?.Trim();
@@ -944,8 +1064,8 @@ public class ApprovalService : IApprovalService
     {
         var empId = _currentUser.EmployeeId
             ?? throw new ForbiddenException("Tài khoản chưa liên kết hồ sơ nhân viên.");
-        if (string.IsNullOrWhiteSpace(reason))
-            throw new AppException("Vui lòng nhập lý do xin hủy đơn.");
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 5)
+            throw new BusinessValidationException("reason", "Lý do xin hủy đơn phải có tối thiểu 5 ký tự.");
 
         var request = await _dbContext.ApprovalRequests
             .Include(r => r.Requester)
@@ -1202,12 +1322,12 @@ public class ApprovalService : IApprovalService
         }
     }
 
-    private async Task EnsureNoOverlappingLeaveAsync(int employeeId, DateOnly newStart, DateOnly newEnd, CancellationToken cancellationToken)
+    private async Task EnsureNoOverlappingLeaveAsync(int employeeId, DateOnly newStart, DateOnly newEnd, string newSession, CancellationToken cancellationToken)
     {
         var existingLeaves = await _dbContext.ApprovalRequests
             .AsNoTracking()
             .Where(r => r.RequesterId == employeeId &&
-                        (r.RequestType == "Leave" || r.RequestType == "LEAVE") &&
+                        (r.RequestType == "Leave" || r.RequestType == "LEAVE" || r.RequestType == "WFH") &&
                         (r.Status == "Pending" || r.Status == "Approved"))
             .ToListAsync(cancellationToken);
 
@@ -1222,9 +1342,47 @@ public class ApprovalService : IApprovalService
 
                 if (exStart <= newEnd && newStart <= exEnd)
                 {
-                    throw new AppException(
-                        $"Bạn đã có đơn nghỉ phép ({item.RequestCode}) trùng khoảng thời gian {exStart:dd/MM/yyyy} - {exEnd:dd/MM/yyyy}.",
-                        400);
+                    var exSession = root.TryGetProperty("session", out var sessEl)
+                        ? NormalizeSession(sessEl.GetString())
+                        : "FullDay";
+                    if (newStart == newEnd && exStart == exEnd &&
+                        ((newSession == "Morning" && exSession == "Afternoon") ||
+                         (newSession == "Afternoon" && exSession == "Morning")))
+                    {
+                        continue;
+                    }
+
+                    throw new BusinessValidationException(
+                        "startDate",
+                        $"Bạn đã có đơn ({item.RequestCode}) trùng khoảng thời gian {exStart:dd/MM/yyyy} - {exEnd:dd/MM/yyyy}.");
+                }
+            }
+        }
+    }
+
+    private async Task EnsureNoApprovedLeaveOnDateAsync(int employeeId, DateOnly workDate, CancellationToken cancellationToken)
+    {
+        var approvedLeaves = await _dbContext.ApprovalRequests
+            .AsNoTracking()
+            .Where(r => r.RequesterId == employeeId &&
+                        (r.RequestType == "Leave" || r.RequestType == "LEAVE") &&
+                        r.Status == "Approved")
+            .ToListAsync(cancellationToken);
+
+        foreach (var item in approvedLeaves)
+        {
+            using var doc = JsonDocument.Parse(item.PayloadJson);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("startDate", out var sEl) && root.TryGetProperty("endDate", out var eEl))
+            {
+                var exStart = DateOnly.Parse(sEl.GetString()!);
+                var exEnd = DateOnly.Parse(eEl.GetString()!);
+                var exSession = root.TryGetProperty("session", out var sessEl)
+                    ? NormalizeSession(sessEl.GetString())
+                    : "FullDay";
+                if (exStart <= workDate && workDate <= exEnd && exSession == "FullDay")
+                {
+                    throw new BusinessValidationException("workDate", $"Không thể đăng ký OT vào ngày {workDate:dd/MM/yyyy} vì đã có đơn nghỉ phép cả ngày được duyệt.");
                 }
             }
         }

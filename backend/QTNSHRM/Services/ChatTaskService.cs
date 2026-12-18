@@ -169,7 +169,10 @@ public class ChatTaskService : IChatTaskService
         var assigneeUserId = request.AssigneeUserId > 0 ? request.AssigneeUserId : creatorUserId;
         var assigneeUser = await _db.Users.AsNoTracking().Include(u => u.Employee)
             .FirstOrDefaultAsync(u => u.Id == assigneeUserId && u.IsActive, ct)
-            ?? throw new NotFoundException("Không tìm thấy người được giao việc.");
+            ?? throw new BusinessValidationException("assigneeUserId", "Người được giao việc phải là tài khoản đang hoạt động.");
+
+        if (request.DueDate.HasValue && request.DueDate.Value.ToUniversalTime() < DateTime.UtcNow.AddMinutes(-1))
+            throw new BusinessValidationException("dueDate", "Hạn chót công việc không được nhỏ hơn thời điểm hiện tại.");
 
         var priority = ValidPriorities.Contains(request.Priority ?? "") ? NormalizePriority(request.Priority!) : "Medium";
         var followers = (request.FollowerUserIds ?? []).Where(id => id > 0).Distinct().ToList();

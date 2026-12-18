@@ -1085,7 +1085,7 @@ interface ParsedActionCard {
         @if (newChatMode() === 'group') {
           <div class="flex justify-end gap-2 pt-2">
             <lark-button variant="secondary" (click)="showNewChatModal.set(false)">Huỷ</lark-button>
-            <lark-button variant="primary" (click)="submitCreateGroup()">
+            <lark-button variant="primary" [disabled]="!newGroupName.trim() || selectedGroupUserIds().length < 2" (click)="submitCreateGroup()">
               Tạo nhóm ({{ selectedGroupUserIds().length }})
             </lark-button>
           </div>

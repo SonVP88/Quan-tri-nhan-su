@@ -117,6 +117,19 @@ public static class TestDbFactory
             Id = 1, EmployeeId = 3, LeaveTypeId = 1, Year = 2026, TotalDays = 12m, UsedDays = 0m, PendingDays = 0m
         });
 
+        foreach (int m in new[] { 4, 5, 8, 9, 10, 11 })
+        {
+            ctx.AttendancePeriods.Add(new AttendancePeriod
+            {
+                Month = m,
+                Year = 2026,
+                Status = "Locked",
+                LockedAt = DateTime.UtcNow,
+                LockedByUserId = 4,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
         ctx.SaveChanges();
     }
 }

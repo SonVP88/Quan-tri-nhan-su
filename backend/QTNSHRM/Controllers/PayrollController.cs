@@ -13,11 +13,13 @@ public class PayrollController : ControllerBase
 {
     private readonly IPayrollService _payrollService;
     private readonly IExcelPdfService _excelPdfService;
+    private readonly ITaxPolicyService _taxPolicyService;
 
-    public PayrollController(IPayrollService payrollService, IExcelPdfService excelPdfService)
+    public PayrollController(IPayrollService payrollService, IExcelPdfService excelPdfService, ITaxPolicyService taxPolicyService)
     {
         _payrollService = payrollService;
         _excelPdfService = excelPdfService;
+        _taxPolicyService = taxPolicyService;
     }
 
     [HttpGet("periods")]
@@ -90,7 +92,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpPost("{periodId:int}/approve")]
-    [RequirePermission(Permissions.PayrollApprove)]
+    [Authorize(Roles = "SuperAdmin")]
     public async Task<ActionResult<ApiResponse<PayrollPeriodDto>>> Approve(
         int periodId,
         [FromBody] PayrollActionRequest? request,
@@ -101,7 +103,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpPost("{periodId:int}/reject")]
-    [RequirePermission(Permissions.PayrollApprove)]
+    [Authorize(Roles = "SuperAdmin")]
     public async Task<ActionResult<ApiResponse<PayrollPeriodDto>>> Reject(
         int periodId,
         [FromBody] PayrollActionRequest? request,
@@ -174,5 +176,62 @@ public class PayrollController : ControllerBase
     {
         var bytes = await _excelPdfService.ExportPayslipPdfAsync(payslipId, cancellationToken);
         return File(bytes, "application/pdf", $"PhieuLuong_{payslipId}.pdf");
+    }
+
+    [HttpGet("periods/{periodId:int}/precheck")]
+    [RequirePermission(Permissions.PayrollManage)]
+    public async Task<IActionResult> PreFlightCheck(int periodId, CancellationToken cancellationToken)
+        => Ok(ApiResponse<PreFlightCheckResult>.Ok(await _taxPolicyService.PreFlightCheckAsync(periodId, cancellationToken)));
+
+    [HttpGet("periods/{periodId:int}/adjustments")]
+    [RequirePermission(Permissions.PayrollManage)]
+    public async Task<IActionResult> GetAdjustments(int periodId, CancellationToken cancellationToken)
+        => Ok(ApiResponse<object>.Ok(await _taxPolicyService.GetAdjustmentsAsync(periodId, cancellationToken)));
+
+    [HttpPost("periods/{periodId:int}/adjustments")]
+    [RequirePermission(Permissions.PayrollManage)]
+    public async Task<IActionResult> AddAdjustment(int periodId, [FromBody] CreatePayrollAdjustmentRequest req, CancellationToken cancellationToken)
+        => Ok(ApiResponse<object>.Ok(await _taxPolicyService.AddAdjustmentAsync(periodId, req, cancellationToken)));
+
+    [HttpDelete("adjustments/{id:int}")]
+    [RequirePermission(Permissions.PayrollManage)]
+    public async Task<IActionResult> DeleteAdjustment(int id, CancellationToken cancellationToken)
+    {
+        await _taxPolicyService.DeleteAdjustmentAsync(id, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { deleted = true }));
+    }
+
+    [HttpPost("periods/{periodId:int}/emergency-unlock")]
+    [Authorize(Roles = "SuperAdmin")]
+    public async Task<IActionResult> EmergencyUnlock(int periodId, [FromBody] EmergencyUnlockRequest req, CancellationToken cancellationToken)
+        => Ok(ApiResponse<object>.Ok(await _taxPolicyService.EmergencyUnlockAsync(periodId, req.Reason, cancellationToken), "Đã mở khóa khẩn cấp kỳ lương."));
+
+    [HttpPost("periods/{periodId:int}/tax-filed")]
+    [RequirePermission(Permissions.PayrollManage)]
+    public async Task<IActionResult> MarkTaxFiled(int periodId, [FromBody] MarkTaxFiledRequest? req, CancellationToken cancellationToken)
+        => Ok(ApiResponse<object>.Ok(await _taxPolicyService.MarkTaxFiledAsync(periodId, req?.PaymentReference, cancellationToken), "Đã chốt kê khai thuế."));
+
+    [HttpGet("periods/{periodId:int}/export/tax-declaration")]
+    [RequirePermission(Permissions.PayrollManage)]
+    public async Task<IActionResult> ExportTaxDeclaration(int periodId, CancellationToken cancellationToken)
+    {
+        var bytes = await _taxPolicyService.ExportTaxDeclarationExcelAsync(periodId, cancellationToken);
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"ToKhaiTNCN_{periodId}.xlsx");
+    }
+
+    [HttpGet("periods/{periodId:int}/export/insurance-summary")]
+    [RequirePermission(Permissions.PayrollManage)]
+    public async Task<IActionResult> ExportInsuranceSummary(int periodId, CancellationToken cancellationToken)
+    {
+        var bytes = await _taxPolicyService.ExportInsuranceSummaryExcelAsync(periodId, cancellationToken);
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"TongHopBHXH_{periodId}.xlsx");
+    }
+
+    [HttpGet("periods/{periodId:int}/export/bank-transfer")]
+    [RequirePermission(Permissions.PayrollManage)]
+    public async Task<IActionResult> ExportAccountingBankTransfer(int periodId, CancellationToken cancellationToken)
+    {
+        var bytes = await _taxPolicyService.ExportBankTransferExcelAsync(periodId, cancellationToken);
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"ChuyenKhoan_{periodId}.xlsx");
     }
 }

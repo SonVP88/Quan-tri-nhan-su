@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using FluentValidation;
+using QTNSHRM.Services;
 
 namespace QTNSHRM.Common;
 
@@ -39,20 +40,34 @@ public class GlobalExceptionMiddleware
 
     private async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
+        var localizer = context.RequestServices.GetService<IMessageLocalizer>();
         int statusCode;
         string message;
         object? errors = null;
+        string? code = null;
 
         switch (exception)
         {
+            case BusinessValidationException bve:
+                statusCode = (int)HttpStatusCode.BadRequest;
+                code = bve.Code;
+                message = localizer?.Get("Validation.General") is { } genMsg && genMsg != "Validation.General"
+                    ? genMsg
+                    : bve.Message;
+                errors = bve.FieldErrors;
+                break;
+
             case ValidationException validationEx:
                 statusCode = (int)HttpStatusCode.BadRequest;
-                message = "Dữ liệu đầu vào không hợp lệ.";
+                code = "VALIDATION_ERROR";
+                message = localizer?.Get("Validation.General") is { } vMsg && vMsg != "Validation.General"
+                    ? vMsg
+                    : "Dữ liệu đầu vào không hợp lệ.";
                 errors = validationEx.Errors
-                    .GroupBy(e => e.PropertyName)
+                    .GroupBy(e => string.IsNullOrWhiteSpace(e.PropertyName) ? "general" : e.PropertyName)
                     .ToDictionary(
                         g => g.Key,
-                        g => g.Select(e => e.ErrorMessage).ToArray()
+                        g => g.Select(e => e.ErrorMessage).Distinct().ToArray()
                     );
                 break;
 
@@ -76,8 +91,19 @@ public class GlobalExceptionMiddleware
         context.Response.ContentType = "application/json";
         context.Response.StatusCode = statusCode;
 
+        if (code == "VALIDATION_ERROR")
+        {
+            var payload = new
+            {
+                code,
+                message,
+                errors
+            };
+            await context.Response.WriteAsync(JsonSerializer.Serialize(payload, JsonOptions));
+            return;
+        }
+
         var response = ApiResponse<object>.Fail(message, errors);
         await context.Response.WriteAsync(JsonSerializer.Serialize(response, JsonOptions));
     }
 }
-

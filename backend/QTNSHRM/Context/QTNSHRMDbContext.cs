@@ -56,12 +56,17 @@ public class QTNSHRMDbContext : DbContext
     public DbSet<AttendancePunch> AttendancePunches => Set<AttendancePunch>();
     public DbSet<LeavePolicy> LeavePolicies => Set<LeavePolicy>();
     public DbSet<LeaveLedger> LeaveLedgers => Set<LeaveLedger>();
+    public DbSet<LeaveTypeConfig> LeaveTypeConfigs => Set<LeaveTypeConfig>();
     public DbSet<KnowledgeDocument> KnowledgeDocuments => Set<KnowledgeDocument>();
     public DbSet<AiUserMemory> AiUserMemories => Set<AiUserMemory>();
     public DbSet<AiAuditLog> AiAuditLogs => Set<AiAuditLog>();
     public DbSet<LifecycleChecklistTask> LifecycleChecklistTasks => Set<LifecycleChecklistTask>();
     public DbSet<OkrObjective> OkrObjectives => Set<OkrObjective>();
     public DbSet<OkrKeyResult> OkrKeyResults => Set<OkrKeyResult>();
+    public DbSet<TaxInsurancePolicy> TaxInsurancePolicies => Set<TaxInsurancePolicy>();
+    public DbSet<EmployeeTaxProfile> EmployeeTaxProfiles => Set<EmployeeTaxProfile>();
+    public DbSet<EmployeeDependent> EmployeeDependents => Set<EmployeeDependent>();
+    public DbSet<PayrollAdjustment> PayrollAdjustments => Set<PayrollAdjustment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

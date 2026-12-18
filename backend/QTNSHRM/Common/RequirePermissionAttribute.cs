@@ -8,6 +8,7 @@ namespace QTNSHRM.Common;
 public class RequirePermissionAttribute : AuthorizeAttribute, IAuthorizationFilter
 {
     private readonly string _permission;
+    public string Permission => _permission;
 
     public RequirePermissionAttribute(string permission)
     {

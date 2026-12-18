@@ -25,6 +25,12 @@ public class ApprovalRequest
     public int? RevokeProcessedByUserId { get; set; }
     public DateTime? RevokeProcessedAt { get; set; }
     public string? RevokeProcessorNote { get; set; }
+    public string? LeaveTypeCode { get; set; }
+    public string? LeaveSession { get; set; } // FullDay | Morning | Afternoon | Hourly
+    public TimeOnly? LeaveStartTime { get; set; }
+    public TimeOnly? LeaveEndTime { get; set; }
+    public decimal? LeaveDurationHours { get; set; }
+    public decimal? LeaveDurationDays { get; set; }
     public DateTime SubmittedAt { get; set; } = DateTime.UtcNow;
     public DateTime? CompletedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
@@ -83,6 +89,15 @@ public class PayrollPeriod
     public string? ApprovalComment { get; set; }
     public int? ClosedBy { get; set; }
     public DateTime? ClosedAt { get; set; }
+    public int? PolicyId { get; set; }
+    public string? PolicySnapshotJson { get; set; }
+    public int? CalculatedByUserId { get; set; }
+    public DateTime? CalculatedAt { get; set; }
+    public int? ApprovedByUserId { get; set; }
+    public bool IsTaxFiled { get; set; } = false;
+    public DateTime? TaxFiledAt { get; set; }
+    public int? TaxFiledByUserId { get; set; }
+    public string? PaymentReference { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedAt { get; set; }
 
@@ -128,6 +143,17 @@ public class Payslip
     public string? SalaryTypeSnapshot { get; set; }
     public decimal InsuranceSalaryBase { get; set; } = 0.00m;
     public string? TaxCalculationMethod { get; set; }
+    public string? TaxMethod { get; set; } // Progressive | Flat10Percent | Commitment08Exempt
+    public decimal TaxExemptIncome { get; set; } = 0.00m;
+    public decimal OtTaxExemptAmount { get; set; } = 0.00m;
+    public int DependentsAppliedCount { get; set; } = 0;
+    public decimal TotalDeductionsForTax { get; set; } = 0.00m;
+    public decimal AssessableIncome { get; set; } = 0.00m;
+    public decimal EmployerBhxh { get; set; } = 0.00m;
+    public decimal EmployerBhyt { get; set; } = 0.00m;
+    public decimal EmployerBhtn { get; set; } = 0.00m;
+    public decimal EmployerUnionFee { get; set; } = 0.00m;
+    public decimal TotalEmployerCost { get; set; } = 0.00m;
     public string? CalculationBreakdownJson { get; set; }
     public string? FeedbackJson { get; set; }
     public bool HasOpenFeedback { get; set; }

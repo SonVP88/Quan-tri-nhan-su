@@ -329,10 +329,19 @@ import {
             <label class="block font-medium mb-1">Tên phòng ban *</label>
             <input [(ngModel)]="deptForm.departmentName" placeholder="Team Kiểm thử (QA)" class="w-full px-3 border border-lark-border" />
           </div>
+          <div>
+            <label class="block font-medium mb-1">Phòng ban cha</label>
+            <select [(ngModel)]="deptForm.parentId" class="w-full px-3 border border-lark-border bg-white">
+              <option [ngValue]="null">— Không (Phòng ban gốc) —</option>
+              @for (d of availableParentDepartments(); track d.id) {
+                <option [ngValue]="d.id">{{ d.departmentName }} ({{ d.departmentCode }})</option>
+              }
+            </select>
+          </div>
         </div>
         <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
           <lark-button variant="secondary" (click)="showDeptDrawer.set(false)">Hủy</lark-button>
-          <lark-button variant="primary" [loading]="savingDept()" (click)="submitDept()">Lưu phòng ban</lark-button>
+          <lark-button variant="primary" [loading]="savingDept()" [disabled]="savingDept() || !deptForm.departmentName.trim()" (click)="submitDept()">Lưu phòng ban</lark-button>
         </div>
       </lark-drawer>
     </div>
@@ -367,6 +376,21 @@ export class OrgChartComponent implements OnInit {
   readonly isEditDept = signal(false);
   readonly savingDept = signal(false);
   deptForm = { id: 0, departmentCode: '', departmentName: '', parentId: null as number | null, managerId: null as number | null };
+
+  availableParentDepartments(): DepartmentTree[] {
+    const flat: DepartmentTree[] = [];
+    const excluded = new Set<number>();
+    const collectExcluded = (nodes: DepartmentTree[], underTarget: boolean) => {
+      for (const n of nodes) {
+        const isTargetOrChild = underTarget || (this.isEditDept() && n.id === this.deptForm.id);
+        if (isTargetOrChild) excluded.add(n.id);
+        else flat.push(n);
+        if (n.children?.length) collectExcluded(n.children, isTargetOrChild);
+      }
+    };
+    collectExcluded(this.tree(), false);
+    return flat;
+  }
 
   readonly canManage = computed(() => this.authService.hasPermission('orgchart.manage'));
   readonly currentUser = this.authService.currentUser;

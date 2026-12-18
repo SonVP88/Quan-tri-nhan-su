@@ -109,7 +109,7 @@ interface NotificationView {
       <!-- Left Sidebar (Fixed 240px, collapsible to 64px) -->
       <aside
         [class]="sidebarCollapsed() ? 'w-[64px]' : 'w-[240px]'"
-        class="bg-lark-surface border-r border-lark-border flex flex-col transition-all duration-200 shrink-0 select-none"
+        class="bg-lark-surface border-r border-lark-border flex flex-col transition-all duration-200 shrink-0 select-none sticky top-0 h-screen"
       >
         <!-- Logo Header -->
         <div class="h-[56px] px-3.5 flex items-center justify-between border-b border-lark-border">
@@ -135,15 +135,25 @@ interface NotificationView {
         </div>
 
         <!-- Grouped Navigation -->
-        <nav class="flex-1 overflow-y-auto py-3 px-2 space-y-5">
+        <nav class="flex-1 overflow-y-auto py-3 px-2 space-y-3">
           @for (group of visibleNavGroups(); track group.groupTitle) {
             <div>
               @if (!sidebarCollapsed()) {
-                <div class="px-2.5 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-lark-muted truncate">
-                  {{ group.groupTitle | translate }}
-                </div>
+                <button
+                  type="button"
+                  (click)="toggleNavGroup(group.groupTitle)"
+                  class="w-full px-2.5 py-1 mb-1 rounded-[5px] flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-lark-muted hover:text-lark-text hover:bg-lark-rowHover transition-colors"
+                >
+                  <span class="truncate">{{ group.groupTitle | translate }}</span>
+                  <lucide-icon
+                    [img]="ChevronDownIcon"
+                    class="w-3.5 h-3.5 shrink-0 transition-transform duration-200"
+                    [class.-rotate-90]="isNavGroupCollapsed(group.groupTitle)"
+                  ></lucide-icon>
+                </button>
               }
-              <ul class="space-y-0.5">
+              @if (sidebarCollapsed() || !isNavGroupCollapsed(group.groupTitle)) {
+                <ul class="space-y-0.5">
                 @for (item of group.items; track item.label) {
                   <li>
                     <a
@@ -181,7 +191,8 @@ interface NotificationView {
                     </a>
                   </li>
                 }
-              </ul>
+                </ul>
+              }
             </div>
           }
         </nav>
@@ -580,6 +591,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
 
   readonly currentUser = this.authService.currentUser;
   readonly sidebarCollapsed = signal(false);
+  readonly collapsedNavGroups = signal<Record<string, boolean>>(this.loadCollapsedNavGroups());
   readonly showNotifications = signal(false);
   readonly showProfileMenu = signal(false);
   readonly showLangMenu = signal(false);
@@ -834,6 +846,31 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
 
   toggleSidebar(): void {
     this.sidebarCollapsed.update((v) => !v);
+  }
+
+  isNavGroupCollapsed(groupTitle: string): boolean {
+    return !!this.collapsedNavGroups()[groupTitle];
+  }
+
+  toggleNavGroup(groupTitle: string): void {
+    this.collapsedNavGroups.update((curr) => {
+      const next = { ...curr, [groupTitle]: !curr[groupTitle] };
+      try {
+        localStorage.setItem('lark_hrm_collapsed_nav_groups', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }
+
+  private loadCollapsedNavGroups(): Record<string, boolean> {
+    try {
+      const raw = localStorage.getItem('lark_hrm_collapsed_nav_groups');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
   }
 
   toggleNotifications(): void {

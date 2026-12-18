@@ -51,7 +51,7 @@ public static class Permissions
             EmployeesView, EmployeesManage, OrgChartView, OrgChartManage,
             ContractsView, ContractsManage, AttendanceView, AttendanceManage,
             ApprovalsView, ApprovalsSubmit, ApprovalsApprove,
-            PayrollViewSelf, PayrollApprove, AnalyticsView, TasksManage
+            PayrollViewSelf, AnalyticsView, TasksManage
         },
         "CB" => new[]
         {
@@ -79,7 +79,7 @@ public static class Permissions
             EmployeesView, ContractsView,
             AttendanceView,
             ApprovalsView, ApprovalsSubmit, ApprovalsApprove,
-            PayrollViewSelf, PayrollManage, PayrollApprove, AnalyticsView
+            PayrollViewSelf, PayrollManage, AnalyticsView
         },
         "Leader" => new[]
         {

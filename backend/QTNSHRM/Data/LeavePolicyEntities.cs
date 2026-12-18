@@ -38,3 +38,26 @@ public class LeaveLedger
     public LeaveType LeaveType { get; set; } = null!;
 }
 
+public class LeaveTypeConfig
+{
+    public int Id { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string NameVi { get; set; } = string.Empty;
+    public string NameEn { get; set; } = string.Empty;
+    public string MinUnit { get; set; } = "HalfDay"; // Day | HalfDay | Hour
+    public string CountMethod { get; set; } = "WorkingDays"; // WorkingDays | CalendarDays
+    public bool IsPaid { get; set; } = true;
+    public bool DeductsLeaveBalance { get; set; } = false;
+    public string BalanceType { get; set; } = "None"; // None | Annual | Compensatory
+    public bool AllowProbation { get; set; } = true;
+    public string GenderRestriction { get; set; } = "All"; // All | Male | Female
+    public decimal? MaxDaysPerRequest { get; set; }
+    public decimal? MaxDaysPerYear { get; set; }
+    public decimal? RequireDocThresholdDays { get; set; }
+    public int AllowRetroactiveDays { get; set; } = 7;
+    public int DisplayOrder { get; set; } = 0;
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+

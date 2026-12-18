@@ -49,6 +49,10 @@ public class AttendanceRulesSettings
     public decimal OtMaxHoursPerMonth { get; set; } = 40m;
     public bool OtRequireBeforehand { get; set; } = false;
     public int CompOffExpiryDays { get; set; } = 90;
+    public bool RequireClockOutOnPartialLeave { get; set; } = true;
+    public decimal HoursPerWorkDay { get; set; } = 8m;
+    public string MorningShiftEnd { get; set; } = "12:00";
+    public string AfternoonShiftStart { get; set; } = "13:30";
     public List<HolidayRuleItem> Holidays { get; set; } = new();
 }
 

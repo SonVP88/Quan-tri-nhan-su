@@ -119,19 +119,19 @@ export const routes: Routes = [
         path: 'payroll',
         component: PayrollComponent,
         canActivate: [roleGuard],
-        data: { permissions: ['payroll.manage'] }
+        data: { roles: ['SuperAdmin', 'Accountant', 'CB'] }
       },
       {
         path: 'payroll/periods',
         component: PayrollPeriodsComponent,
         canActivate: [roleGuard],
-        data: { permissions: ['payroll.manage', 'payroll.approve'] }
+        data: { roles: ['SuperAdmin', 'Accountant', 'CB'] }
       },
       {
         path: 'payroll/periods/:id',
         component: PayrollDetailComponent,
         canActivate: [roleGuard],
-        data: { permissions: ['payroll.manage', 'payroll.approve'] }
+        data: { roles: ['SuperAdmin', 'Accountant', 'CB'] }
       },
 
       // Analytics & Admin
@@ -145,7 +145,7 @@ export const routes: Routes = [
         path: 'admin/settings',
         component: SystemSettingsComponent,
         canActivate: [roleGuard],
-        data: { permissions: ['system.roles_manage'] }
+        data: { roles: ['SuperAdmin', 'HR', 'Accountant', 'CB'] }
       },
       {
         path: 'settings',

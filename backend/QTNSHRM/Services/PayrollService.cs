@@ -74,7 +74,11 @@ public class PayrollService : IPayrollService
     public async Task<PayrollPeriodDto> CreatePeriodAsync(CreatePayrollPeriodRequest request, CancellationToken cancellationToken = default)
     {
         if (request.Month is < 1 or > 12)
-            throw new AppException("Tháng phải từ 1 đến 12.");
+            throw new BusinessValidationException("month", "Tháng phải từ 1 đến 12.");
+
+        var nowVn = VietnamTimeHelper.Now();
+        if (new DateOnly(request.Year, request.Month, 1) > new DateOnly(nowVn.Year, nowVn.Month, 1))
+            throw new BusinessValidationException("month", "Không thể tạo hoặc tính kỳ lương cho tháng ở tương lai.");
 
         var periodType = string.Equals(request.PeriodType, "Bonus", StringComparison.OrdinalIgnoreCase)
             ? "Bonus"
@@ -141,7 +145,7 @@ public class PayrollService : IPayrollService
         if (!isPayrollAdmin && payslip.EmployeeId != _currentUser.EmployeeId)
             throw new ForbiddenException("Bạn không có quyền xem phiếu lương của nhân viên khác.");
 
-        if (!isPayrollAdmin && payslip.PayrollPeriod.Status != "Paid")
+        if (!isPayrollAdmin && payslip.PayrollPeriod.Status is not ("Paid" or "TaxFiled"))
             throw new ForbiddenException("Phiếu lương chưa được phát hành.");
 
         return MapPayslipDto(payslip);
@@ -154,7 +158,11 @@ public class PayrollService : IPayrollService
             ?? throw new NotFoundException($"Không tìm thấy kỳ lương Id = {periodId}.");
 
         if (period.Status is "PendingApproval" or "Approved" or "Closed" or "Locked" or "Paid")
-            throw new AppException("Kỳ lương đang chờ duyệt, đã duyệt hoặc đã chốt/phát hành, không thể tính lại.");
+            throw new BusinessValidationException("periodId", "Kỳ lương đang chờ duyệt, đã duyệt hoặc đã chốt/phát hành, không thể tính lại.");
+
+        var nowVn = VietnamTimeHelper.Now();
+        if (new DateOnly(period.Year, period.Month, 1) > new DateOnly(nowVn.Year, nowVn.Month, 1))
+            throw new BusinessValidationException("month", "Không thể tạo hoặc tính kỳ lương cho tháng ở tương lai.");
 
         var employees = await _dbContext.Employees
             .Include(e => e.Contracts.Where(c => c.Status == "Active"))
@@ -341,10 +349,56 @@ public class PayrollService : IPayrollService
                 payslip.Allowances = defaultAllowance;
 
             RecalculatePayslipAmounts(payslip, emp, effectiveWorkDays, period.StandardWorkDays, payrollRules, totalHours, probationDaysOverride, officialDaysOverride, otWeekdayHours, otWeekendHours, otHolidayHours, splitSegment);
+
+            // Populate extended Tax & Employer Cost fields from TaxInsurancePolicies / Adjustments / Verified Dependents
+            var activePolicy = await _dbContext.TaxInsurancePolicies.AsNoTracking()
+                .Where(p => p.IsActive && p.EffectiveFrom <= period.EndDate)
+                .OrderByDescending(p => p.EffectiveFrom).ThenByDescending(p => p.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (activePolicy is not null)
+            {
+                if (period.PolicyId != activePolicy.Id)
+                {
+                    period.PolicyId = activePolicy.Id;
+                    period.PolicySnapshotJson = JsonSerializer.Serialize(TaxCalculationEngine.ToSnapshot(activePolicy));
+                }
+            }
+
+            var verifiedDepsCount = await _dbContext.EmployeeDependents.AsNoTracking()
+                .CountAsync(d => d.EmployeeId == emp.Id && d.VerificationStatus == "Verified"
+                    && d.EffectiveFrom <= period.EndDate
+                    && (d.EffectiveTo == null || d.EffectiveTo >= period.StartDate), cancellationToken);
+            var appliedDeps = Math.Max(emp.DependentCount, verifiedDepsCount);
+            var empTaxProfile = await _dbContext.EmployeeTaxProfiles.AsNoTracking()
+                .FirstOrDefaultAsync(t => t.EmployeeId == emp.Id, cancellationToken);
+            bool hasVerifiedC08 = empTaxProfile is { HasCommitment08: true, VerificationStatus: "Verified" }
+                && empTaxProfile.Commitment08Year == period.Year
+                && !string.IsNullOrWhiteSpace(empTaxProfile.TaxCode);
+
+            decimal ot100Pay = emp.BaseSalary > 0 && period.StandardWorkDays > 0
+                ? Math.Round((emp.BaseSalary / (period.StandardWorkDays * 8m)) * otHours, 0)
+                : 0m;
+            decimal otTaxExempt = Math.Max(0m, payslip.OvertimePay - ot100Pay);
+            payslip.OtTaxExemptAmount = otTaxExempt;
+            payslip.TaxExemptIncome = otTaxExempt;
+            payslip.DependentsAppliedCount = appliedDeps;
+            payslip.TotalDeductionsForTax = payslip.BHXH_Employee + payslip.BHYT_Employee + payslip.BHTN_Employee + payslip.PersonalDeduction + payslip.DependentDeduction;
+            payslip.AssessableIncome = Math.Max(0m, payslip.TaxableIncome - payslip.TotalDeductionsForTax);
+            payslip.TaxMethod = emp.EmploymentType is "Probation" or "PartTime" or "Intern"
+                ? (hasVerifiedC08 || emp.HasTaxCommitment08 ? "Commitment08Exempt" : "Flat10Percent")
+                : "Progressive";
+            payslip.EmployerBhxh = payslip.BHXH_Employer;
+            payslip.EmployerBhyt = payslip.BHYT_Employer;
+            payslip.EmployerBhtn = payslip.BHTN_Employer;
+            payslip.EmployerUnionFee = payslip.InsuranceSalaryBase > 0 ? Math.Round(payslip.InsuranceSalaryBase * 0.02m, 0) : 0m;
+            payslip.TotalEmployerCost = payslip.GrossSalary + payslip.EmployerBhxh + payslip.EmployerBhyt + payslip.EmployerBhtn + payslip.EmployerUnionFee;
+
             payslip.UpdatedAt = DateTime.UtcNow;
         }
 
         period.Status = "Calculated";
+        period.CalculatedByUserId = _currentUser.UserId;
+        period.CalculatedAt = DateTime.UtcNow;
         period.UpdatedAt = DateTime.UtcNow;
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -366,16 +420,22 @@ public class PayrollService : IPayrollService
             ?? throw new NotFoundException($"Không tìm thấy phiếu lương Id = {payslipId}.");
 
         if (payslip.PayrollPeriod.Status is "PendingApproval" or "Approved" or "Closed" or "Locked" or "Paid")
-            throw new AppException("Kỳ lương đang chờ duyệt hoặc đã chốt, không thể chỉnh sửa phiếu lương.");
+            throw new BusinessValidationException("payslipId", "Kỳ lương đang chờ duyệt hoặc đã chốt, không thể chỉnh sửa phiếu lương.");
+
+        if (string.IsNullOrWhiteSpace(request.Notes))
+            throw new BusinessValidationException("notes", "Điều chỉnh lương thủ công bắt buộc phải nhập lý do.");
 
         payslip.Allowances = request.Allowances;
         payslip.Bonus = request.Bonus;
         payslip.OtherDeductions = request.OtherDeductions;
-        payslip.Notes = request.Notes?.Trim();
+        payslip.Notes = request.Notes.Trim();
 
         var payrollRules = await GetPayrollRulesAsync(cancellationToken);
         var effectiveDays = payslip.ActualWorkDays + payslip.PaidLeaveDays;
         RecalculatePayslipAmounts(payslip, payslip.Employee, effectiveDays, payslip.StandardWorkDays, payrollRules);
+        var totalEmpInsurance = payslip.BHXH_Employee + payslip.BHYT_Employee + payslip.BHTN_Employee;
+        if (payslip.GrossSalary - totalEmpInsurance - payslip.PIT_Tax - payslip.OtherDeductions < 0)
+            throw new BusinessValidationException("otherDeductions", "Điều chỉnh không được làm lương thực lĩnh (NetSalary) nhỏ hơn 0.");
         payslip.UpdatedAt = DateTime.UtcNow;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -428,8 +488,8 @@ public class PayrollService : IPayrollService
         await using var tx = _dbContext.Database.IsRelational()
             ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
-        if (!HasPerm(Permissions.PayrollApprove))
-            throw new ForbiddenException("Chỉ người có quyền phê duyệt bảng lương mới có thể phê duyệt bảng lương.");
+        if (!string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
+            throw new ForbiddenException("Chỉ duy nhất SuperAdmin mới có quyền phê duyệt kỳ lương.");
 
         var period = await _dbContext.PayrollPeriods
             .Include(p => p.Payslips)
@@ -439,17 +499,32 @@ public class PayrollService : IPayrollService
         if (period.Status != "PendingApproval")
             throw new AppException("Kỳ lương phải ở trạng thái Chờ duyệt (PendingApproval) mới có thể phê duyệt.");
 
-        if (period.SubmittedBy == _currentUser.UserId &&
-            !string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new ForbiddenException("Người trình duyệt không thể tự phê duyệt bảng lương.");
-        }
+        bool isSelfCalculated = period.CalculatedByUserId.HasValue && period.CalculatedByUserId == _currentUser.UserId;
+        if (isSelfCalculated && (string.IsNullOrWhiteSpace(comment) || comment.Trim().Length < 10))
+            throw new BusinessValidationException("overrideReason", "SuperAdmin tự duyệt kỳ lương do chính mình tính bắt buộc phải nhập lý do tối thiểu 10 ký tự.");
 
         period.Status = "Approved";
         period.ApprovedBy = _currentUser.UserId;
+        period.ApprovedByUserId = _currentUser.UserId;
         period.ApprovedAt = DateTime.UtcNow;
         period.ApprovalComment = comment?.Trim();
         period.UpdatedAt = DateTime.UtcNow;
+
+        if (isSelfCalculated)
+        {
+            _dbContext.AuditLogs.Add(new AuditLog
+            {
+                UserId = _currentUser.UserId,
+                Action = "PayrollSelfApproveOverride",
+                EntityName = "PayrollPeriods",
+                EntityId = period.Id.ToString(),
+                NewValues = JsonSerializer.Serialize(new { period.Status, OverrideReason = comment!.Trim() }),
+                IsAdminOverride = true,
+                IpAddress = _currentUser.IpAddress,
+                UserAgent = _currentUser.UserAgent,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
 
         if (period.SubmittedBy.HasValue)
         {
@@ -473,8 +548,8 @@ public class PayrollService : IPayrollService
         await using var tx = _dbContext.Database.IsRelational()
             ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
-        if (!HasPerm(Permissions.PayrollApprove))
-            throw new ForbiddenException("Chỉ người có quyền phê duyệt bảng lương mới có thể trả lại bảng lương.");
+        if (!string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
+            throw new ForbiddenException("Chỉ duy nhất SuperAdmin mới có quyền từ chối/trả lại kỳ lương.");
 
         if (string.IsNullOrWhiteSpace(comment))
             throw new AppException("Vui lòng nhập lý do trả lại bảng lương.");
@@ -663,7 +738,7 @@ public class PayrollService : IPayrollService
                 .ThenInclude(e => e.Department)
             .Include(p => p.Employee)
                 .ThenInclude(e => e.Position)
-            .Where(p => p.EmployeeId == empId && p.PayrollPeriod.Status == "Paid")
+            .Where(p => p.EmployeeId == empId && (p.PayrollPeriod.Status == "Paid" || p.PayrollPeriod.Status == "TaxFiled"))
             .OrderByDescending(p => p.PayrollPeriod.Year)
             .ThenByDescending(p => p.PayrollPeriod.Month)
             .ToListAsync(cancellationToken);

@@ -183,3 +183,87 @@ export interface ValidateLeaveBalanceResponse {
   message: string;
   remainingDays: number;
 }
+
+export interface LeaveTypeConfigItem {
+  id: number;
+  code: string;
+  nameVi: string;
+  nameEn: string;
+  minUnit: 'Day' | 'HalfDay' | 'Hour' | string;
+  countMethod: 'WorkingDays' | 'CalendarDays' | string;
+  isPaid: boolean;
+  deductsLeaveBalance: boolean;
+  balanceType: 'None' | 'Annual' | 'Compensatory' | string;
+  allowProbation: boolean;
+  genderRestriction: 'All' | 'Male' | 'Female' | string;
+  maxDaysPerRequest?: number | null;
+  maxDaysPerYear?: number | null;
+  requireDocThresholdDays?: number | null;
+  allowRetroactiveDays: number;
+  displayOrder: number;
+  isActive: boolean;
+}
+
+export interface UpsertLeaveTypeConfigPayload {
+  code: string;
+  nameVi: string;
+  nameEn: string;
+  minUnit: string;
+  countMethod: string;
+  isPaid: boolean;
+  deductsLeaveBalance: boolean;
+  balanceType: string;
+  allowProbation: boolean;
+  genderRestriction: string;
+  maxDaysPerRequest?: number | null;
+  maxDaysPerYear?: number | null;
+  requireDocThresholdDays?: number | null;
+  allowRetroactiveDays: number;
+  displayOrder: number;
+}
+
+export interface AvailableLeaveTypeItem {
+  id: number;
+  code: string;
+  nameVi: string;
+  nameEn: string;
+  minUnit: 'Day' | 'HalfDay' | 'Hour' | string;
+  countMethod: 'WorkingDays' | 'CalendarDays' | string;
+  isPaid: boolean;
+  deductsLeaveBalance: boolean;
+  balanceType: string;
+  availableDays?: number | null;
+  maxDaysPerRequest?: number | null;
+  maxDaysPerYear?: number | null;
+  requireDocThresholdDays?: number | null;
+  allowRetroactiveDays: number;
+}
+
+export interface AttendanceLeaveContext {
+  hasCheckedIn: boolean;
+  hasCheckedOut: boolean;
+  workHours: number;
+  allowedSessions: string[];
+  blockReason?: string | null;
+}
+
+export interface AvailableLeaveTypesResponse {
+  leaveTypes: AvailableLeaveTypeItem[];
+  attendanceContext: AttendanceLeaveContext;
+}
+
+export interface CalculateLeaveDurationPayload {
+  leaveTypeCode: string;
+  startDate: string;
+  endDate: string;
+  leaveSession: string;
+  startTime?: string | null;
+  endTime?: string | null;
+}
+
+export interface CalculateLeaveDurationResponse {
+  durationDays: number;
+  durationHours: number;
+  requireDocument: boolean;
+  countMethod: string;
+}

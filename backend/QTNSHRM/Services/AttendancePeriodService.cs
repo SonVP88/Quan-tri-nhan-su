@@ -234,6 +234,10 @@ public class AttendancePeriodService : IAttendancePeriodService
     public async Task<AttendancePeriodSummaryDto> OpenConfirmAsync(int year, int month, OpenAttendanceConfirmRequest? request, CancellationToken ct = default)
     {
         RequireHrCbOrAdmin();
+        var nowVn = VietnamTimeHelper.Now();
+        if (new DateOnly(year, month, 1) > new DateOnly(nowVn.Year, nowVn.Month, 1))
+            throw new BusinessValidationException("month", "Không thể mở đối soát bảng công cho tháng ở tương lai.");
+
         var period = await GetOrCreatePeriodEntityAsync(year, month, ct);
         if (period.Status == "Locked")
             throw new AppException($"Bảng công tháng {month:00}/{year} đã chốt khóa, không thể mở đối soát.");
@@ -293,7 +297,7 @@ public class AttendancePeriodService : IAttendancePeriodService
         if (period.Status == "Locked")
             throw new AppException($"Bảng công tháng {month:00}/{year} đã chốt khóa.");
         if (!request.Confirmed && string.IsNullOrWhiteSpace(request.DisputeNote))
-            throw new AppException("Vui lòng nhập nội dung sai lệch khi báo khiếu nại công.");
+            throw new BusinessValidationException("disputeNote", "Vui lòng nhập nội dung sai lệch khi báo khiếu nại công.");
 
         var confirm = await _db.EmployeeAttendanceConfirmations
             .FirstOrDefaultAsync(c => c.AttendancePeriodId == period.Id && c.EmployeeId == empId, ct);
@@ -342,6 +346,10 @@ public class AttendancePeriodService : IAttendancePeriodService
     public async Task<AttendancePeriodSummaryDto> LockPeriodAsync(int year, int month, CancellationToken ct = default)
     {
         RequireHrCbOrAdmin();
+        var nowVn = VietnamTimeHelper.Now();
+        if (new DateOnly(year, month, 1) > new DateOnly(nowVn.Year, nowVn.Month, 1))
+            throw new BusinessValidationException("month", "Không thể chốt bảng công cho tháng ở tương lai.");
+
         var userId = RequireUserId();
         var period = await GetOrCreatePeriodEntityAsync(year, month, ct);
         if (period.Status == "Locked")

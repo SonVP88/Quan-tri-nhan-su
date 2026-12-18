@@ -395,7 +395,7 @@ import {
             <button type="button" (click)="applyQuickDue('tomorrow', createForm)" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[11.5px] text-lark-primary">Ngày mai</button>
             <button type="button" (click)="applyQuickDue('weekend', createForm)" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[11.5px] text-lark-primary">Cuối tuần</button>
           </div>
-          <input type="datetime-local" [(ngModel)]="createForm.dueDateLocal" class="w-full h-[36px] px-3 rounded-[6px] border border-[#DEE0E3]" />
+          <input type="datetime-local" [min]="minDueDateTime" [(ngModel)]="createForm.dueDateLocal" class="w-full h-[36px] px-3 rounded-[6px] border border-[#DEE0E3]" />
         </div>
         <div>
           <label class="block font-medium mb-1">Mô tả chi tiết</label>
@@ -404,7 +404,7 @@ import {
       </div>
       <div modal-footer class="flex justify-end gap-2">
         <lark-button variant="secondary" (click)="showCreateModal.set(false)">Hủy</lark-button>
-        <lark-button variant="primary" (click)="submitCreate()">Tạo công việc</lark-button>
+        <lark-button variant="primary" [loading]="saving()" [disabled]="saving() || !createForm.title.trim()" (click)="submitCreate()">Tạo công việc</lark-button>
       </div>
     </lark-modal>
 
@@ -533,6 +533,8 @@ export class TasksComponent implements OnInit {
   readonly scope = signal<ChatTaskScope>('assigned_to_me');
   readonly viewMode = signal<'list' | 'kanban'>('list');
   readonly loading = signal(true);
+  readonly saving = signal(false);
+  readonly minDueDateTime = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   readonly tasks = signal<ChatTask[]>([]);
   readonly contacts = signal<ChatMember[]>([]);
   readonly showCompleted = signal(false);
