@@ -1,5 +1,6 @@
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, effect, inject, signal } from '@angular/core';
+import { Chart, registerables } from 'chart.js';
 import { FormsModule } from '@angular/forms';
 import {
   Calendar,
@@ -44,6 +45,8 @@ import { WorkTaskService } from '../../core/services/work-task.service';
 import { ToastService } from '../../core/services/toast.service';
 import { LarkModalComponent } from '../../shared/lark-ui/lark-modal.component';
 import { LarkButtonComponent } from '../../shared/lark-ui/lark-button.component';
+
+Chart.register(...registerables);
 
 interface TaskFormModel {
   title: string;
@@ -588,6 +591,48 @@ interface ProjectFormModel {
             <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[11px] text-lark-muted">Đang làm</div><div class="text-[18px] font-bold text-lark-primary">{{ db.inProgressCount }}</div></div>
             <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[11px] text-lark-muted">Hoàn thành</div><div class="text-[18px] font-bold text-lark-success">{{ db.doneCount }}</div></div>
             <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[11px] text-lark-muted">Quá hạn</div><div class="text-[18px] font-bold text-lark-danger">{{ db.overdueCount }}</div></div>
+          </div>
+
+          <!-- Charts -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="p-4 rounded-[8px] border border-lark-border bg-lark-surface">
+              <div class="text-[13px] font-semibold text-lark-text mb-2">Phân bổ theo trạng thái</div>
+              <div class="relative h-[230px]"><canvas #statusChartCanvas></canvas></div>
+            </div>
+            <div class="p-4 rounded-[8px] border border-lark-border bg-lark-surface">
+              <div class="text-[13px] font-semibold text-lark-text mb-2">Phân bổ theo mức ưu tiên</div>
+              <div class="relative h-[230px]"><canvas #priorityChartCanvas></canvas></div>
+            </div>
+            <div class="p-4 rounded-[8px] border border-lark-border bg-lark-surface">
+              <div class="text-[13px] font-semibold text-lark-text mb-2">Hạn chót 14 ngày tới</div>
+              <div class="relative h-[230px]"><canvas #dueChartCanvas></canvas></div>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="p-4 rounded-[8px] border border-lark-border bg-lark-surface">
+              <div class="text-[13px] font-semibold text-lark-text mb-2">Khối lượng công việc theo người thực hiện</div>
+              <div class="relative h-[260px]"><canvas #workloadChartCanvas></canvas></div>
+            </div>
+            <div class="p-4 rounded-[8px] border border-lark-border bg-lark-surface">
+              <div class="text-[13px] font-semibold text-lark-text mb-3">Tiến độ theo dự án</div>
+              @if (db.projectProgress?.length) {
+                <div class="space-y-3">
+                  @for (p of db.projectProgress; track p.projectId) {
+                    <div>
+                      <div class="flex items-center justify-between text-[12px] mb-1">
+                        <span class="font-medium text-lark-text truncate">{{ p.projectName }}</span>
+                        <span class="text-lark-subtext">{{ p.done }}/{{ p.total }} ({{ p.total ? (p.done * 100 / p.total | number:'1.0-0') : 0 }}%)</span>
+                      </div>
+                      <div class="h-2 rounded-full bg-lark-canvas overflow-hidden">
+                        <div class="h-full bg-lark-success rounded-full transition-all" [style.width.%]="p.total ? (p.done * 100 / p.total) : 0"></div>
+                      </div>
+                    </div>
+                  }
+                </div>
+              } @else {
+                <div class="text-[12.5px] text-lark-muted py-10 text-center">Chưa có công việc nào thuộc dự án.</div>
+              }
+            </div>
           </div>
         </div>
       }
@@ -1348,7 +1393,24 @@ interface ProjectFormModel {
     </lark-modal>
   `
 })
-export class WorkHubComponent implements OnInit {
+export class WorkHubComponent implements OnInit, OnDestroy {
+  @ViewChild('statusChartCanvas') statusChartCanvas?: ElementRef<HTMLCanvasElement>;
+  @ViewChild('priorityChartCanvas') priorityChartCanvas?: ElementRef<HTMLCanvasElement>;
+  @ViewChild('dueChartCanvas') dueChartCanvas?: ElementRef<HTMLCanvasElement>;
+  @ViewChild('workloadChartCanvas') workloadChartCanvas?: ElementRef<HTMLCanvasElement>;
+  private dashCharts: Chart[] = [];
+  private readonly dashboardChartEffect = effect(() => {
+    const view = this.activeView();
+    const db = this.whDashboard();
+    this.tasks();
+    if (view === 'dashboard' && db) {
+      setTimeout(() => {
+        if (this.activeView() === 'dashboard' && this.statusChartCanvas) this.renderDashboardCharts();
+      }, 80);
+    } else {
+      this.destroyCharts();
+    }
+  });
   private readonly api = inject(WorkTaskService);
   private readonly toast = inject(ToastService);
 
@@ -2138,9 +2200,108 @@ export class WorkHubComponent implements OnInit {
 
   switchToDashboard(): void {
     this.activeView.set('dashboard');
+    this.whDashboard.set(null);
+    this.destroyCharts();
     this.api.getDashboard().subscribe({
       next: (res) => { if (res.success) this.whDashboard.set(res.data); }
     });
+  }
+
+  ngOnDestroy(): void {
+    this.destroyCharts();
+  }
+
+  private destroyCharts(): void {
+    this.dashCharts.forEach((c) => c.destroy());
+    this.dashCharts = [];
+  }
+
+  private renderDashboardCharts(): void {
+    const db = this.whDashboard();
+    if (!db) return;
+    this.destroyCharts();
+    const tick = '#8F959E';
+    const grid = 'rgba(143,149,158,0.2)';
+    const legend = { position: 'bottom' as const, labels: { color: tick, boxWidth: 10, font: { size: 11 } } };
+
+    if (this.statusChartCanvas) {
+      this.dashCharts.push(new Chart(this.statusChartCanvas.nativeElement, {
+        type: 'doughnut',
+        data: {
+          labels: ['Chờ làm', 'Đang làm', 'Review', 'Hoàn thành'],
+          datasets: [{ data: [db.todoCount, db.inProgressCount, db.reviewCount ?? 0, db.doneCount], backgroundColor: ['#BBBFC4', '#3370FF', '#FF8800', '#00B42A'], borderWidth: 0 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend } }
+      }));
+    }
+
+    if (this.priorityChartCanvas) {
+      const order = ['Urgent', 'High', 'Medium', 'Low'];
+      const labels: Record<string, string> = { Urgent: 'Khẩn cấp', High: 'Cao', Medium: 'Trung bình', Low: 'Thấp' };
+      const colors: Record<string, string> = { Urgent: '#F54A45', High: '#FF8800', Medium: '#3370FF', Low: '#BBBFC4' };
+      const byP = (db.byPriority ?? {}) as Record<string, number>;
+      const keys = order.filter((k) => byP[k] !== undefined);
+      this.dashCharts.push(new Chart(this.priorityChartCanvas.nativeElement, {
+        type: 'bar',
+        data: { labels: keys.map((k) => labels[k]), datasets: [{ data: keys.map((k) => byP[k]), backgroundColor: keys.map((k) => colors[k]), borderRadius: 4 }] },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { x: { ticks: { color: tick }, grid: { display: false } }, y: { beginAtZero: true, ticks: { color: tick, precision: 0 }, grid: { color: grid } } }
+        }
+      }));
+    }
+
+    const list = this.tasks();
+
+    if (this.dueChartCanvas) {
+      const days: string[] = [];
+      const counts: number[] = [];
+      const today = new Date();
+      for (let i = 0; i < 14; i++) {
+        const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        days.push(`${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`);
+        counts.push(list.filter((t) => t.status !== 'Done' && t.status !== 'Cancelled' && String(t.deadline ?? t.endDate ?? '').slice(0, 10) === key).length);
+      }
+      this.dashCharts.push(new Chart(this.dueChartCanvas.nativeElement, {
+        type: 'line',
+        data: { labels: days, datasets: [{ data: counts, borderColor: '#3370FF', backgroundColor: 'rgba(51,112,255,0.15)', fill: true, tension: 0.3, pointRadius: 3 }] },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { x: { ticks: { color: tick, maxRotation: 0, autoSkip: true }, grid: { display: false } }, y: { beginAtZero: true, ticks: { color: tick, precision: 0 }, grid: { color: grid } } }
+        }
+      }));
+    }
+
+    if (this.workloadChartCanvas) {
+      const map = new Map<string, { open: number; done: number }>();
+      for (const t of list) {
+        const names = t.assignees?.length ? t.assignees.map((a: any) => a.fullName ?? a.name) : [t.assigneeName || 'Chưa giao'];
+        for (const n of names) {
+          const cur = map.get(n) ?? { open: 0, done: 0 };
+          if (t.status === 'Done') cur.done++; else cur.open++;
+          map.set(n, cur);
+        }
+      }
+      const rows = [...map.entries()].sort((a, b) => (b[1].open + b[1].done) - (a[1].open + a[1].done)).slice(0, 8);
+      this.dashCharts.push(new Chart(this.workloadChartCanvas.nativeElement, {
+        type: 'bar',
+        data: {
+          labels: rows.map((r) => r[0]),
+          datasets: [
+            { label: 'Đang xử lý', data: rows.map((r) => r[1].open), backgroundColor: '#3370FF', borderRadius: 3 },
+            { label: 'Hoàn thành', data: rows.map((r) => r[1].done), backgroundColor: '#00B42A', borderRadius: 3 }
+          ]
+        },
+        options: {
+          indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+          plugins: { legend },
+          scales: { x: { stacked: true, beginAtZero: true, ticks: { color: tick, precision: 0 }, grid: { color: grid } }, y: { stacked: true, ticks: { color: tick }, grid: { display: false } } }
+        }
+      }));
+    }
   }
 
   switchToAutomations(): void {
