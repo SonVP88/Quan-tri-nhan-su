@@ -139,6 +139,10 @@ public class Payslip
     public decimal OtherDeductions { get; set; } = 0.00m;
 
     public decimal NetSalary { get; set; } = 0.00m;
+    public decimal? NetSalaryOverride { get; set; }
+    public string? NetSalaryOverrideReason { get; set; }
+    public int? NetSalaryOverrideByUserId { get; set; }
+    public DateTime? NetSalaryOverrideAt { get; set; }
     public string? EmploymentTypeSnapshot { get; set; }
     public string? SalaryTypeSnapshot { get; set; }
     public decimal InsuranceSalaryBase { get; set; } = 0.00m;
@@ -165,4 +169,3 @@ public class Payslip
     public PayrollPeriod PayrollPeriod { get; set; } = null!;
     public Employee Employee { get; set; } = null!;
 }
-

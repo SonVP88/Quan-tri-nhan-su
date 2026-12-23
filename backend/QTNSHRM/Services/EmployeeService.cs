@@ -193,6 +193,16 @@ public class EmployeeService : IEmployeeService
                 a.SerialNumber, a.AssignedDate, a.ReturnedDate, a.Status, a.Note))
             .ToListAsync(cancellationToken);
 
+        var visibleContracts = employee.Contracts
+            .Where(c => !isEmployeeOnly || employee.Id == _currentUser.EmployeeId)
+            .OrderByDescending(c => c.StartDate)
+            .Select(c => new EmployeeContractSummaryDto(
+                c.Id, c.ContractNumber, c.ContractType, c.StartDate, c.EndDate,
+                hideSensitive ? null : c.BaseSalary,
+                hideSensitive ? null : c.AllowanceAmount,
+                c.Status, hideSensitive ? null : c.FileUrl))
+            .ToList();
+
         return new Employee360Dto(
             employee.Id,
             employee.EmployeeCode,
@@ -242,14 +252,7 @@ public class EmployeeService : IEmployeeService
                 .Where(r => r.Status != "Resigned")
                 .Select(r => new EmployeeDirectReportDto(r.Id, r.EmployeeCode, r.FullName, r.Position.PositionName, r.Status))
                 .ToList(),
-            employee.Contracts
-                .OrderByDescending(c => c.StartDate)
-                .Select(c => new EmployeeContractSummaryDto(
-                    c.Id, c.ContractNumber, c.ContractType, c.StartDate, c.EndDate,
-                    hideSensitive ? null : c.BaseSalary,
-                    hideSensitive ? null : c.AllowanceAmount,
-                    c.Status, c.FileUrl))
-                .ToList(),
+            visibleContracts,
             employee.LeaveBalances
                 .Where(lb => lb.Year == currentYear)
                 .Select(lb => new EmployeeLeaveBalanceDto(

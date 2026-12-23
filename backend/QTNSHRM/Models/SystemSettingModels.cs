@@ -95,6 +95,7 @@ public class ApprovalWorkflowRulesSettings
         new() { RequestType = "CashAdvance", IsEnabled = true, Steps = new() { "DirectManager", "CB" }, AutoCcRoles = new() },
         new() { RequestType = "Recruitment", IsEnabled = true, Steps = new() { "DirectManager", "HR", "SuperAdmin" }, AutoCcRoles = new() },
         new() { RequestType = "Resignation", IsEnabled = true, Steps = new() { "DirectManager", "HR", "SuperAdmin" }, AutoCcRoles = new() },
+        new() { RequestType = "ProfileUpdate", IsEnabled = true, Steps = new() { "HR" }, AutoCcRoles = new() },
         new() { RequestType = "Purchase", IsEnabled = true, Steps = new() { "DirectManager", "CB" }, AutoCcRoles = new() },
         new() { RequestType = "General", IsEnabled = true, Steps = new() { "DirectManager" }, AutoCcRoles = new() }
     };

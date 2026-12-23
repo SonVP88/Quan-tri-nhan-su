@@ -7,13 +7,13 @@ import { OrgChartComponent } from './features/org-chart/org-chart.component';
 import { EmployeeListComponent } from './features/employees/employee-list.component';
 import { EmployeeDetailComponent } from './features/employees/employee-detail.component';
 import { ContractsComponent } from './features/contracts/contracts.component';
+import { DocumentReviewComponent } from './features/employees/document-review.component';
 import { AttendanceComponent } from './features/attendance/attendance.component';
 import { MyTimesheetComponent } from './features/attendance/my-timesheet.component';
 import { AttendanceSummaryComponent } from './features/attendance/attendance-summary.component';
 import { AttendanceSettingsComponent } from './features/attendance/attendance-settings.component';
 import { LeavesComponent } from './features/leaves/leaves.component';
 import { ApprovalsComponent } from './features/approvals/approvals.component';
-import { PayrollComponent } from './features/payroll/payroll.component';
 import { PayrollPeriodsComponent } from './features/payroll/payroll-periods.component';
 import { PayrollDetailComponent } from './features/payroll/payroll-detail.component';
 import { MyPayslipsComponent } from './features/payroll/my-payslips.component';
@@ -75,6 +75,12 @@ export const routes: Routes = [
         canActivate: [roleGuard],
         data: { permissions: ['contracts.view'] }
       },
+      {
+        path: 'hr/documents',
+        component: DocumentReviewComponent,
+        canActivate: [roleGuard],
+        data: { permissions: ['employees.manage'] }
+      },
 
       // Legacy aliases
       {
@@ -115,23 +121,18 @@ export const routes: Routes = [
       // Payroll
       { path: 'my-payslips', component: MyPayslipsComponent },
       { path: 'payroll/my-payslips', component: MyPayslipsComponent },
-      {
-        path: 'payroll',
-        component: PayrollComponent,
-        canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'Accountant', 'CB'] }
-      },
+      { path: 'payroll', redirectTo: 'payroll/periods', pathMatch: 'full' },
       {
         path: 'payroll/periods',
         component: PayrollPeriodsComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'Accountant', 'CB'] }
+        data: { roles: ['SuperAdmin', 'Accountant', 'Director'] }
       },
       {
         path: 'payroll/periods/:id',
         component: PayrollDetailComponent,
         canActivate: [roleGuard],
-        data: { roles: ['SuperAdmin', 'Accountant', 'CB'] }
+        data: { roles: ['SuperAdmin', 'Accountant', 'Director'] }
       },
 
       // Analytics & Admin
@@ -157,7 +158,7 @@ export const routes: Routes = [
         path: 'audit-logs',
         component: SystemSettingsComponent,
         canActivate: [roleGuard],
-        data: { permissions: ['system.audit_view'] }
+        data: { permissions: ['system.audit_view'], auditOnly: true }
       },
       {
         path: 'roles',

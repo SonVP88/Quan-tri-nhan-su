@@ -70,6 +70,7 @@
     "Fail": "Không đạt"
   },
   "NAV": {
+    "GROUP_INTERNAL_COMM": "Giao tiếp nội bộ",
     "GROUP_ESS": "Không gian cá nhân (ESS)",
     "GROUP_HR": "Quản trị nhân sự (HR)",
     "GROUP_OPS": "Vận hành",
@@ -83,6 +84,7 @@
     "APPROVALS": "Phê duyệt",
     "MY_PAYSLIPS": "Phiếu lương của tôi",
     "EMPLOYEES": "Hồ sơ nhân viên",
+    "DOCUMENT_REVIEW": "Duyệt tài liệu",
     "PROBATION": "Đánh giá thử việc",
     "ORG_CHART": "Sơ đồ tổ chức",
     "CONTRACTS": "Quản lý hợp đồng",
@@ -399,4 +401,3 @@
     "PARTIAL_LEAVE_BADGE": "{{days}} {{name}} ({{session}})"
   }
 }
-

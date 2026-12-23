@@ -63,6 +63,7 @@ builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IDepartmentService, DepartmentService>();
 builder.Services.AddScoped<IEmployeeService, EmployeeService>();
+builder.Services.AddScoped<IEmployeeSelfService, EmployeeSelfService>();
 builder.Services.AddScoped<IContractService, ContractService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<ILeaveService, LeaveService>();
@@ -278,6 +279,8 @@ using (var scope = app.Services.CreateScope())
         await taxPolicyService.EnsureSchemaAsync();
         var leaveConfigService = scope.ServiceProvider.GetRequiredService<ILeaveConfigService>();
         await leaveConfigService.EnsureSchemaAsync();
+        var employeeSelfService = scope.ServiceProvider.GetRequiredService<IEmployeeSelfService>();
+        await employeeSelfService.EnsureSchemaAsync();
         logger.LogInformation("WorkHub, Chat and ProbationReview schemas verified and up to date.");
     }
     catch (Exception ex)
@@ -318,6 +321,16 @@ if (!app.Environment.IsDevelopment())
 {
     app.UseHttpsRedirection();
 }
+app.Use(async (context, next) =>
+{
+    // Legacy contract files were stored under wwwroot; they must now be served through the authorized API.
+    if (context.Request.Path.StartsWithSegments("/uploads/contracts", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    await next();
+});
 app.UseStaticFiles();
 app.UseCors("AllowFrontend");
 app.UseAuthentication();

@@ -72,7 +72,9 @@ public static class TaxCalculationEngine
 
     public static TaxPolicySnapshot ToSnapshot(TaxInsurancePolicy policy)
     {
-        var brackets = JsonSerializer.Deserialize<List<TaxBracketItem>>(policy.TaxBracketsJson, JsonOpts) ?? DefaultBrackets();
+        var brackets = JsonSerializer.Deserialize<List<TaxBracketItem>>(policy.TaxBracketsJson, JsonOpts);
+        if (brackets is null || brackets.Count == 0)
+            brackets = DefaultBrackets();
         var empRates = JsonSerializer.Deserialize<EmployeeInsuranceRates>(policy.EmployeeRatesJson, JsonOpts) ?? new(0.08m, 0.015m, 0.01m);
         var erRates = JsonSerializer.Deserialize<EmployerInsuranceRates>(policy.EmployerRatesJson, JsonOpts) ?? new(0.175m, 0.03m, 0.01m, 0.02m);
 
@@ -175,7 +177,7 @@ public static class TaxCalculationEngine
             assessableIncome = taxableIncome;
             if (taxableIncome < policy.FlatTaxThreshold)
             {
-                taxMethod = "Progressive";
+                taxMethod = "Exempt";
                 pitTax = 0m;
             }
             else if (input.HasVerifiedCommitment08)
@@ -253,4 +255,3 @@ public static class TaxCalculationEngine
         return Math.Max(0m, Math.Round(assessableIncome * matched.Rate - matched.QuickSubtract, 0));
     }
 }
-

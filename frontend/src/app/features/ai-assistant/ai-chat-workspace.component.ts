@@ -900,4 +900,3 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
     }, 30);
   }
 }
-

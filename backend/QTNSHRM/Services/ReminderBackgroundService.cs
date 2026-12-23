@@ -31,8 +31,34 @@ public class ReminderBackgroundService : BackgroundService
 
         await Task.WhenAll(
             RunDailyLoopAsync(stoppingToken),
-            RunTaskDueReminderLoopAsync(stoppingToken)
+            RunTaskDueReminderLoopAsync(stoppingToken),
+            RunApprovalReminderLoopAsync(stoppingToken)
         );
+    }
+
+    private async Task RunApprovalReminderLoopAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                using var scope = _scopeFactory.CreateScope();
+                var approvalService = scope.ServiceProvider.GetRequiredService<IApprovalService>();
+                var created = await approvalService.RemindOverdueApprovalsAsync(stoppingToken);
+                if (created > 0)
+                    _logger.LogInformation("Created {Count} overdue approval reminder notifications.", created);
+                var selfService = scope.ServiceProvider.GetRequiredService<IEmployeeSelfService>();
+                var expiring = await selfService.RemindExpiringDocumentsAsync(stoppingToken);
+                if (expiring > 0)
+                    _logger.LogInformation("Created {Count} expiring document reminder notifications.", expiring);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                _logger.LogError(ex, "Error occurred during overdue approval reminder scan.");
+            }
+
+            await Task.Delay(TimeSpan.FromMinutes(30), stoppingToken);
+        }
     }
 
     private async Task RunDailyLoopAsync(CancellationToken stoppingToken)
@@ -354,4 +380,3 @@ public class ReminderBackgroundService : BackgroundService
         return nextRun - nowVn;
     }
 }
-

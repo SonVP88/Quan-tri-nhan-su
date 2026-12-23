@@ -35,6 +35,19 @@ export interface MyTimesheetResponse {
   totalWorkHours: number;
   totalOvertimeHours: number;
   logs: AttendanceLogItem[];
+  today?: string;
+  standardWorkDays?: number;
+  missingDays?: number;
+  days?: MyTimesheetDayItem[];
+}
+
+export interface MyTimesheetDayItem {
+  workDate: string;
+  isWorkingDay: boolean;
+  isHoliday: boolean;
+  isEmploymentDay: boolean;
+  holidayName?: string | null;
+  hasPendingExplanation: boolean;
 }
 
 export interface AttendanceDayCell {

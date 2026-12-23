@@ -6,11 +6,11 @@ import { AlertTriangle, FileText, LucideAngularModule, Plus, Upload } from 'luci
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { ToastService } from '../../core/services/toast.service';
+import { SelfServiceService } from '../../core/services/self-service.service';
 import { FieldErrorComponent } from '../../shared/components/field-error/field-error.component';
 import { applyServerValidationErrors } from '../../shared/validators/form-error.helper';
 import { dateRangeValidator } from '../../shared/validators/hrm-validators';
 import { ContractItem, EmployeeListItem } from '../../core/models/core-hr.model';
-import { environment } from '../../../environments/environment';
 import {
   LarkBadgeComponent,
   LarkButtonComponent,
@@ -142,14 +142,17 @@ import {
                     <td class="py-2.5 px-4 text-right">
                       <div class="inline-flex items-center gap-2">
                         @if (c.fileUrl) {
-                          <a
-                            [href]="backendOrigin + c.fileUrl"
-                            target="_blank"
-                            class="inline-flex items-center gap-1 text-lark-primary hover:underline font-medium text-[12.5px]"
+                          <button
+                            type="button"
+                            [disabled]="downloadingId() === c.id"
+                            (click)="downloadContract(c)"
+                            class="inline-flex items-center gap-1 text-lark-primary hover:underline font-medium text-[12.5px] disabled:opacity-50"
                           >
                             <lucide-icon [img]="FileIcon" class="w-3.5 h-3.5"></lucide-icon>
-                            Xem PDF
-                          </a>
+                            {{ downloadingId() === c.id ? 'Đang tải...' : 'Tải xuống' }}
+                          </button>
+                        } @else {
+                          <span class="text-[12px] text-lark-muted">Chưa có file</span>
                         }
                         @if (canManage()) {
                           <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] border border-lark-border hover:bg-lark-rowHover cursor-pointer text-[12px] text-lark-subtext">
@@ -229,6 +232,7 @@ export class ContractsComponent implements OnInit {
   private readonly coreHrService = inject(CoreHrService);
   private readonly authService = inject(AuthService);
   private readonly toastService = inject(ToastService);
+  private readonly selfService = inject(SelfServiceService);
   private readonly fb = inject(FormBuilder);
 
   readonly PlusIcon = Plus;
@@ -236,7 +240,6 @@ export class ContractsComponent implements OnInit {
   readonly FileIcon = FileText;
   readonly UploadIcon = Upload;
 
-  readonly backendOrigin = environment.apiUrl.replace(/\/api$/, '');
 
   readonly contracts = signal<ContractItem[]>([]);
   readonly employees = signal<EmployeeListItem[]>([]);
@@ -244,6 +247,7 @@ export class ContractsComponent implements OnInit {
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly uploadingId = signal<number | null>(null);
+  readonly downloadingId = signal<number | null>(null);
   readonly showCreateDrawer = signal(false);
   readonly drawerError = signal<string | null>(null);
 
@@ -340,6 +344,26 @@ export class ContractsComponent implements OnInit {
         }
       },
       error: () => this.uploadingId.set(null)
+    });
+  }
+
+  downloadContract(contract: ContractItem): void {
+    if (!contract.fileUrl) return;
+    this.downloadingId.set(contract.id);
+    this.selfService.downloadContract(contract.id).subscribe({
+      next: (blob) => {
+        this.downloadingId.set(null);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${contract.contractNumber}.pdf`;
+        link.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err) => {
+        this.downloadingId.set(null);
+        this.toastService.show('Lỗi', err?.error?.message || 'Không thể tải hợp đồng.', 'danger');
+      }
     });
   }
 }

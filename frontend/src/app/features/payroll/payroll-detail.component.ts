@@ -66,10 +66,10 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
               Trình duyệt
             </lark-button>
           }
-          @if (period()?.status === 'PendingApproval' && !isSuperAdmin()) {
-            <lark-badge variant="warning">Đang chờ SuperAdmin phê duyệt</lark-badge>
+          @if (period()?.status === 'PendingApproval' && !canApprovePayroll()) {
+            <lark-badge variant="warning">Đang chờ Giám đốc phê duyệt</lark-badge>
           }
-          @if (isSuperAdmin() && period()?.status === 'PendingApproval') {
+          @if (canApprovePayroll() && period()?.status === 'PendingApproval') {
             <lark-button variant="danger" [loading]="acting()" (click)="openRejectModal()">
               <lucide-icon [img]="RejectIcon" class="w-4 h-4"></lucide-icon>
               Từ chối / Trả lại Kế toán
@@ -79,7 +79,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
               Phê duyệt kỳ lương
             </lark-button>
           }
-          @if (isAccountingTeam() && period()?.status === 'Approved') {
+          @if (isAccountingTeam() && (period()?.status === 'Approved' || period()?.status === 'Locked')) {
             <lark-button variant="primary" [loading]="acting()" (click)="markPaid()">
               Xác nhận Đã chi trả (Paid)
             </lark-button>
@@ -175,7 +175,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
         <div class="px-4 py-3 rounded-[8px] bg-lark-warningBg border border-lark-warning/30 text-lark-warning text-[13px] font-medium flex items-center gap-2">
           <lucide-icon [img]="AlertIcon" class="w-4 h-4 shrink-0"></lucide-icon>
           @if (period()?.status === 'PendingApproval') {
-            Bảng lương đang chờ phê duyệt — tạm khóa chỉnh sửa
+            Bảng lương đang chờ Giám đốc phê duyệt — tạm khóa chỉnh sửa
           } @else {
             Kỳ lương đã duyệt / khóa — dữ liệu công và lương chỉ được xem
           }
@@ -261,9 +261,9 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
                     <td
                       (click)="openAdjustDrawer(ps)"
                       class="py-2 px-3 text-right tabular-nums"
-                      [class.cursor-pointer]="!isLocked()"
-                      [class.text-lark-primary]="!isLocked()"
-                      [class.underline]="!isLocked()"
+                      [class.cursor-pointer]="!isLocked() && isAccountingTeam()"
+                      [class.text-lark-primary]="!isLocked() && isAccountingTeam()"
+                      [class.underline]="!isLocked() && isAccountingTeam()"
                     >
                       {{ ps.allowances | number:'1.0-0' }} ₫
                     </td>
@@ -271,9 +271,9 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
                     <td
                       (click)="openAdjustDrawer(ps)"
                       class="py-2 px-3 text-right tabular-nums"
-                      [class.cursor-pointer]="!isLocked()"
-                      [class.text-lark-primary]="!isLocked()"
-                      [class.underline]="!isLocked()"
+                      [class.cursor-pointer]="!isLocked() && isAccountingTeam()"
+                      [class.text-lark-primary]="!isLocked() && isAccountingTeam()"
+                      [class.underline]="!isLocked() && isAccountingTeam()"
                     >
                       {{ ps.bonus | number:'1.0-0' }} ₫
                     </td>
@@ -285,14 +285,17 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
                     <td
                       (click)="openAdjustDrawer(ps)"
                       class="py-2 px-3 text-right tabular-nums"
-                      [class.cursor-pointer]="!isLocked()"
-                      [class.text-lark-primary]="!isLocked()"
-                      [class.underline]="!isLocked()"
+                      [class.cursor-pointer]="!isLocked() && isAccountingTeam()"
+                      [class.text-lark-primary]="!isLocked() && isAccountingTeam()"
+                      [class.underline]="!isLocked() && isAccountingTeam()"
                     >
                       {{ ps.otherDeductions | number:'1.0-0' }} ₫
                     </td>
                     <td class="py-2 px-4 sticky right-0 bg-white z-10 text-right border-l border-lark-border font-bold text-[#3370FF] tabular-nums">
                       {{ ps.netSalary | number:'1.0-0' }} ₫
+                      @if (ps.netSalaryOverride != null) {
+                        <span class="block text-[10px] font-medium text-lark-warning" [title]="ps.netSalaryOverrideReason || 'Kế toán điều chỉnh thực nhận'">Kế toán điều chỉnh</span>
+                      }
                     </td>
                   </tr>
                 }
@@ -323,6 +326,24 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
             <label class="block font-medium mb-1">Khấu trừ khác (VNĐ)</label>
             <input type="number" [(ngModel)]="adjustForm.otherDeductions" class="w-full px-3 border border-lark-border" />
           </div>
+          <div class="p-3.5 rounded-[8px] border border-lark-border space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <label class="block font-medium">Kế toán điều chỉnh thực nhận (VNĐ)</label>
+              <span class="text-[11px] text-lark-muted">Để trống = tự động</span>
+            </div>
+            <input type="number" [(ngModel)]="adjustForm.netSalaryOverride" placeholder="Theo công thức thuế / BHXH" class="w-full px-3 border border-lark-border" />
+            @if (adjustingSlip()?.autoNetSalary != null) {
+              <div class="text-[11.5px] text-lark-muted">
+                Tự động gần nhất: {{ adjustingSlip()!.autoNetSalary | number:'1.0-0' }} ₫
+              </div>
+            }
+            @if (adjustForm.netSalaryOverride != null) {
+              <div>
+                <label class="block text-[12px] font-medium mb-1">Lý do điều chỉnh *</label>
+                <input type="text" [(ngModel)]="adjustForm.netSalaryOverrideReason" placeholder="VD: Kế toán điều chỉnh theo bảng lương chốt" class="w-full px-3 border border-lark-border" />
+              </div>
+            }
+          </div>
           <div>
             <label class="block font-medium mb-1">Ghi chú</label>
             <textarea [(ngModel)]="adjustForm.notes" rows="2" class="w-full p-3 border border-lark-border rounded-[6px]"></textarea>
@@ -345,7 +366,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
           <textarea
             [(ngModel)]="rejectComment"
             rows="3"
-            placeholder="Nhập lý do chi tiết gửi lại cho bộ phận C&B..."
+            placeholder="Nhập lý do chi tiết gửi lại Kế toán..."
             class="w-full p-3 border border-lark-border rounded-[6px]"
           ></textarea>
         </div>
@@ -432,8 +453,8 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
       <!-- Approve Modal (with Admin Override reason if needed) -->
       <lark-modal [open]="showApproveModal()" title="Phê duyệt kỳ lương" (closed)="showApproveModal.set(false)">
         <div class="space-y-3 text-[13px]">
-          <p class="text-lark-subtext">Nếu đây là kỳ lương do chính bạn tính, hệ thống yêu cầu nhập lý do tự duyệt tối thiểu 10 ký tự để ghi Audit Log.</p>
-          <textarea rows="3" [(ngModel)]="approveComment" placeholder="Ghi chú phê duyệt / Lý do Admin Override (nếu tự duyệt)..." class="w-full p-2.5 border border-lark-border rounded-[6px]"></textarea>
+            <p class="text-lark-subtext">Kế toán lập và tính bảng lương, Giám đốc kiểm tra và phê duyệt trước khi Kế toán xác nhận chi trả. Nếu kỳ lương do chính bạn tính (trường hợp quản trị viên dự phòng), hệ thống yêu cầu nhập lý do tối thiểu 10 ký tự.</p>
+            <textarea rows="3" [(ngModel)]="approveComment" placeholder="Ghi chú phê duyệt (bắt buộc nếu tự duyệt)..." class="w-full p-2.5 border border-lark-border rounded-[6px]"></textarea>
         </div>
         <div modal-footer class="flex justify-end gap-2">
           <lark-button variant="secondary" (click)="showApproveModal.set(false)">Hủy</lark-button>
@@ -497,11 +518,11 @@ export class PayrollDetailComponent implements OnInit {
   }
 
   readonly workflowSteps = [
-    { key: 'Draft', label: '1. Nháp' },
-    { key: 'Calculated', label: '2. Đã tính' },
-    { key: 'PendingApproval', label: '3. Chờ SuperAdmin duyệt' },
+    { key: 'Draft', label: '1. Kế toán tạo kỳ' },
+    { key: 'Calculated', label: '2. Kế toán tính lương' },
+    { key: 'PendingApproval', label: '3. Giám đốc phê duyệt' },
     { key: 'Approved', label: '4. Đã duyệt' },
-    { key: 'Paid', label: '5. Đã chi trả' },
+    { key: 'Paid', label: '5. Kế toán xác nhận chi trả' },
     { key: 'TaxFiled', label: '6. Đã chốt thuế 🔒' }
   ];
 
@@ -534,12 +555,19 @@ export class PayrollDetailComponent implements OnInit {
   }
   rejectComment = '';
 
-  adjustForm = { allowances: 0, bonus: 0, otherDeductions: 0, notes: '' };
+  adjustForm = {
+    allowances: 0,
+    bonus: 0,
+    otherDeductions: 0,
+    notes: '',
+    netSalaryOverride: null as number | null,
+    netSalaryOverrideReason: ''
+  };
 
   readonly canManagePayroll = computed(() => this.authService.hasPermission('payroll.manage'));
   readonly isSuperAdmin = computed(() => this.authService.userRole() === 'SuperAdmin');
-  readonly isAccountingTeam = computed(() => ['SuperAdmin', 'Accountant', 'CB'].includes(this.authService.userRole() ?? ''));
-  readonly canApprovePayroll = computed(() => this.isSuperAdmin());
+  readonly isAccountingTeam = computed(() => this.authService.hasPermission('payroll.manage'));
+  readonly canApprovePayroll = computed(() => this.authService.hasPermission('payroll.approve'));
   readonly preFlight = signal<PreFlightCheckResult | null>(null);
   readonly showEmergencyUnlockModal = signal(false);
   readonly showApproveModal = signal(false);
@@ -588,11 +616,13 @@ export class PayrollDetailComponent implements OnInit {
       },
       error: () => this.loading.set(false)
     });
-    this.taxPolicyService.preFlightCheck(this.periodId).subscribe({
-      next: (res) => {
-        if (res.success && res.data) this.preFlight.set(res.data);
-      }
-    });
+    if (this.isAccountingTeam()) {
+      this.taxPolicyService.preFlightCheck(this.periodId).subscribe({
+        next: (res) => {
+          if (res.success && res.data) this.preFlight.set(res.data);
+        }
+      });
+    }
   }
 
   recalculateAll(): void {
@@ -614,12 +644,14 @@ export class PayrollDetailComponent implements OnInit {
   }
 
   openAdjustDrawer(ps: PayslipItem): void {
-    if (this.isLocked()) return;
+    if (this.isLocked() || !this.isAccountingTeam()) return;
     this.adjustForm = {
       allowances: ps.allowances,
       bonus: ps.bonus,
       otherDeductions: ps.otherDeductions,
-      notes: ps.notes ?? ''
+      notes: ps.notes ?? '',
+      netSalaryOverride: ps.netSalaryOverride ?? null,
+      netSalaryOverrideReason: ps.netSalaryOverrideReason ?? ''
     };
     this.adjustingSlip.set(ps);
   }
@@ -627,8 +659,22 @@ export class PayrollDetailComponent implements OnInit {
   saveAdjustment(): void {
     const ps = this.adjustingSlip();
     if (!ps) return;
+    if (this.adjustForm.netSalaryOverride != null) {
+      if (this.adjustForm.netSalaryOverride < 0) {
+        this.toastService.show('Giá trị không hợp lệ', 'Thực nhận điều chỉnh không được âm.', 'warning');
+        return;
+      }
+      if (!this.adjustForm.netSalaryOverrideReason.trim()) {
+        this.toastService.show('Thiếu lý do', 'Vui lòng nhập lý do điều chỉnh thực nhận.', 'warning');
+        return;
+      }
+    }
     this.savingAdjust.set(true);
-    this.payrollService.updatePayslipAdjustment(ps.id, this.adjustForm).subscribe({
+    this.payrollService.updatePayslipAdjustment(ps.id, {
+      ...this.adjustForm,
+      netSalaryOverride: this.adjustForm.netSalaryOverride ?? null,
+      netSalaryOverrideReason: this.adjustForm.netSalaryOverride != null ? this.adjustForm.netSalaryOverrideReason.trim() : null
+    }).subscribe({
       next: (res) => {
         this.savingAdjust.set(false);
         if (res.success) {

@@ -152,6 +152,28 @@ public class EmployeeHistory
     public User? CreatedByUser { get; set; }
 }
 
+public class EmployeeDocument
+{
+    public int Id { get; set; }
+    public int EmployeeId { get; set; }
+    public string DocumentType { get; set; } = "Other";
+    public string FileName { get; set; } = string.Empty;
+    public string StoredFileName { get; set; } = string.Empty;
+    public string ContentType { get; set; } = "application/octet-stream";
+    public long FileSize { get; set; }
+    public DateOnly? ExpiryDate { get; set; }
+    public string Status { get; set; } = "Pending";
+    public int UploadedByUserId { get; set; }
+    public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
+    public int? ReviewedByUserId { get; set; }
+    public DateTime? ReviewedAt { get; set; }
+    public string? ReviewNote { get; set; }
+    public User? UploadedByUser { get; set; }
+    public User? ReviewedByUser { get; set; }
+
+    public Employee Employee { get; set; } = null!;
+}
+
 public class User
 {
     public int Id { get; set; }

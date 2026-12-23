@@ -83,7 +83,8 @@ public record CreateApprovalRequestDto(
     Dictionary<string, string?>? ExtraFields = null,
     string? LeaveTypeCode = null,
     TimeOnly? LeaveStartTime = null,
-    TimeOnly? LeaveEndTime = null
+    TimeOnly? LeaveEndTime = null,
+    bool? ConfirmProfilePayload = null
 );
 
 public record PreviewApprovalFlowRequest(

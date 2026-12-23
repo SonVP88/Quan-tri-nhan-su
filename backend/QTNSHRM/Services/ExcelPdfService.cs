@@ -7,6 +7,7 @@ using QuestPDF.Infrastructure;
 using QTNSHRM.Common;
 using QTNSHRM.Context;
 using QTNSHRM.Data;
+using QTNSHRM.Models;
 using QTNSHRM.Provider;
 
 namespace QTNSHRM.Services;
@@ -23,6 +24,10 @@ public interface IExcelPdfService
     Task<byte[]> ExportBankTransferExcelAsync(int periodId, CancellationToken cancellationToken = default);
     Task<byte[]> ExportPayslipPdfAsync(int payslipId, CancellationToken cancellationToken = default);
     Task<byte[]> ExportApprovalPdfAsync(int approvalId, CancellationToken cancellationToken = default);
+    Task<byte[]> ExportHrAnalyticsExcelAsync(
+        int? year, int? month, int? departmentId, DateOnly? fromDate, DateOnly? toDate, CancellationToken cancellationToken = default);
+    Task<byte[]> ExportHrAnalyticsPdfAsync(
+        int? year, int? month, int? departmentId, DateOnly? fromDate, DateOnly? toDate, CancellationToken cancellationToken = default);
 }
 
 public class ExcelPdfService : IExcelPdfService
@@ -33,6 +38,7 @@ public class ExcelPdfService : IExcelPdfService
     private readonly ICurrentUserProvider _currentUser;
     private readonly ISystemSettingService? _settingService;
     private readonly IMessageLocalizer? _localizer;
+    private readonly IAnalyticsService? _analyticsService;
 
     public ExcelPdfService(
         QTNSHRMDbContext dbContext,
@@ -40,7 +46,8 @@ public class ExcelPdfService : IExcelPdfService
         IPayrollService payrollService,
         ICurrentUserProvider currentUser,
         ISystemSettingService? settingService = null,
-        IMessageLocalizer? localizer = null)
+        IMessageLocalizer? localizer = null,
+        IAnalyticsService? analyticsService = null)
     {
         _dbContext = dbContext;
         _attendanceService = attendanceService;
@@ -48,6 +55,7 @@ public class ExcelPdfService : IExcelPdfService
         _currentUser = currentUser;
         _settingService = settingService;
         _localizer = localizer;
+        _analyticsService = analyticsService;
     }
 
     public byte[] GenerateEmployeeImportTemplate()
@@ -415,6 +423,9 @@ public class ExcelPdfService : IExcelPdfService
                         AddRow(isEn ? "8. Family & Personal Deduction" : "8. Giảm trừ gia cảnh", $"{(ps.PersonalDeduction + ps.DependentDeduction):N0} {currency}");
                         AddRow(isEn ? "9. Personal Income Tax (PIT)" : "9. Thuế TNCN", $"-{ps.PIT_Tax:N0} {currency}");
                         AddRow(isEn ? "10. Other Deductions" : "10. Khấu trừ khác", $"-{ps.OtherDeductions:N0} {currency}");
+                        if (ps.NetSalaryOverride.HasValue)
+                            AddRow(isEn ? "Accounting net adjustment" : "Điều chỉnh thực nhận của kế toán",
+                                $"{(ps.NetSalaryOverride.Value - (ps.AutoNetSalary ?? 0m)):N0} {currency}");
                         AddRow(isEn ? "NET SALARY" : "THỰC LĨNH (NET SALARY)", $"{ps.NetSalary:N0} {currency}", true);
                     });
 
@@ -608,5 +619,191 @@ public class ExcelPdfService : IExcelPdfService
         wb.SaveAs(ms);
         return ms.ToArray();
     }
-}
 
+    public async Task<byte[]> ExportHrAnalyticsExcelAsync(
+        int? year, int? month, int? departmentId, DateOnly? fromDate, DateOnly? toDate,
+        CancellationToken cancellationToken = default)
+    {
+        var analytics = _analyticsService ?? throw new AppException("Dịch vụ Analytics chưa được cấu hình.", 503);
+        var data = await analytics.GetDashboardAsync(year, month, departmentId, fromDate, toDate, cancellationToken);
+        using var workbook = new XLWorkbook();
+
+        var summary = workbook.Worksheets.Add("TongQuan");
+        summary.Cell(1, 1).Value = "BÁO CÁO & PHÂN TÍCH NHÂN SỰ";
+        summary.Range(1, 1, 1, 3).Merge();
+        summary.Cell(1, 1).Style.Font.Bold = true;
+        summary.Cell(1, 1).Style.Font.FontSize = 16;
+        summary.Cell(2, 1).Value = "Từ ngày";
+        summary.Cell(2, 2).Value = data.PeriodStartDate.ToString("yyyy-MM-dd");
+        summary.Cell(3, 1).Value = "Đến ngày";
+        summary.Cell(3, 2).Value = data.PeriodEndDate.ToString("yyyy-MM-dd");
+        summary.Cell(5, 1).Value = "Chỉ số";
+        summary.Cell(5, 2).Value = "Giá trị";
+        StyleAnalyticsHeader(summary.Range(5, 1, 5, 2));
+        var kpis = new (string Label, object Value)[]
+        {
+            ("Headcount đầu kỳ", data.Kpis.HeadcountAtPeriodStart),
+            ("Headcount cuối kỳ", data.Kpis.TotalEmployees),
+            ("Tuyển mới", data.Kpis.NewHiresThisMonth),
+            ("Nghỉ việc", data.Kpis.ResignationsInPeriod),
+            ("Tăng/giảm headcount (%)", data.Kpis.HeadcountChangePercent),
+            ("Turnover (%)", data.Kpis.TurnoverRate),
+            ("Ngày phép có lương", data.LeaveSummary?.PaidLeaveDays ?? 0m),
+            ("Ngày nghỉ không lương/vắng", data.LeaveSummary?.UnpaidLeaveDays ?? 0m),
+            ("Số dư phép còn lại", data.LeaveSummary?.LeaveBalanceRemaining ?? 0m),
+            ("Đơn phép chờ duyệt", data.LeaveSummary?.PendingLeaveRequests ?? 0),
+            ("Tổng giờ OT", data.OvertimeSummary?.TotalOvertimeHours ?? 0m),
+            ("Giờ OT chờ duyệt", data.OvertimeSummary?.PendingApprovalHours ?? 0m),
+            ("Tỷ lệ vắng (%)", data.AttendanceBreakdown.AbsenceRatePercent)
+        };
+        var r = 6;
+        foreach (var (label, value) in kpis)
+        {
+            summary.Cell(r, 1).Value = label;
+            summary.Cell(r, 2).Value = XLCellValue.FromObject(value);
+            r++;
+        }
+        summary.Columns().AdjustToContents();
+
+        var departmentSheet = workbook.Worksheets.Add("TheoPhongBan");
+        var deptHeaders = new[] { "Mã phòng ban", "Phòng ban", "Headcount", "Tuyển mới", "Nghỉ việc", "Ngày có mặt", "Ngày nghỉ phép", "Ngày vắng", "Giờ OT", "Gross", "Net", "Chi phí công ty" };
+        for (var i = 0; i < deptHeaders.Length; i++) departmentSheet.Cell(1, i + 1).Value = deptHeaders[i];
+        StyleAnalyticsHeader(departmentSheet.Range(1, 1, 1, deptHeaders.Length));
+        var row = 2;
+        foreach (var dept in data.DepartmentDetails ?? Array.Empty<AnalyticsDepartmentReportDto>())
+        {
+            departmentSheet.Cell(row, 1).Value = dept.DepartmentId;
+            departmentSheet.Cell(row, 2).Value = dept.DepartmentName;
+            departmentSheet.Cell(row, 3).Value = dept.Headcount;
+            departmentSheet.Cell(row, 4).Value = dept.NewHires;
+            departmentSheet.Cell(row, 5).Value = dept.Resignations;
+            departmentSheet.Cell(row, 6).Value = dept.PresentDays;
+            departmentSheet.Cell(row, 7).Value = dept.PaidLeaveDays;
+            departmentSheet.Cell(row, 8).Value = dept.UnpaidLeaveDays;
+            departmentSheet.Cell(row, 9).Value = dept.OvertimeHours;
+            if (dept.PayrollGross.HasValue) departmentSheet.Cell(row, 10).Value = dept.PayrollGross.Value;
+            if (dept.PayrollNet.HasValue) departmentSheet.Cell(row, 11).Value = dept.PayrollNet.Value;
+            if (dept.EmployerCost.HasValue) departmentSheet.Cell(row, 12).Value = dept.EmployerCost.Value;
+            row++;
+        }
+        departmentSheet.Columns().AdjustToContents();
+        departmentSheet.SheetView.FreezeRows(1);
+        departmentSheet.RangeUsed()?.SetAutoFilter();
+
+        if (data.MonthlyPayrollTrend is { Count: > 0 } payroll)
+        {
+            var payrollSheet = workbook.Worksheets.Add("QuyLuong");
+            var payrollHeaders = new[] { "Kỳ", "Gross", "Net", "Chi phí công ty" };
+            for (var i = 0; i < payrollHeaders.Length; i++) payrollSheet.Cell(1, i + 1).Value = payrollHeaders[i];
+            StyleAnalyticsHeader(payrollSheet.Range(1, 1, 1, payrollHeaders.Length));
+            var rr = 2;
+            foreach (var p in payroll)
+            {
+                payrollSheet.Cell(rr, 1).Value = p.MonthLabel;
+                payrollSheet.Cell(rr, 2).Value = p.TotalGrossSalary;
+                payrollSheet.Cell(rr, 3).Value = p.TotalNetSalary;
+                payrollSheet.Cell(rr, 4).Value = p.TotalEmployerCost;
+                rr++;
+            }
+            payrollSheet.Columns().AdjustToContents();
+            payrollSheet.RangeUsed()?.SetAutoFilter();
+        }
+
+        using var memory = new MemoryStream();
+        workbook.SaveAs(memory);
+        return memory.ToArray();
+    }
+
+    public async Task<byte[]> ExportHrAnalyticsPdfAsync(
+        int? year, int? month, int? departmentId, DateOnly? fromDate, DateOnly? toDate,
+        CancellationToken cancellationToken = default)
+    {
+        var analytics = _analyticsService ?? throw new AppException("Dịch vụ Analytics chưa được cấu hình.", 503);
+        var data = await analytics.GetDashboardAsync(year, month, departmentId, fromDate, toDate, cancellationToken);
+        var company = _settingService is not null
+            ? await _settingService.GetAsync<Models.CompanyProfileSettings>(SettingKeys.CompanyProfile, cancellationToken)
+            : new Models.CompanyProfileSettings();
+        var doc = Document.Create(container => container.Page(page =>
+        {
+            page.Size(PageSizes.A4.Landscape());
+            page.Margin(28);
+            page.DefaultTextStyle(x => x.FontFamily("Arial").FontSize(9));
+            page.Header().Column(col =>
+            {
+                col.Item().Text(company.CompanyName).Bold().FontSize(12).FontColor("#3370FF");
+                col.Item().Text("BÁO CÁO & PHÂN TÍCH NHÂN SỰ").Bold().FontSize(15);
+                col.Item().Text($"Kỳ báo cáo: {data.PeriodStartDate:dd/MM/yyyy} – {data.PeriodEndDate:dd/MM/yyyy}").FontColor("#646A73");
+            });
+            page.Content().PaddingTop(12).Column(col =>
+            {
+                col.Spacing(10);
+                col.Item().Text($"Headcount đầu kỳ: {data.Kpis.HeadcountAtPeriodStart:N0}   |   Cuối kỳ: {data.Kpis.TotalEmployees:N0}   |   Tuyển mới: {data.Kpis.NewHiresThisMonth:N0}   |   Nghỉ việc: {data.Kpis.ResignationsInPeriod:N0}   |   Turnover: {data.Kpis.TurnoverRate:N1}%").Bold();
+                col.Item().Text($"Nghỉ phép có lương: {data.LeaveSummary?.PaidLeaveDays ?? 0m:N1} ngày   |   Nghỉ không lương/vắng: {data.LeaveSummary?.UnpaidLeaveDays ?? 0m:N1} ngày   |   OT: {data.OvertimeSummary?.TotalOvertimeHours ?? 0m:N1} giờ   |   Vắng: {data.AttendanceBreakdown.AbsenceRatePercent:N2}%");
+                var showPayrollColumns = data.DepartmentDetails?.Any(d => d.PayrollGross.HasValue) == true;
+                col.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(columns =>
+                    {
+                        columns.RelativeColumn(3); columns.ConstantColumn(35); columns.ConstantColumn(35);
+                        columns.ConstantColumn(35); columns.ConstantColumn(40); columns.ConstantColumn(35);
+                        columns.ConstantColumn(35); columns.ConstantColumn(40);
+                        if (showPayrollColumns)
+                        { columns.ConstantColumn(62); columns.ConstantColumn(62); columns.ConstantColumn(70); }
+                    });
+                    table.Header(header =>
+                    {
+                        AnalyticsPdfCell(header.Cell(), "Phòng ban", true); AnalyticsPdfCell(header.Cell(), "HC", true);
+                        AnalyticsPdfCell(header.Cell(), "Tuyển", true); AnalyticsPdfCell(header.Cell(), "Nghỉ", true);
+                        AnalyticsPdfCell(header.Cell(), "Có mặt", true); AnalyticsPdfCell(header.Cell(), "Phép", true);
+                        AnalyticsPdfCell(header.Cell(), "Vắng", true); AnalyticsPdfCell(header.Cell(), "OT giờ", true);
+                        if (showPayrollColumns)
+                        { AnalyticsPdfCell(header.Cell(), "Gross", true); AnalyticsPdfCell(header.Cell(), "Net", true); AnalyticsPdfCell(header.Cell(), "Employer cost", true); }
+                    });
+                    foreach (var department in data.DepartmentDetails ?? Array.Empty<AnalyticsDepartmentReportDto>())
+                    {
+                        AnalyticsPdfCell(table.Cell(), department.DepartmentName);
+                        AnalyticsPdfCell(table.Cell(), department.Headcount.ToString());
+                        AnalyticsPdfCell(table.Cell(), department.NewHires.ToString());
+                        AnalyticsPdfCell(table.Cell(), department.Resignations.ToString());
+                        AnalyticsPdfCell(table.Cell(), department.PresentDays.ToString());
+                        AnalyticsPdfCell(table.Cell(), department.PaidLeaveDays.ToString("N1"));
+                        AnalyticsPdfCell(table.Cell(), department.UnpaidLeaveDays.ToString("N1"));
+                        AnalyticsPdfCell(table.Cell(), department.OvertimeHours.ToString("N1"));
+                        if (showPayrollColumns)
+                        {
+                            AnalyticsPdfCell(table.Cell(), department.PayrollGross?.ToString("N0") ?? "—");
+                            AnalyticsPdfCell(table.Cell(), department.PayrollNet?.ToString("N0") ?? "—");
+                            AnalyticsPdfCell(table.Cell(), department.EmployerCost?.ToString("N0") ?? "—");
+                        }
+                    }
+                });
+                if (data.MonthlyPayrollTrend is { Count: > 0 } payroll)
+                    col.Item().Text("Quỹ lương đã phát hành: " + string.Join(" · ", payroll.Select(p => $"{p.MonthLabel}: Gross {p.TotalGrossSalary:N0}, Net {p.TotalNetSalary:N0}"))).FontSize(8);
+            });
+            page.Footer().AlignCenter().Text(text =>
+            {
+                text.Span("Báo cáo theo phạm vi quyền dữ liệu của người xuất · ");
+                text.CurrentPageNumber();
+                text.Span("/");
+                text.TotalPages();
+            });
+        }));
+        return doc.GeneratePdf();
+    }
+
+    private static void StyleAnalyticsHeader(IXLRange range)
+    {
+        range.Style.Font.Bold = true;
+        range.Style.Fill.BackgroundColor = XLColor.FromHtml("#3370FF");
+        range.Style.Font.FontColor = XLColor.White;
+        range.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+    }
+
+    private static void AnalyticsPdfCell(IContainer cell, string value, bool isHeader = false)
+    {
+        var container = cell.BorderBottom(0.5f).BorderColor("#DEE0E3").PaddingVertical(4).PaddingHorizontal(3);
+        if (isHeader) container = container.Background("#3370FF");
+        var text = container.Text(value);
+        if (isHeader) text.Bold().FontColor(Colors.White);
+    }
+}

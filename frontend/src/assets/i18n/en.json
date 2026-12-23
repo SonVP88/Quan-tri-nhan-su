@@ -70,6 +70,7 @@
     "Fail": "Fail"
   },
   "NAV": {
+    "GROUP_INTERNAL_COMM": "Internal Communication",
     "GROUP_ESS": "Personal Space (ESS)",
     "GROUP_HR": "Core HR",
     "GROUP_OPS": "Operations",
@@ -83,6 +84,7 @@
     "APPROVALS": "Approvals",
     "MY_PAYSLIPS": "My Payslips",
     "EMPLOYEES": "Employees",
+    "DOCUMENT_REVIEW": "Document Review",
     "PROBATION": "Probation Reviews",
     "ORG_CHART": "Org Chart",
     "CONTRACTS": "Contracts",
@@ -399,4 +401,3 @@
     "PARTIAL_LEAVE_BADGE": "{{days}} {{name}} ({{session}})"
   }
 }
-

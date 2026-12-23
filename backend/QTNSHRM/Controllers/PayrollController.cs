@@ -92,7 +92,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpPost("{periodId:int}/approve")]
-    [Authorize(Roles = "SuperAdmin")]
+    [RequirePermission(Permissions.PayrollApprove)]
     public async Task<ActionResult<ApiResponse<PayrollPeriodDto>>> Approve(
         int periodId,
         [FromBody] PayrollActionRequest? request,
@@ -103,7 +103,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpPost("{periodId:int}/reject")]
-    [Authorize(Roles = "SuperAdmin")]
+    [RequirePermission(Permissions.PayrollApprove)]
     public async Task<ActionResult<ApiResponse<PayrollPeriodDto>>> Reject(
         int periodId,
         [FromBody] PayrollActionRequest? request,
@@ -130,7 +130,7 @@ public class PayrollController : ControllerBase
         CancellationToken cancellationToken)
     {
         var period = await _payrollService.PublishPeriodAsync(periodId, cancellationToken);
-        return Ok(ApiResponse<PayrollPeriodDto>.Ok(period, "Đã phát hành phiếu lương và gửi thông báo cho nhân viên."));
+        return Ok(ApiResponse<PayrollPeriodDto>.Ok(period, "Đã xác nhận chi trả và phát hành phiếu lương cho nhân viên."));
     }
 
     [HttpGet("my-payslips")]
@@ -142,7 +142,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpGet("periods/{periodId:int}/export-excel")]
-    [RequirePermission(Permissions.PayrollManage)]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollApprove)]
     public async Task<IActionResult> ExportExcel(int periodId, CancellationToken cancellationToken)
     {
         var bytes = await _excelPdfService.ExportPayrollExcelAsync(periodId, cancellationToken);

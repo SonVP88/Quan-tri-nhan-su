@@ -33,7 +33,14 @@ export class PayrollService {
 
   updatePayslipAdjustment(
     payslipId: number,
-    payload: { allowances: number; bonus: number; otherDeductions: number; notes?: string }
+    payload: {
+      allowances: number;
+      bonus: number;
+      otherDeductions: number;
+      notes?: string;
+      netSalaryOverride?: number | null;
+      netSalaryOverrideReason?: string | null;
+    }
   ): Observable<ApiResponse<PayslipItem>> {
     return this.http.put<ApiResponse<PayslipItem>>(`${this.baseUrl}/payslips/${payslipId}`, payload);
   }
@@ -81,4 +88,3 @@ export class PayrollService {
     return this.http.get(`${this.baseUrl}/payslips/${payslipId}/export-pdf`, { responseType: 'blob' });
   }
 }
-

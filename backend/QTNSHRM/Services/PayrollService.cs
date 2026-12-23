@@ -30,6 +30,7 @@ public interface IPayrollService
 
 public class PayrollService : IPayrollService
 {
+    private static readonly JsonSerializerOptions PayrollJsonOptions = new() { PropertyNameCaseInsensitive = true };
     private readonly QTNSHRMDbContext _dbContext;
     private readonly ICurrentUserProvider _currentUser;
     private readonly PayrollSettings _settings;
@@ -164,27 +165,6 @@ public class PayrollService : IPayrollService
         if (new DateOnly(period.Year, period.Month, 1) > new DateOnly(nowVn.Year, nowVn.Month, 1))
             throw new BusinessValidationException("month", "Không thể tạo hoặc tính kỳ lương cho tháng ở tương lai.");
 
-        var employees = await _dbContext.Employees
-            .Include(e => e.Contracts.Where(c => c.Status == "Active"))
-            .Where(e => e.Status != "Resigned")
-            .ToListAsync(cancellationToken);
-
-        var attendanceLogs = await _dbContext.AttendanceLogs
-            .AsNoTracking()
-            .Where(a => a.WorkDate >= period.StartDate && a.WorkDate <= period.EndDate)
-            .ToListAsync(cancellationToken);
-
-        var existingPayslips = await _dbContext.Payslips
-            .Where(p => p.PayrollPeriodId == periodId)
-            .ToDictionaryAsync(p => p.EmployeeId, cancellationToken);
-
-        var probationPassedHistories = await _dbContext.EmployeeHistories
-            .AsNoTracking()
-            .Where(h => h.EventType == "ProbationPassed" &&
-                        h.EffectiveDate >= period.StartDate &&
-                        h.EffectiveDate <= period.EndDate)
-            .ToListAsync(cancellationToken);
-
         var payrollRules = await GetPayrollRulesAsync(cancellationToken);
         if (payrollRules.RequireLockedAttendance)
         {
@@ -197,131 +177,38 @@ public class PayrollService : IPayrollService
                     ?? $"Bảng công tháng {period.Month:00}/{period.Year} chưa được chốt (Locked). Vui lòng hoàn tất đối soát & chốt công trước khi tính lương.");
         }
 
-        var salaryHistories = await _dbContext.EmployeeSalaryHistories
-            .AsNoTracking()
-            .Where(h => h.EffectiveDate <= period.EndDate)
-            .OrderBy(h => h.EffectiveDate)
-            .ThenBy(h => h.Id)
+        // Include employees who worked during the period, including those who resigned mid-period.
+        // Future hires and employees who left before the period starts are excluded.
+        var employees = await _dbContext.Employees
+            .Include(e => e.Contracts.Where(c => c.Status == "Active"))
+            .Where(e => e.HireDate <= period.EndDate &&
+                        ((e.TerminationDate.HasValue && e.TerminationDate.Value >= period.StartDate) ||
+                         (!e.TerminationDate.HasValue && e.Status != "Resigned")))
             .ToListAsync(cancellationToken);
-        var attRules = _settingService is not null
-            ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
-            : new AttendanceRulesSettings();
-        var holidayDates = attRules.Holidays
-            .Select(h => DateOnly.TryParse(h.Date, out var dt) ? dt : (DateOnly?)null)
-            .Where(d => d.HasValue)
-            .Select(d => d!.Value)
-            .ToHashSet();
+
+        var existingPayslips = await _dbContext.Payslips
+            .Where(p => p.PayrollPeriodId == periodId)
+            .ToDictionaryAsync(p => p.EmployeeId, cancellationToken);
+
+        var employeeIds = employees.Select(e => e.Id).ToList();
+        var includedEmployeeIds = employeeIds.ToHashSet();
+        var stalePayslips = existingPayslips.Values
+            .Where(p => !includedEmployeeIds.Contains(p.EmployeeId))
+            .ToList();
+        if (stalePayslips.Count > 0)
+            _dbContext.Payslips.RemoveRange(stalePayslips);
+
+        var data = await LoadPayrollRunDataAsync(
+            period,
+            employeeIds,
+            preferStoredPolicy: false,
+            payrollRules,
+            cancellationToken);
 
         foreach (var emp in employees)
         {
-            var empLogs = attendanceLogs.Where(a => a.EmployeeId == emp.Id).ToList();
-
-            decimal actualWorkDays = empLogs.Count(a => a.Status is "Present" or "Late" or "EarlyLeave" or "WFH");
-            decimal paidLeaveDays = empLogs.Count(a => a.Status == "OnLeave");
-            decimal unpaidLeaveDays = empLogs.Count(a => a.Status == "Absent");
-            decimal otWeekdayHours = empLogs.Where(a => !holidayDates.Contains(a.WorkDate) && a.WorkDate.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).Sum(a => a.OvertimeHours);
-            decimal otWeekendHours = empLogs.Where(a => !holidayDates.Contains(a.WorkDate) && a.WorkDate.DayOfWeek is (DayOfWeek.Saturday or DayOfWeek.Sunday)).Sum(a => a.OvertimeHours);
-            decimal otHolidayHours = empLogs.Where(a => holidayDates.Contains(a.WorkDate)).Sum(a => a.OvertimeHours);
-            decimal otHours = otWeekdayHours + otWeekendHours + otHolidayHours;
-            decimal totalHours = empLogs.Sum(a => a.WorkHours);
-
-            decimal effectiveWorkDays = actualWorkDays + paidLeaveDays;
-            if (empLogs.Count == 0)
-            {
-                effectiveWorkDays = period.StandardWorkDays;
-                actualWorkDays = period.StandardWorkDays;
-                totalHours = period.StandardWorkDays * 8m;
-            }
-
-            // Mid-month proration if EmployeeSalaryHistories or ProbationPassed has transition in this period
-            decimal? probationDaysOverride = null;
-            decimal? officialDaysOverride = null;
-            SplitSegmentInput? splitSegment = null;
-
-            var empHistories = salaryHistories.Where(h => h.EmployeeId == emp.Id).ToList();
-            var midTransition = empHistories
-                .Where(h => h.EffectiveDate > period.StartDate && h.EffectiveDate <= period.EndDate)
-                .OrderByDescending(h => h.EffectiveDate)
-                .FirstOrDefault();
-
-            if (midTransition is not null)
-            {
-                var preHistory = empHistories
-                    .Where(h => h.EffectiveDate < midTransition.EffectiveDate)
-                    .OrderByDescending(h => h.EffectiveDate)
-                    .FirstOrDefault();
-
-                decimal seg1Days;
-                decimal seg2Days;
-                if (empLogs.Count > 0)
-                {
-                    seg1Days = empLogs.Count(a => a.WorkDate < midTransition.EffectiveDate && a.Status is "Present" or "Late" or "EarlyLeave" or "WFH" or "OnLeave");
-                    seg2Days = Math.Max(0m, effectiveWorkDays - seg1Days);
-                }
-                else
-                {
-                    decimal preDays = 0m;
-                    decimal postDays = 0m;
-                    for (var dt = period.StartDate; dt <= period.EndDate; dt = dt.AddDays(1))
-                    {
-                        if (dt.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
-                        if (dt < midTransition.EffectiveDate) preDays += 1m;
-                        else postDays += 1m;
-                    }
-                    var totalCal = preDays + postDays;
-                    seg1Days = totalCal > 0 ? Math.Round(effectiveWorkDays * (preDays / totalCal), 2) : 0m;
-                    seg2Days = Math.Max(0m, effectiveWorkDays - seg1Days);
-                }
-
-                splitSegment = new SplitSegmentInput(
-                    Seg1From: period.StartDate,
-                    Seg1To: midTransition.EffectiveDate.AddDays(-1),
-                    Seg1Status: preHistory?.EmploymentStatus ?? "Probation",
-                    Seg1BaseSalary: preHistory?.BaseSalary ?? emp.BaseSalary,
-                    Seg1WorkedDays: seg1Days,
-                    Seg2From: midTransition.EffectiveDate,
-                    Seg2To: period.EndDate,
-                    Seg2Status: midTransition.EmploymentStatus,
-                    Seg2BaseSalary: midTransition.BaseSalary,
-                    Seg2InsuranceSalary: midTransition.InsuranceSalary,
-                    Seg2WorkedDays: seg2Days
-                );
-            }
-            else
-            {
-                var passedHistory = probationPassedHistories
-                    .Where(h => h.EmployeeId == emp.Id)
-                    .OrderByDescending(h => h.EffectiveDate)
-                    .FirstOrDefault();
-                if (passedHistory is not null)
-                {
-                    if (empLogs.Count > 0)
-                    {
-                        probationDaysOverride = empLogs.Count(a => a.WorkDate < passedHistory.EffectiveDate && a.Status is "Present" or "Late" or "EarlyLeave" or "WFH" or "OnLeave");
-                        officialDaysOverride = Math.Max(0m, effectiveWorkDays - probationDaysOverride.Value);
-                    }
-                    else
-                    {
-                        decimal preDays = 0m;
-                        decimal postDays = 0m;
-                        for (var dt = period.StartDate; dt <= period.EndDate; dt = dt.AddDays(1))
-                        {
-                            if (dt.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
-                            if (dt < passedHistory.EffectiveDate) preDays += 1m;
-                            else postDays += 1m;
-                        }
-                        var totalCal = preDays + postDays;
-                        if (totalCal > 0)
-                        {
-                            probationDaysOverride = Math.Round(effectiveWorkDays * (preDays / totalCal), 2);
-                            officialDaysOverride = Math.Max(0m, effectiveWorkDays - probationDaysOverride.Value);
-                        }
-                    }
-                }
-            }
-
             var activeContract = emp.Contracts.OrderByDescending(c => c.StartDate).FirstOrDefault();
-            decimal defaultAllowance = activeContract?.AllowanceAmount ?? 0m;
+            var defaultAllowance = activeContract?.AllowanceAmount ?? 0m;
 
             if (!existingPayslips.TryGetValue(emp.Id, out var payslip))
             {
@@ -338,61 +225,10 @@ public class PayrollService : IPayrollService
                 _dbContext.Payslips.Add(payslip);
             }
 
-            payslip.StandardWorkDays = period.StandardWorkDays;
-            payslip.ActualWorkDays = actualWorkDays;
-            payslip.PaidLeaveDays = paidLeaveDays;
-            payslip.UnpaidLeaveDays = unpaidLeaveDays;
-            payslip.OvertimeHours = otHours;
-            payslip.BaseSalary = emp.BaseSalary;
-
             if (payslip.Allowances == 0m && defaultAllowance > 0m)
                 payslip.Allowances = defaultAllowance;
 
-            RecalculatePayslipAmounts(payslip, emp, effectiveWorkDays, period.StandardWorkDays, payrollRules, totalHours, probationDaysOverride, officialDaysOverride, otWeekdayHours, otWeekendHours, otHolidayHours, splitSegment);
-
-            // Populate extended Tax & Employer Cost fields from TaxInsurancePolicies / Adjustments / Verified Dependents
-            var activePolicy = await _dbContext.TaxInsurancePolicies.AsNoTracking()
-                .Where(p => p.IsActive && p.EffectiveFrom <= period.EndDate)
-                .OrderByDescending(p => p.EffectiveFrom).ThenByDescending(p => p.Id)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (activePolicy is not null)
-            {
-                if (period.PolicyId != activePolicy.Id)
-                {
-                    period.PolicyId = activePolicy.Id;
-                    period.PolicySnapshotJson = JsonSerializer.Serialize(TaxCalculationEngine.ToSnapshot(activePolicy));
-                }
-            }
-
-            var verifiedDepsCount = await _dbContext.EmployeeDependents.AsNoTracking()
-                .CountAsync(d => d.EmployeeId == emp.Id && d.VerificationStatus == "Verified"
-                    && d.EffectiveFrom <= period.EndDate
-                    && (d.EffectiveTo == null || d.EffectiveTo >= period.StartDate), cancellationToken);
-            var appliedDeps = Math.Max(emp.DependentCount, verifiedDepsCount);
-            var empTaxProfile = await _dbContext.EmployeeTaxProfiles.AsNoTracking()
-                .FirstOrDefaultAsync(t => t.EmployeeId == emp.Id, cancellationToken);
-            bool hasVerifiedC08 = empTaxProfile is { HasCommitment08: true, VerificationStatus: "Verified" }
-                && empTaxProfile.Commitment08Year == period.Year
-                && !string.IsNullOrWhiteSpace(empTaxProfile.TaxCode);
-
-            decimal ot100Pay = emp.BaseSalary > 0 && period.StandardWorkDays > 0
-                ? Math.Round((emp.BaseSalary / (period.StandardWorkDays * 8m)) * otHours, 0)
-                : 0m;
-            decimal otTaxExempt = Math.Max(0m, payslip.OvertimePay - ot100Pay);
-            payslip.OtTaxExemptAmount = otTaxExempt;
-            payslip.TaxExemptIncome = otTaxExempt;
-            payslip.DependentsAppliedCount = appliedDeps;
-            payslip.TotalDeductionsForTax = payslip.BHXH_Employee + payslip.BHYT_Employee + payslip.BHTN_Employee + payslip.PersonalDeduction + payslip.DependentDeduction;
-            payslip.AssessableIncome = Math.Max(0m, payslip.TaxableIncome - payslip.TotalDeductionsForTax);
-            payslip.TaxMethod = emp.EmploymentType is "Probation" or "PartTime" or "Intern"
-                ? (hasVerifiedC08 || emp.HasTaxCommitment08 ? "Commitment08Exempt" : "Flat10Percent")
-                : "Progressive";
-            payslip.EmployerBhxh = payslip.BHXH_Employer;
-            payslip.EmployerBhyt = payslip.BHYT_Employer;
-            payslip.EmployerBhtn = payslip.BHTN_Employer;
-            payslip.EmployerUnionFee = payslip.InsuranceSalaryBase > 0 ? Math.Round(payslip.InsuranceSalaryBase * 0.02m, 0) : 0m;
-            payslip.TotalEmployerCost = payslip.GrossSalary + payslip.EmployerBhxh + payslip.EmployerBhyt + payslip.EmployerBhtn + payslip.EmployerUnionFee;
-
+            ApplyPayslipCalculation(payslip, emp, data);
             payslip.UpdatedAt = DateTime.UtcNow;
         }
 
@@ -424,20 +260,38 @@ public class PayrollService : IPayrollService
 
         if (string.IsNullOrWhiteSpace(request.Notes))
             throw new BusinessValidationException("notes", "Điều chỉnh lương thủ công bắt buộc phải nhập lý do.");
+        if (request.NetSalaryOverride.HasValue)
+        {
+            if (request.NetSalaryOverride.Value < 0m)
+                throw new BusinessValidationException("netSalaryOverride", "Thực nhận điều chỉnh không được âm.");
+            if (string.IsNullOrWhiteSpace(request.NetSalaryOverrideReason))
+                throw new BusinessValidationException("netSalaryOverrideReason", "Vui lòng nhập lý do điều chỉnh thực nhận.");
+        }
 
         payslip.Allowances = request.Allowances;
         payslip.Bonus = request.Bonus;
         payslip.OtherDeductions = request.OtherDeductions;
         payslip.Notes = request.Notes.Trim();
+        payslip.NetSalaryOverride = request.NetSalaryOverride;
+        payslip.NetSalaryOverrideReason = request.NetSalaryOverride.HasValue ? request.NetSalaryOverrideReason!.Trim() : null;
+        payslip.NetSalaryOverrideByUserId = request.NetSalaryOverride.HasValue ? _currentUser.UserId : null;
+        payslip.NetSalaryOverrideAt = request.NetSalaryOverride.HasValue ? DateTime.UtcNow : null;
 
         var payrollRules = await GetPayrollRulesAsync(cancellationToken);
-        var effectiveDays = payslip.ActualWorkDays + payslip.PaidLeaveDays;
-        RecalculatePayslipAmounts(payslip, payslip.Employee, effectiveDays, payslip.StandardWorkDays, payrollRules);
-        var totalEmpInsurance = payslip.BHXH_Employee + payslip.BHYT_Employee + payslip.BHTN_Employee;
-        if (payslip.GrossSalary - totalEmpInsurance - payslip.PIT_Tax - payslip.OtherDeductions < 0)
-            throw new BusinessValidationException("otherDeductions", "Điều chỉnh không được làm lương thực lĩnh (NetSalary) nhỏ hơn 0.");
-        payslip.UpdatedAt = DateTime.UtcNow;
+        var data = await LoadPayrollRunDataAsync(
+            payslip.PayrollPeriod,
+            new[] { payslip.EmployeeId },
+            preferStoredPolicy: true,
+            payrollRules,
+            cancellationToken);
+        ApplyPayslipCalculation(payslip, payslip.Employee, data);
 
+        if (payslip.NetSalary < 0m)
+            throw new BusinessValidationException("otherDeductions", "Điều chỉnh không được làm lương thực lĩnh (NetSalary) nhỏ hơn 0.");
+        if (request.NetSalaryOverride.HasValue && request.NetSalaryOverride.Value > payslip.GrossSalary)
+            throw new BusinessValidationException("netSalaryOverride", "Thực nhận điều chỉnh không được lớn hơn lương Gross.");
+
+        payslip.UpdatedAt = DateTime.UtcNow;
         await _dbContext.SaveChangesAsync(cancellationToken);
         return MapPayslipDto(payslip);
     }
@@ -488,8 +342,8 @@ public class PayrollService : IPayrollService
         await using var tx = _dbContext.Database.IsRelational()
             ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
-        if (!string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
-            throw new ForbiddenException("Chỉ duy nhất SuperAdmin mới có quyền phê duyệt kỳ lương.");
+        if (!HasPerm(Permissions.PayrollApprove))
+            throw new ForbiddenException("Chỉ Giám đốc hoặc người có quyền phê duyệt bảng lương mới có thể phê duyệt kỳ lương.");
 
         var period = await _dbContext.PayrollPeriods
             .Include(p => p.Payslips)
@@ -501,7 +355,7 @@ public class PayrollService : IPayrollService
 
         bool isSelfCalculated = period.CalculatedByUserId.HasValue && period.CalculatedByUserId == _currentUser.UserId;
         if (isSelfCalculated && (string.IsNullOrWhiteSpace(comment) || comment.Trim().Length < 10))
-            throw new BusinessValidationException("overrideReason", "SuperAdmin tự duyệt kỳ lương do chính mình tính bắt buộc phải nhập lý do tối thiểu 10 ký tự.");
+            throw new BusinessValidationException("overrideReason", "Kỳ lương do chính người phê duyệt tính bắt buộc phải nhập lý do tối thiểu 10 ký tự.");
 
         period.Status = "Approved";
         period.ApprovedBy = _currentUser.UserId;
@@ -531,7 +385,7 @@ public class PayrollService : IPayrollService
             await NotifyUsersAsync(
                 new[] { period.SubmittedBy.Value },
                 $"Bảng lương tháng {period.Month:00}/{period.Year} đã được phê duyệt",
-                $"Kỳ lương {period.PeriodCode} đã được phê duyệt. Bạn có thể tiến hành chốt khóa và phát hành.",
+                $"Kỳ lương {period.PeriodCode} đã được phê duyệt. Bạn có thể xác nhận đã chi trả và phát hành phiếu lương.",
                 "Payroll",
                 period.Id,
                 $"/payroll/periods/{period.Id}",
@@ -548,8 +402,8 @@ public class PayrollService : IPayrollService
         await using var tx = _dbContext.Database.IsRelational()
             ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
-        if (!string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
-            throw new ForbiddenException("Chỉ duy nhất SuperAdmin mới có quyền từ chối/trả lại kỳ lương.");
+        if (!HasPerm(Permissions.PayrollApprove))
+            throw new ForbiddenException("Chỉ Giám đốc hoặc người có quyền phê duyệt bảng lương mới có thể từ chối/trả lại kỳ lương.");
 
         if (string.IsNullOrWhiteSpace(comment))
             throw new AppException("Vui lòng nhập lý do trả lại bảng lương.");
@@ -769,6 +623,21 @@ public class PayrollService : IPayrollService
         };
     }
 
+    private sealed class PayrollRunData
+    {
+        public PayrollPeriod Period { get; init; } = null!;
+        public TaxPolicySnapshot Policy { get; init; } = null!;
+        public PayrollRulesSettings PayrollRules { get; init; } = new();
+        public HashSet<DateOnly> Holidays { get; init; } = new();
+        public decimal HoursPerDay { get; init; } = 8m;
+        public Dictionary<int, Dictionary<int, bool>> Schedules { get; init; } = new();
+        public Dictionary<int, List<AttendanceLog>> Logs { get; init; } = new();
+        public Dictionary<int, List<EmployeeSalaryHistory>> SalaryHistories { get; init; } = new();
+        public Dictionary<int, List<EmployeeHistory>> ProbationHistories { get; init; } = new();
+        public Dictionary<int, List<EmployeeDependent>> Dependents { get; init; } = new();
+        public Dictionary<int, EmployeeTaxProfile> TaxProfiles { get; init; } = new();
+    }
+
     private sealed record SplitSegmentInput(
         DateOnly Seg1From,
         DateOnly Seg1To,
@@ -783,58 +652,328 @@ public class PayrollService : IPayrollService
         decimal Seg2WorkedDays
     );
 
-    private void RecalculatePayslipAmounts(
-        Payslip payslip,
-        Employee emp,
-        decimal effectiveWorkDays,
-        decimal standardWorkDays,
-        PayrollRulesSettings rules,
-        decimal? totalWorkHours = null,
-        decimal? probationDaysOverride = null,
-        decimal? officialDaysOverride = null,
-        decimal otWeekdayHours = 0m,
-        decimal otWeekendHours = 0m,
-        decimal otHolidayHours = 0m,
-        SplitSegmentInput? splitSegment = null)
+    private async Task<PayrollRunData> LoadPayrollRunDataAsync(
+        PayrollPeriod period,
+        IReadOnlyCollection<int> employeeIds,
+        bool preferStoredPolicy,
+        PayrollRulesSettings payrollRules,
+        CancellationToken cancellationToken)
     {
-        decimal stdDays = standardWorkDays > 0 ? standardWorkDays : 22m;
-        decimal hoursPerDay = 8m;
+        var attendanceRules = await GetAttendanceRulesAsync(cancellationToken);
+        var holidays = ParseHolidays(attendanceRules);
+        var hoursPerDay = attendanceRules.HoursPerWorkDay > 0m ? attendanceRules.HoursPerWorkDay : 8m;
+        var policy = await ResolvePolicySnapshotAsync(period, payrollRules, preferStoredPolicy, cancellationToken);
+        var ids = employeeIds.Distinct().ToList();
+        var schedules = await LoadScheduleMapAsync(ids, cancellationToken);
+
+        var logs = ids.Count == 0
+            ? new List<AttendanceLog>()
+            : await _dbContext.AttendanceLogs.AsNoTracking()
+                .Where(a => ids.Contains(a.EmployeeId) && a.WorkDate >= period.StartDate && a.WorkDate <= period.EndDate)
+                .ToListAsync(cancellationToken);
+        var salaryHistories = ids.Count == 0
+            ? new List<EmployeeSalaryHistory>()
+            : await _dbContext.EmployeeSalaryHistories.AsNoTracking()
+                .Where(h => ids.Contains(h.EmployeeId) && h.EffectiveDate <= period.EndDate)
+                .OrderBy(h => h.EffectiveDate)
+                .ThenBy(h => h.Id)
+                .ToListAsync(cancellationToken);
+        var probationHistories = ids.Count == 0
+            ? new List<EmployeeHistory>()
+            : await _dbContext.EmployeeHistories.AsNoTracking()
+                .Where(h => ids.Contains(h.EmployeeId) && h.EventType == "ProbationPassed" &&
+                            h.EffectiveDate >= period.StartDate && h.EffectiveDate <= period.EndDate)
+                .ToListAsync(cancellationToken);
+        var dependents = ids.Count == 0
+            ? new List<EmployeeDependent>()
+            : await _dbContext.EmployeeDependents.AsNoTracking()
+                .Where(d => ids.Contains(d.EmployeeId))
+                .ToListAsync(cancellationToken);
+        var taxProfiles = ids.Count == 0
+            ? new Dictionary<int, EmployeeTaxProfile>()
+            : await _dbContext.EmployeeTaxProfiles.AsNoTracking()
+                .Where(t => ids.Contains(t.EmployeeId))
+                .ToDictionaryAsync(t => t.EmployeeId, cancellationToken);
+
+        return new PayrollRunData
+        {
+            Period = period,
+            Policy = policy,
+            PayrollRules = payrollRules,
+            Holidays = holidays,
+            HoursPerDay = hoursPerDay,
+            Schedules = schedules,
+            Logs = logs.GroupBy(l => l.EmployeeId).ToDictionary(g => g.Key, g => g.ToList()),
+            SalaryHistories = salaryHistories.GroupBy(h => h.EmployeeId).ToDictionary(g => g.Key, g => g.ToList()),
+            ProbationHistories = probationHistories.GroupBy(h => h.EmployeeId).ToDictionary(g => g.Key, g => g.ToList()),
+            Dependents = dependents.GroupBy(d => d.EmployeeId).ToDictionary(g => g.Key, g => g.ToList()),
+            TaxProfiles = taxProfiles
+        };
+    }
+
+    private async Task<TaxPolicySnapshot> ResolvePolicySnapshotAsync(
+        PayrollPeriod period,
+        PayrollRulesSettings payrollRules,
+        bool preferStoredPolicy,
+        CancellationToken cancellationToken)
+    {
+        if (preferStoredPolicy && !string.IsNullOrWhiteSpace(period.PolicySnapshotJson))
+        {
+            try
+            {
+                var stored = JsonSerializer.Deserialize<TaxPolicySnapshot>(period.PolicySnapshotJson, PayrollJsonOptions);
+                if (stored is not null) return stored;
+            }
+            catch (JsonException)
+            {
+                // Fall through to the active policy / configured payroll rules.
+            }
+        }
+
+        var activePolicy = await _dbContext.TaxInsurancePolicies.AsNoTracking()
+            .Where(p => p.IsActive && p.EffectiveFrom <= period.EndDate)
+            .OrderByDescending(p => p.EffectiveFrom)
+            .ThenByDescending(p => p.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (activePolicy is not null)
+        {
+            var snapshot = TaxCalculationEngine.ToSnapshot(activePolicy);
+            period.PolicyId = activePolicy.Id;
+            period.PolicySnapshotJson = JsonSerializer.Serialize(snapshot);
+            return snapshot;
+        }
+
+        var fallback = BuildFallbackPolicySnapshot(payrollRules);
+        period.PolicyId = null;
+        period.PolicySnapshotJson = JsonSerializer.Serialize(fallback);
+        return fallback;
+    }
+
+    private static TaxPolicySnapshot BuildFallbackPolicySnapshot(PayrollRulesSettings rules)
+    {
+        return new TaxPolicySnapshot(
+            PolicyId: 0,
+            VersionName: "PayrollRulesSettings",
+            PersonalDeduction: rules.PersonalDeduction,
+            DependentDeduction: rules.DependentDeduction,
+            TaxBrackets: BuildFallbackTaxBrackets(rules.TaxBrackets),
+            FlatTaxThreshold: rules.FlatTaxThreshold,
+            FlatTaxRate: rules.FlatTaxRate,
+            LunchAllowanceTaxFreeCap: 0m,
+            PhoneAllowanceTaxFreeCap: 0m,
+            SocialInsuranceCap: rules.SocialInsuranceCap,
+            UnemploymentInsuranceCap: rules.UnemploymentInsuranceCap,
+            EmployeeRates: new EmployeeInsuranceRates(
+                rules.SocialInsuranceRate / 100m,
+                rules.HealthInsuranceRate / 100m,
+                rules.UnemploymentInsuranceRate / 100m),
+            EmployerRates: new EmployerInsuranceRates(
+                rules.SocialInsuranceEmployerRate / 100m,
+                rules.HealthInsuranceEmployerRate / 100m,
+                rules.UnemploymentInsuranceEmployerRate / 100m,
+                0.02m)
+        );
+    }
+
+    private static List<TaxBracketItem> BuildFallbackTaxBrackets(IReadOnlyList<TaxBracketRule> rules)
+    {
+        if (rules.Count == 0) return TaxCalculationEngine.DefaultBrackets();
+
+        var result = new List<TaxBracketItem>();
+        var cumulative = 0m;
+        foreach (var rule in rules.OrderBy(b => b.From))
+        {
+            var rate = rule.Rate / 100m;
+            var quickSubtract = Math.Round(rule.From * rate - cumulative, 0);
+            result.Add(new TaxBracketItem(rule.From, rule.To, rate, quickSubtract));
+            if (rule.To.HasValue)
+                cumulative += Math.Max(0m, rule.To.Value - rule.From) * rate;
+        }
+        return result.Count > 0 ? result : TaxCalculationEngine.DefaultBrackets();
+    }
+
+    private async Task<AttendanceRulesSettings> GetAttendanceRulesAsync(CancellationToken cancellationToken)
+    {
+        if (_settingService is not null)
+            return await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken);
+        return new AttendanceRulesSettings();
+    }
+
+    private static HashSet<DateOnly> ParseHolidays(AttendanceRulesSettings rules)
+    {
+        return rules.Holidays
+            .Select(h => DateOnly.TryParse(h.Date, out var date) ? date : (DateOnly?)null)
+            .Where(d => d.HasValue)
+            .Select(d => d!.Value)
+            .ToHashSet();
+    }
+
+    private async Task<Dictionary<int, Dictionary<int, bool>>> LoadScheduleMapAsync(
+        IReadOnlyCollection<int> employeeIds,
+        CancellationToken cancellationToken)
+    {
+        var ids = employeeIds.ToList();
+        if (ids.Count == 0) return new Dictionary<int, Dictionary<int, bool>>();
+        var rows = await _dbContext.AttendanceGroupMembers.AsNoTracking()
+            .Where(m => ids.Contains(m.EmployeeId) && m.AttendanceGroup.IsActive)
+            .Select(m => new
+            {
+                m.EmployeeId,
+                Days = m.AttendanceGroup.Schedule.Select(s => new { s.DayOfWeek, s.IsWorkingDay }).ToList()
+            })
+            .ToListAsync(cancellationToken);
+        return rows
+            .GroupBy(x => x.EmployeeId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.SelectMany(x => x.Days)
+                    .GroupBy(d => d.DayOfWeek)
+                    .ToDictionary(d => d.Key, d => d.First().IsWorkingDay));
+    }
+
+    private void ApplyPayslipCalculation(Payslip payslip, Employee emp, PayrollRunData data)
+    {
+        var period = data.Period;
+        var rules = data.PayrollRules;
+        var holidays = data.Holidays;
+        var hoursPerDay = data.HoursPerDay > 0m ? data.HoursPerDay : 8m;
+        data.Schedules.TryGetValue(emp.Id, out var schedule);
+        var empLogs = data.Logs.TryGetValue(emp.Id, out var logs) ? logs : new List<AttendanceLog>();
+        var empSalaryHistories = data.SalaryHistories.TryGetValue(emp.Id, out var histories) ? histories : new List<EmployeeSalaryHistory>();
+        var empProbationHistories = data.ProbationHistories.TryGetValue(emp.Id, out var passedHistories) ? passedHistories : new List<EmployeeHistory>();
+        var empDependents = data.Dependents.TryGetValue(emp.Id, out var dependentRecords) ? dependentRecords : new List<EmployeeDependent>();
+        data.TaxProfiles.TryGetValue(emp.Id, out var taxProfile);
+
         var empType = string.Equals(emp.Status, "Probation", StringComparison.OrdinalIgnoreCase)
             ? "Probation"
             : (!string.IsNullOrWhiteSpace(emp.EmploymentType) ? emp.EmploymentType : "Official");
         var salaryType = string.IsNullOrWhiteSpace(emp.SalaryType) ? "Gross" : emp.SalaryType;
-        decimal probationRate = emp.ProbationRate > 0 ? emp.ProbationRate : rules.ProbationDefaultRate;
-        decimal otWeekdayMult = rules.OtWeekdayRate / 100m;
-        decimal otWeekendMult = rules.OtWeekendRate / 100m;
-        decimal otHolidayMult = rules.OtHolidayRate / 100m;
+        var probationRate = emp.ProbationRate > 0m ? emp.ProbationRate : rules.ProbationDefaultRate;
+        var appliedDependents = ResolveDependentsCount(emp, empDependents, period);
+        var hasVerifiedC08 = ResolveCommitment08(emp, taxProfile, period.Year);
+        var standardWorkDays = GetEmployeeStandardWorkDays(period, schedule, holidays);
 
-        decimal CalcOtPay(decimal hourlyRate)
-        {
-            if (otWeekdayHours + otWeekendHours + otHolidayHours > 0m)
-            {
-                return Math.Round(hourlyRate * (otWeekdayHours * otWeekdayMult + otWeekendHours * otWeekendMult + otHolidayHours * otHolidayMult), 0);
-            }
-            return Math.Round(hourlyRate * payslip.OvertimeHours * otWeekdayMult, 0);
-        }
-
+        payslip.BaseSalary = emp.BaseSalary;
         payslip.EmploymentTypeSnapshot = empType;
         payslip.SalaryTypeSnapshot = salaryType;
 
-        var breakdown = new List<object>();
+        decimal actualWorkDays;
+        decimal paidLeaveDays;
+        decimal unpaidLeaveDays;
+        decimal totalWorkHours;
+        decimal effectiveWorkDays;
+        if (empLogs.Count == 0)
+        {
+            var fallbackDays = GetFallbackWorkDays(emp, period, standardWorkDays, schedule, holidays);
+            actualWorkDays = fallbackDays;
+            paidLeaveDays = 0m;
+            unpaidLeaveDays = 0m;
+            effectiveWorkDays = fallbackDays;
+            totalWorkHours = fallbackDays * hoursPerDay;
+        }
+        else
+        {
+            actualWorkDays = empLogs.Count(a => a.Status is "Present" or "Late" or "EarlyLeave" or "WFH");
+            paidLeaveDays = empLogs.Count(a => a.Status == "OnLeave");
+            unpaidLeaveDays = empLogs.Count(a => a.Status == "Absent");
+            effectiveWorkDays = actualWorkDays + paidLeaveDays;
+            totalWorkHours = empLogs.Sum(a => a.WorkHours);
+        }
 
+        decimal otWeekdayHours = 0m;
+        decimal otWeekendHours = 0m;
+        decimal otHolidayHours = 0m;
+        foreach (var log in empLogs.Where(a => a.OvertimeHours != 0m))
+        {
+            if (holidays.Contains(log.WorkDate))
+                otHolidayHours += log.OvertimeHours;
+            else if (IsScheduledWorkingDay(log.WorkDate, schedule))
+                otWeekdayHours += log.OvertimeHours;
+            else
+                otWeekendHours += log.OvertimeHours;
+        }
+        var totalOtHours = otWeekdayHours + otWeekendHours + otHolidayHours;
+
+        decimal? probationDaysOverride = null;
+        decimal? officialDaysOverride = null;
+        SplitSegmentInput? splitSegment = null;
+        var midTransition = empSalaryHistories
+            .Where(h => h.EffectiveDate > period.StartDate && h.EffectiveDate <= period.EndDate)
+            .OrderByDescending(h => h.EffectiveDate)
+            .ThenByDescending(h => h.Id)
+            .FirstOrDefault();
+        if (midTransition is not null)
+        {
+            var preHistory = empSalaryHistories
+                .Where(h => h.EffectiveDate < midTransition.EffectiveDate)
+                .OrderByDescending(h => h.EffectiveDate)
+                .ThenByDescending(h => h.Id)
+                .FirstOrDefault();
+            decimal seg1Days;
+            decimal seg2Days;
+            if (empLogs.Count > 0)
+            {
+                seg1Days = empLogs.Count(a => a.WorkDate < midTransition.EffectiveDate &&
+                    a.Status is "Present" or "Late" or "EarlyLeave" or "WFH" or "OnLeave");
+                seg2Days = Math.Max(0m, effectiveWorkDays - seg1Days);
+            }
+            else
+            {
+                var (pre, post) = SplitDaysBySchedule(emp, period, midTransition.EffectiveDate, effectiveWorkDays, schedule, holidays);
+                seg1Days = pre;
+                seg2Days = post;
+            }
+
+            splitSegment = new SplitSegmentInput(
+                Seg1From: period.StartDate,
+                Seg1To: midTransition.EffectiveDate.AddDays(-1),
+                Seg1Status: preHistory?.EmploymentStatus ?? "Probation",
+                Seg1BaseSalary: preHistory?.BaseSalary ?? emp.BaseSalary,
+                Seg1WorkedDays: seg1Days,
+                Seg2From: midTransition.EffectiveDate,
+                Seg2To: period.EndDate,
+                Seg2Status: midTransition.EmploymentStatus,
+                Seg2BaseSalary: midTransition.BaseSalary,
+                Seg2InsuranceSalary: midTransition.InsuranceSalary,
+                Seg2WorkedDays: seg2Days
+            );
+        }
+        else
+        {
+            var passedHistory = empProbationHistories
+                .OrderByDescending(h => h.EffectiveDate)
+                .ThenByDescending(h => h.Id)
+                .FirstOrDefault();
+            if (passedHistory is not null)
+            {
+                if (empLogs.Count > 0)
+                {
+                    probationDaysOverride = empLogs.Count(a => a.WorkDate < passedHistory.EffectiveDate &&
+                        a.Status is "Present" or "Late" or "EarlyLeave" or "WFH" or "OnLeave");
+                    officialDaysOverride = Math.Max(0m, effectiveWorkDays - probationDaysOverride.Value);
+                }
+                else
+                {
+                    var (probationDays, officialDays) = SplitDaysBySchedule(emp, period, passedHistory.EffectiveDate, effectiveWorkDays, schedule, holidays);
+                    probationDaysOverride = probationDays;
+                    officialDaysOverride = officialDays;
+                }
+            }
+        }
+
+        var stdDays = standardWorkDays > 0m ? standardWorkDays : 22m;
+        var breakdown = new List<object>();
+        List<object>? splitPayload = null;
         decimal proratedBase;
-        decimal otPay;
-        List<object>? splitSegmentsPayload = null;
+        decimal otHourlyRate = 0m;
 
         if (splitSegment is not null)
         {
             decimal seg1Amount = Math.Round((splitSegment.Seg1BaseSalary / stdDays) * splitSegment.Seg1WorkedDays, 0);
             decimal seg2Amount = Math.Round((splitSegment.Seg2BaseSalary / stdDays) * splitSegment.Seg2WorkedDays, 0);
             proratedBase = seg1Amount + seg2Amount;
-            decimal hourlyRate = splitSegment.Seg2BaseSalary / (stdDays * hoursPerDay);
-            otPay = CalcOtPay(hourlyRate);
-
-            splitSegmentsPayload = new List<object>
+            otHourlyRate = splitSegment.Seg2BaseSalary / (stdDays * hoursPerDay);
+            splitPayload = new List<object>
             {
                 new
                 {
@@ -857,23 +996,21 @@ public class PayrollService : IPayrollService
                     amount = seg2Amount
                 }
             };
-
             breakdown.Add(new { label = $"Đoạn 1: {splitSegment.Seg1Status} ({splitSegment.Seg1From:dd/MM}-{splitSegment.Seg1To:dd/MM})", formula = $"{splitSegment.Seg1BaseSalary:N0} × ({splitSegment.Seg1WorkedDays:0.##}/{stdDays:0.##})", amount = seg1Amount });
             breakdown.Add(new { label = $"Đoạn 2: {splitSegment.Seg2Status} ({splitSegment.Seg2From:dd/MM}-{splitSegment.Seg2To:dd/MM})", formula = $"{splitSegment.Seg2BaseSalary:N0} × ({splitSegment.Seg2WorkedDays:0.##}/{stdDays:0.##})", amount = seg2Amount });
         }
         else if (empType is "PartTime" or "Intern")
         {
-            decimal hours = totalWorkHours ?? (effectiveWorkDays * hoursPerDay);
             if (emp.HourlyRate.HasValue && emp.HourlyRate.Value > 0m)
             {
-                proratedBase = Math.Round(hours * emp.HourlyRate.Value, 0);
-                otPay = CalcOtPay(emp.HourlyRate.Value);
-                breakdown.Add(new { label = "Lương theo giờ", formula = $"{hours:0.##} giờ × {emp.HourlyRate.Value:N0} đ", amount = proratedBase });
+                proratedBase = Math.Round(totalWorkHours * emp.HourlyRate.Value, 0);
+                otHourlyRate = emp.HourlyRate.Value;
+                breakdown.Add(new { label = "Lương theo giờ", formula = $"{totalWorkHours:0.##} giờ × {emp.HourlyRate.Value:N0} đ", amount = proratedBase });
             }
             else
             {
                 proratedBase = Math.Round(payslip.BaseSalary * (effectiveWorkDays / stdDays), 0);
-                otPay = 0m;
+                otHourlyRate = 0m;
                 breakdown.Add(new { label = "Trợ cấp / Lương cố định", formula = $"{payslip.BaseSalary:N0} × ({effectiveWorkDays:0.##}/{stdDays:0.##})", amount = proratedBase });
             }
         }
@@ -882,8 +1019,7 @@ public class PayrollService : IPayrollService
             decimal probPart = Math.Round(payslip.BaseSalary * (probationRate / 100m) * (probationDaysOverride.Value / stdDays), 0);
             decimal offPart = Math.Round(payslip.BaseSalary * (officialDaysOverride.Value / stdDays), 0);
             proratedBase = probPart + offPart;
-            decimal hourlyRate = payslip.BaseSalary / (stdDays * hoursPerDay);
-            otPay = CalcOtPay(hourlyRate);
+            otHourlyRate = payslip.BaseSalary / (stdDays * hoursPerDay);
             breakdown.Add(new { label = $"Lương thử việc ({probationRate:0}%)", formula = $"{probationDaysOverride.Value:0.##}/{stdDays:0.##} công", amount = probPart });
             breakdown.Add(new { label = "Lương chính thức (100%)", formula = $"{officialDaysOverride.Value:0.##}/{stdDays:0.##} công", amount = offPart });
         }
@@ -891,178 +1027,246 @@ public class PayrollService : IPayrollService
         {
             decimal effectiveBase = payslip.BaseSalary * (probationRate / 100m);
             proratedBase = Math.Round(effectiveBase * (effectiveWorkDays / stdDays), 0);
-            decimal hourlyRate = effectiveBase / (stdDays * hoursPerDay);
-            otPay = CalcOtPay(hourlyRate);
+            otHourlyRate = effectiveBase / (stdDays * hoursPerDay);
             breakdown.Add(new { label = $"Lương thử việc ({probationRate:0}%)", formula = $"{effectiveBase:N0} × ({effectiveWorkDays:0.##}/{stdDays:0.##})", amount = proratedBase });
         }
         else
         {
             proratedBase = Math.Round(payslip.BaseSalary * (effectiveWorkDays / stdDays), 0);
-            decimal hourlyRate = payslip.BaseSalary / (stdDays * hoursPerDay);
-            otPay = CalcOtPay(hourlyRate);
+            otHourlyRate = payslip.BaseSalary / (stdDays * hoursPerDay);
             breakdown.Add(new { label = "Lương chính theo công", formula = $"{payslip.BaseSalary:N0} × ({effectiveWorkDays:0.##}/{stdDays:0.##})", amount = proratedBase });
         }
 
+        decimal CalcOtPay(decimal hourlyRate)
+        {
+            if (hourlyRate <= 0m || totalOtHours == 0m) return 0m;
+            return Math.Round(hourlyRate * (
+                otWeekdayHours * (rules.OtWeekdayRate / 100m) +
+                otWeekendHours * (rules.OtWeekendRate / 100m) +
+                otHolidayHours * (rules.OtHolidayRate / 100m)), 0);
+        }
+
+        var otPay = CalcOtPay(otHourlyRate);
+        var ot100Pay = Math.Round(otHourlyRate * totalOtHours, 0);
+        var otherAllowances = payslip.Allowances + payslip.Bonus;
+
+        var engineEmploymentType = splitSegment is not null
+            ? "SplitMonth"
+            : probationDaysOverride.HasValue ? "Official" : empType;
+        var insuranceEligible = splitSegment is not null
+            ? !(splitSegment.Seg2Status.Equals("Official", StringComparison.OrdinalIgnoreCase) &&
+                splitSegment.Seg2WorkedDays < 14m)
+            : probationDaysOverride.HasValue || empType is not ("Probation" or "PartTime" or "Intern");
+        var rawInsuranceBase = splitSegment?.Seg2InsuranceSalary ?? emp.InsuranceSalary ?? payslip.BaseSalary;
+        var baseOrTarget = string.Equals(salaryType, "Net", StringComparison.OrdinalIgnoreCase)
+            ? proratedBase + otherAllowances + otPay
+            : proratedBase;
+
+        var result = TaxCalculationEngine.Calculate(new TaxEngineInput(
+            EmploymentType: engineEmploymentType,
+            SalaryType: salaryType,
+            BaseSalaryOrTargetNet: baseOrTarget,
+            StandardWorkDays: stdDays,
+            EffectiveWorkedDays: effectiveWorkDays,
+            OvertimePayTotal: otPay,
+            OvertimePay100Percent: ot100Pay,
+            LunchAllowance: 0m,
+            PhoneAllowance: 0m,
+            OtherAllowances: otherAllowances,
+            TaxableAdjustments: 0m,
+            NonTaxableAdjustments: 0m,
+            OtherDeductions: payslip.OtherDeductions,
+            InsuranceSalaryBase: insuranceEligible ? rawInsuranceBase : 0m,
+            IsInsuranceEligible: insuranceEligible,
+            VerifiedDependentsCount: appliedDependents,
+            HasVerifiedCommitment08: hasVerifiedC08,
+            ProbationRate: probationRate), data.Policy);
+
+        payslip.StandardWorkDays = stdDays;
+        payslip.ActualWorkDays = actualWorkDays;
+        payslip.PaidLeaveDays = paidLeaveDays;
+        payslip.UnpaidLeaveDays = unpaidLeaveDays;
+        payslip.OvertimeHours = totalOtHours;
         payslip.OvertimePay = otPay;
-        if (otPay > 0) breakdown.Add(new { label = "Tiền tăng ca (OT)", formula = $"{payslip.OvertimeHours:0.##} giờ", amount = otPay });
-        if (payslip.Allowances > 0) breakdown.Add(new { label = "Phụ cấp", formula = "Theo hợp đồng / điều chỉnh", amount = payslip.Allowances });
-        if (payslip.Bonus > 0) breakdown.Add(new { label = "Thưởng", formula = "Điều chỉnh kỳ lương", amount = payslip.Bonus });
+        payslip.GrossSalary = result.GrossSalary;
+        payslip.BHXH_Employee = result.BhxhEmployee;
+        payslip.BHYT_Employee = result.BhytEmployee;
+        payslip.BHTN_Employee = result.BhtnEmployee;
+        payslip.BHXH_Employer = result.EmployerBhxh;
+        payslip.BHYT_Employer = result.EmployerBhyt;
+        payslip.BHTN_Employer = result.EmployerBhtn;
+        payslip.TaxableIncome = result.AssessableIncome;
+        payslip.PersonalDeduction = result.PersonalDeduction;
+        payslip.DependentDeduction = result.DependentDeduction;
+        payslip.PIT_Tax = result.PitTax;
+        payslip.NetSalary = payslip.NetSalaryOverride ?? result.NetSalary;
+        payslip.InsuranceSalaryBase = insuranceEligible ? rawInsuranceBase : 0m;
+        payslip.TaxCalculationMethod = result.TaxMethod == "Commitment08Exempt" ? "Exempt" : result.TaxMethod;
+        payslip.TaxMethod = result.TaxMethod;
+        payslip.TaxExemptIncome = result.TaxExemptIncome;
+        payslip.OtTaxExemptAmount = result.OtTaxExemptAmount;
+        payslip.DependentsAppliedCount = appliedDependents;
+        payslip.TotalDeductionsForTax = result.TotalDeductionsForTax;
+        payslip.AssessableIncome = result.AssessableIncome;
+        payslip.EmployerBhxh = result.EmployerBhxh;
+        payslip.EmployerBhyt = result.EmployerBhyt;
+        payslip.EmployerBhtn = result.EmployerBhtn;
+        payslip.EmployerUnionFee = result.EmployerUnionFee;
+        payslip.TotalEmployerCost = result.TotalEmployerCost;
 
-        decimal incomeBeforeTaxAndIns = proratedBase + payslip.Allowances + otPay + payslip.Bonus;
-
-        // 14-day BHXH rule when split-month or Official
-        bool skipInsuranceForLowOfficialDays = splitSegment is not null
-            && splitSegment.Seg2Status.Equals("Official", StringComparison.OrdinalIgnoreCase)
-            && splitSegment.Seg2WorkedDays < 14m;
-
-        if ((empType is "Probation" or "PartTime" or "Intern" && !probationDaysOverride.HasValue && splitSegment is null)
-            || skipInsuranceForLowOfficialDays)
+        if (otPay > 0m)
+            breakdown.Add(new
+            {
+                label = "Tiền tăng ca (OT)",
+                formula = $"Ngày thường {otWeekdayHours:0.##}h × {rules.OtWeekdayRate:0}% · Ngày nghỉ {otWeekendHours:0.##}h × {rules.OtWeekendRate:0}% · Ngày lễ {otHolidayHours:0.##}h × {rules.OtHolidayRate:0}%",
+                amount = otPay
+            });
+        if (payslip.Allowances > 0m)
+            breakdown.Add(new { label = "Phụ cấp", formula = "Theo hợp đồng / điều chỉnh", amount = payslip.Allowances });
+        if (payslip.Bonus > 0m)
+            breakdown.Add(new { label = "Thưởng", formula = "Điều chỉnh kỳ lương", amount = payslip.Bonus });
+        if (result.TaxExemptIncome > 0m)
+            breakdown.Add(new { label = "Thu nhập miễn thuế", formula = "Phần tăng ca vượt mức 100% và phụ cấp miễn thuế theo chính sách", amount = result.TaxExemptIncome });
+        var employeeInsurance = result.BhxhEmployee + result.BhytEmployee + result.BhtnEmployee;
+        if (employeeInsurance > 0m)
+            breakdown.Add(new { label = "BHXH / BHYT / BHTN (NLĐ)", formula = $"Trên nền {rawInsuranceBase:N0} đ", amount = -employeeInsurance });
+        if (result.PersonalDeduction + result.DependentDeduction > 0m)
+            breakdown.Add(new { label = "Giảm trừ gia cảnh", formula = $"Bản thân + {appliedDependents} người phụ thuộc", amount = result.PersonalDeduction + result.DependentDeduction });
+        if (result.PitTax > 0m)
         {
-            payslip.InsuranceSalaryBase = 0m;
-            payslip.BHXH_Employee = payslip.BHYT_Employee = payslip.BHTN_Employee = 0m;
-            payslip.BHXH_Employer = payslip.BHYT_Employer = payslip.BHTN_Employer = 0m;
-            payslip.PersonalDeduction = 0m;
-            payslip.DependentDeduction = 0m;
-            payslip.GrossSalary = incomeBeforeTaxAndIns;
-
-            if (incomeBeforeTaxAndIns >= rules.FlatTaxThreshold && !emp.HasTaxCommitment08)
-            {
-                payslip.TaxCalculationMethod = "Flat10Percent";
-                payslip.TaxableIncome = incomeBeforeTaxAndIns;
-                payslip.PIT_Tax = Math.Round(incomeBeforeTaxAndIns * (rules.FlatTaxRate / 100m), 0);
-                breakdown.Add(new { label = $"Thuế TNCN vãng lai ({rules.FlatTaxRate:0}%)", formula = $"{incomeBeforeTaxAndIns:N0} × {rules.FlatTaxRate:0}%", amount = -payslip.PIT_Tax });
-            }
-            else
-            {
-                payslip.TaxCalculationMethod = "Exempt";
-                payslip.TaxableIncome = 0m;
-                payslip.PIT_Tax = 0m;
-                breakdown.Add(new { label = "Thuế TNCN", formula = emp.HasTaxCommitment08 ? "Miễn khấu trừ (Cam kết 08)" : $"Thu nhập < {rules.FlatTaxThreshold:N0} đ", amount = 0m });
-            }
-
-            payslip.NetSalary = Math.Max(0m, payslip.GrossSalary - payslip.PIT_Tax - payslip.OtherDeductions);
+            var taxLabel = result.TaxMethod == "Flat10Percent" ? "vãng lai"
+                : result.TaxMethod == "Commitment08Exempt" ? "theo cam kết 08"
+                : "lũy tiến";
+            breakdown.Add(new { label = $"Thuế TNCN {taxLabel}", formula = $"Thu nhập tính thuế {result.AssessableIncome:N0} đ", amount = -result.PitTax });
         }
-        else
-        {
-            decimal insSalaryBase = splitSegment?.Seg2InsuranceSalary ?? emp.InsuranceSalary ?? payslip.BaseSalary;
-            payslip.InsuranceSalaryBase = insSalaryBase;
-
-            decimal bhxhBase = Math.Min(insSalaryBase, rules.SocialInsuranceCap);
-            decimal bhtnBase = Math.Min(insSalaryBase, rules.UnemploymentInsuranceCap);
-
-            payslip.BHXH_Employee = Math.Round(bhxhBase * (rules.SocialInsuranceRate / 100m), 0);
-            payslip.BHYT_Employee = Math.Round(bhxhBase * (rules.HealthInsuranceRate / 100m), 0);
-            payslip.BHTN_Employee = Math.Round(bhtnBase * (rules.UnemploymentInsuranceRate / 100m), 0);
-
-            payslip.BHXH_Employer = Math.Round(bhxhBase * (rules.SocialInsuranceEmployerRate / 100m), 0);
-            payslip.BHYT_Employer = Math.Round(bhxhBase * (rules.HealthInsuranceEmployerRate / 100m), 0);
-            payslip.BHTN_Employer = Math.Round(bhtnBase * (rules.UnemploymentInsuranceEmployerRate / 100m), 0);
-
-            decimal empInsuranceTotal = payslip.BHXH_Employee + payslip.BHYT_Employee + payslip.BHTN_Employee;
-            payslip.PersonalDeduction = rules.PersonalDeduction;
-            payslip.DependentDeduction = emp.DependentCount * rules.DependentDeduction;
-            payslip.TaxCalculationMethod = "Progressive";
-
-            if (string.Equals(salaryType, "Net", StringComparison.OrdinalIgnoreCase))
-            {
-                decimal desiredNet = incomeBeforeTaxAndIns;
-                decimal convertedIncome = Math.Max(0m, desiredNet - payslip.PersonalDeduction - payslip.DependentDeduction);
-                decimal taxableIncome = ConvertNetToTaxableIncomeTT111(convertedIncome);
-                decimal pit = CalculateProgressivePit(taxableIncome, rules.TaxBrackets);
-
-                payslip.TaxableIncome = taxableIncome;
-                payslip.PIT_Tax = pit;
-                payslip.GrossSalary = desiredNet + empInsuranceTotal + pit;
-                payslip.NetSalary = Math.Max(0m, desiredNet - payslip.OtherDeductions);
-
-                breakdown.Add(new { label = "Thu nhập Net mục tiêu", formula = "Quy đổi TT111 Net → Gross", amount = desiredNet });
-                breakdown.Add(new { label = "Tổng thu nhập Gross quy đổi", formula = $"{desiredNet:N0} + BH ({empInsuranceTotal:N0}) + Thuế ({pit:N0})", amount = payslip.GrossSalary });
-            }
-            else
-            {
-                payslip.GrossSalary = incomeBeforeTaxAndIns;
-                decimal taxable = payslip.GrossSalary - empInsuranceTotal - payslip.PersonalDeduction - payslip.DependentDeduction;
-                payslip.TaxableIncome = Math.Max(0m, taxable);
-                payslip.PIT_Tax = CalculateProgressivePit(payslip.TaxableIncome, rules.TaxBrackets);
-                payslip.NetSalary = Math.Max(0m, payslip.GrossSalary - empInsuranceTotal - payslip.PIT_Tax - payslip.OtherDeductions);
-            }
-
-            breakdown.Add(new { label = "BHXH / BHYT / BHTN (NLĐ)", formula = $"Trên nền {insSalaryBase:N0} đ", amount = -empInsuranceTotal });
-            breakdown.Add(new { label = "Giảm trừ gia cảnh", formula = $"Bản thân + {emp.DependentCount} người phụ thuộc", amount = payslip.PersonalDeduction + payslip.DependentDeduction });
-            breakdown.Add(new { label = "Thuế TNCN lũy tiến 7 bậc", formula = $"Thu nhập tính thuế {payslip.TaxableIncome:N0} đ", amount = -payslip.PIT_Tax });
-        }
-
-        if (payslip.OtherDeductions > 0)
+        if (payslip.OtherDeductions > 0m)
             breakdown.Add(new { label = "Khấu trừ khác", formula = "Điều chỉnh kỳ lương", amount = -payslip.OtherDeductions });
-        breakdown.Add(new { label = "Thực lĩnh (Net)", formula = "Tổng thu nhập sau BH & Thuế", amount = payslip.NetSalary });
+        if (payslip.NetSalaryOverride.HasValue)
+        {
+            breakdown.Add(new { label = "Thực nhận tự động", formula = "Theo thuế / BHXH hiện hành", amount = result.NetSalary });
+            breakdown.Add(new
+            {
+                label = "Điều chỉnh thực nhận",
+                formula = string.IsNullOrWhiteSpace(payslip.NetSalaryOverrideReason)
+                    ? "Kế toán điều chỉnh"
+                    : $"Kế toán điều chỉnh: {payslip.NetSalaryOverrideReason}",
+                amount = payslip.NetSalaryOverride.Value - result.NetSalary
+            });
+        }
+        breakdown.Add(new
+        {
+            label = "Thực lĩnh (Net)",
+            formula = payslip.NetSalaryOverride.HasValue ? "Theo điều chỉnh của kế toán" : "Tổng thu nhập sau BH & Thuế",
+            amount = payslip.NetSalary
+        });
 
-        payslip.CalculationBreakdownJson = splitSegmentsPayload is not null
-            ? JsonSerializer.Serialize(new { isSplitMonth = true, segments = splitSegmentsPayload, items = breakdown })
+        payslip.CalculationBreakdownJson = splitPayload is not null
+            ? JsonSerializer.Serialize(new { isSplitMonth = true, segments = splitPayload, items = breakdown })
             : JsonSerializer.Serialize(breakdown);
     }
 
-    private static decimal CalculateProgressivePit(decimal taxableIncome, IReadOnlyList<TaxBracketRule> brackets)
+    private static decimal GetEmployeeStandardWorkDays(PayrollPeriod period, IReadOnlyDictionary<int, bool>? schedule, IReadOnlySet<DateOnly> holidays)
     {
-        if (taxableIncome <= 0m) return 0m;
-        decimal tax = 0m;
-        foreach (var b in brackets.OrderBy(x => x.From))
+        if (schedule is { Count: > 0 })
         {
-            if (taxableIncome <= b.From) break;
-            var upper = b.To ?? decimal.MaxValue;
-            decimal slice = Math.Min(taxableIncome, upper) - b.From;
-            if (slice > 0) tax += slice * (b.Rate / 100m);
+            var scheduledDays = CountScheduledDays(period.StartDate, period.EndDate, schedule, holidays);
+            if (scheduledDays > 0) return scheduledDays;
         }
-        return Math.Round(tax, 0);
+        return period.StandardWorkDays > 0m ? period.StandardWorkDays : 22m;
     }
 
-    private static decimal ConvertNetToTaxableIncomeTT111(decimal convertedIncome)
+    private static decimal GetFallbackWorkDays(
+        Employee emp,
+        PayrollPeriod period,
+        decimal standardWorkDays,
+        IReadOnlyDictionary<int, bool>? schedule,
+        IReadOnlySet<DateOnly> holidays)
     {
-        if (convertedIncome <= 0m) return 0m;
-        decimal raw = convertedIncome switch
-        {
-            <= 4_750_000m => convertedIncome / 0.95m,
-            <= 9_250_000m => (convertedIncome - 250_000m) / 0.90m,
-            <= 16_050_000m => (convertedIncome - 750_000m) / 0.85m,
-            <= 27_250_000m => (convertedIncome - 1_650_000m) / 0.80m,
-            <= 42_250_000m => (convertedIncome - 3_250_000m) / 0.75m,
-            <= 61_850_000m => (convertedIncome - 5_850_000m) / 0.70m,
-            _ => (convertedIncome - 9_850_000m) / 0.65m
-        };
-        return Math.Round(raw, 0);
+        var employedFullPeriod = emp.HireDate <= period.StartDate &&
+            (!emp.TerminationDate.HasValue || emp.TerminationDate.Value >= period.EndDate);
+        if (employedFullPeriod) return standardWorkDays;
+
+        var from = emp.HireDate > period.StartDate ? emp.HireDate : period.StartDate;
+        var to = emp.TerminationDate.HasValue && emp.TerminationDate.Value < period.EndDate
+            ? emp.TerminationDate.Value
+            : period.EndDate;
+        if (to < from) return 0m;
+
+        if (schedule is { Count: > 0 })
+            return CountScheduledDays(from, to, schedule, holidays);
+
+        var fullScheduledDays = CountScheduledDays(period.StartDate, period.EndDate, null, holidays);
+        if (fullScheduledDays <= 0) return 0m;
+        var employedScheduledDays = CountScheduledDays(from, to, null, holidays);
+        return Math.Round(standardWorkDays * employedScheduledDays / fullScheduledDays, 2);
     }
 
-    /// <summary>
-    /// Biểu thuế TNCN lũy tiến 7 bậc theo quy định Việt Nam:
-    /// Bậc 1: <= 5M (5%) | Bậc 2: 5-10M (10%) | Bậc 3: 10-18M (15%) | Bậc 4: 18-32M (20%)
-    /// Bậc 5: 32-52M (25%) | Bậc 6: 52-80M (30%) | Bậc 7: > 80M (35%)
-    /// </summary>
-    private static decimal CalculateProgressivePit(decimal taxableIncome)
+    private static (decimal Pre, decimal Post) SplitDaysBySchedule(
+        Employee emp,
+        PayrollPeriod period,
+        DateOnly transitionDate,
+        decimal effectiveWorkDays,
+        IReadOnlyDictionary<int, bool>? schedule,
+        IReadOnlySet<DateOnly> holidays)
     {
-        if (taxableIncome <= 0m) return 0m;
+        var preFrom = emp.HireDate > period.StartDate ? emp.HireDate : period.StartDate;
+        var preTo = transitionDate.AddDays(-1);
+        if (preTo > period.EndDate) preTo = period.EndDate;
+        if (emp.TerminationDate.HasValue && preTo > emp.TerminationDate.Value)
+            preTo = emp.TerminationDate.Value;
+        var postFrom = transitionDate < emp.HireDate ? emp.HireDate : transitionDate;
+        var postTo = emp.TerminationDate.HasValue && emp.TerminationDate.Value < period.EndDate
+            ? emp.TerminationDate.Value
+            : period.EndDate;
 
-        var brackets = new (decimal Limit, decimal Rate)[]
+        var preScheduled = preTo >= preFrom ? CountScheduledDays(preFrom, preTo, schedule, holidays) : 0;
+        var postScheduled = postTo >= postFrom ? CountScheduledDays(postFrom, postTo, schedule, holidays) : 0;
+        var total = preScheduled + postScheduled;
+        if (total == 0) return (0m, effectiveWorkDays);
+        var pre = Math.Round(effectiveWorkDays * preScheduled / total, 2);
+        return (pre, Math.Max(0m, effectiveWorkDays - pre));
+    }
+
+    private static decimal CountScheduledDays(
+        DateOnly from,
+        DateOnly to,
+        IReadOnlyDictionary<int, bool>? schedule,
+        IReadOnlySet<DateOnly> holidays)
+    {
+        if (to < from) return 0m;
+        var total = 0m;
+        for (var date = from; date <= to; date = date.AddDays(1))
         {
-            (5_000_000m, 0.05m),
-            (10_000_000m, 0.10m),
-            (18_000_000m, 0.15m),
-            (32_000_000m, 0.20m),
-            (52_000_000m, 0.25m),
-            (80_000_000m, 0.30m),
-            (decimal.MaxValue, 0.35m)
-        };
-
-        decimal tax = 0m;
-        decimal prevLimit = 0m;
-
-        foreach (var (limit, rate) in brackets)
-        {
-            if (taxableIncome <= prevLimit) break;
-            decimal taxableInBracket = Math.Min(taxableIncome, limit) - prevLimit;
-            tax += taxableInBracket * rate;
-            prevLimit = limit;
+            if (holidays.Contains(date)) continue;
+            if (IsScheduledWorkingDay(date, schedule)) total += 1m;
         }
+        return total;
+    }
 
-        return Math.Round(tax, 0);
+    private static bool IsScheduledWorkingDay(DateOnly date, IReadOnlyDictionary<int, bool>? schedule)
+    {
+        if (schedule is { Count: > 0 })
+            return schedule.TryGetValue((int)date.DayOfWeek, out var isWorking) && isWorking;
+        return date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday);
+    }
+
+    private static int ResolveDependentsCount(Employee employee, IReadOnlyList<EmployeeDependent> records, PayrollPeriod period)
+    {
+        var applicable = records
+            .Where(d => d.EffectiveFrom <= period.EndDate &&
+                        (!d.EffectiveTo.HasValue || d.EffectiveTo.Value >= period.StartDate))
+            .ToList();
+        if (applicable.Count == 0) return employee.DependentCount;
+        return applicable.Count(d => string.Equals(d.VerificationStatus, "Verified", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool ResolveCommitment08(Employee employee, EmployeeTaxProfile? profile, int year)
+    {
+        if (profile is null) return employee.HasTaxCommitment08;
+        return profile.HasCommitment08 &&
+               string.Equals(profile.VerificationStatus, "Verified", StringComparison.OrdinalIgnoreCase) &&
+               profile.Commitment08Year == year &&
+               !string.IsNullOrWhiteSpace(profile.TaxCode);
     }
 
     private async Task NotifyUsersAsync(
@@ -1130,7 +1334,8 @@ public class PayrollService : IPayrollService
         p.ClosedAt,
         p.Payslips.Count,
         p.Payslips.Sum(ps => ps.NetSalary),
-        p.PeriodType
+        p.PeriodType,
+        p.Payslips.Sum(ps => ps.GrossSalary)
     );
 
     private static PayslipDto MapPayslipDto(Payslip p) => new(
@@ -1174,7 +1379,10 @@ public class PayrollService : IPayrollService
         p.Status,
         p.Notes,
         p.FeedbackJson,
-        p.HasOpenFeedback
+        p.HasOpenFeedback,
+        p.GrossSalary - (p.BHXH_Employee + p.BHYT_Employee + p.BHTN_Employee) - p.PIT_Tax - p.OtherDeductions,
+        p.NetSalaryOverride,
+        p.NetSalaryOverrideReason
     );
 
     public async Task<PayslipDto> SubmitPayslipFeedbackAsync(

@@ -86,6 +86,7 @@ interface NotificationView {
   time: string;
   isRead: boolean;
   type: 'Approval' | 'ContractAlert';
+  actionUrl?: string | null;
 }
 
 @Component({
@@ -391,13 +392,13 @@ interface NotificationView {
                       <div class="py-8 text-center text-[12.5px] text-lark-muted">Không có thông báo nào.</div>
                     } @else {
                       @for (n of filteredNotifications(); track n.id) {
-                        <div class="px-4 py-3 hover:bg-lark-rowHover transition-colors" [ngClass]="{ 'bg-lark-light/40': !n.isRead }">
+                        <button type="button" (click)="openNotification(n)" class="w-full text-left px-4 py-3 hover:bg-lark-rowHover transition-colors" [ngClass]="{ 'bg-lark-light/40': !n.isRead }">
                           <div class="flex items-start justify-between gap-2">
                             <p class="text-[12.5px] font-semibold text-lark-text">{{ n.title }}</p>
                             <span class="text-[11px] text-lark-muted shrink-0">{{ n.time }}</span>
                           </div>
                           <p class="text-[12px] text-lark-subtext mt-1">{{ n.message }}</p>
-                        </div>
+                        </button>
                       }
                     }
                   </div>
@@ -651,10 +652,15 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
 
   private readonly navGroups: NavGroup[] = [
     {
+      groupTitle: 'NAV.GROUP_INTERNAL_COMM',
+      items: [
+        { label: 'NAV.MESSAGES', route: '/messages', icon: MessageSquare, badgeType: 'messages' }
+      ]
+    },
+    {
       groupTitle: 'NAV.GROUP_ESS',
       items: [
         { label: 'NAV.DASHBOARD', route: '/dashboard', icon: Home },
-        { label: 'NAV.MESSAGES', route: '/messages', icon: MessageSquare, badgeType: 'messages' },
         { label: 'NAV.TASKS', route: '/tasks', icon: CheckSquare, badgeType: 'tasks' },
         { label: 'NAV.WORK_HUB', route: '/work-hub', icon: FolderKanban },
         { label: 'NAV.AI_ASSISTANT', route: '/ai-assistant', icon: Sparkles },
@@ -667,6 +673,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       groupTitle: 'NAV.GROUP_HR',
       items: [
         { label: 'NAV.EMPLOYEES', route: '/hr/employees', icon: Users, permissions: ['employees.view'] },
+        { label: 'NAV.DOCUMENT_REVIEW', route: '/hr/documents', icon: FileText, permissions: ['employees.manage'] },
         { label: 'NAV.PROBATION', route: '/hr/probation', icon: ClipboardCheck, roles: ['Manager', 'HR', 'SuperAdmin'], badgeType: 'probation' },
         { label: 'NAV.ORG_CHART', route: '/hr/org-chart', icon: Building2 },
         { label: 'NAV.CONTRACTS', route: '/hr/contracts', icon: FileText, permissions: ['contracts.view'] }
@@ -715,7 +722,8 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
             message: incoming.message,
             time: 'Vừa xong',
             isRead: false,
-            type: incoming.type === 'ContractAlert' ? 'ContractAlert' : 'Approval'
+            type: incoming.type === 'ContractAlert' ? 'ContractAlert' : 'Approval',
+            actionUrl: incoming.actionUrl
           },
           ...list.filter((x) => x.id !== incoming.id)
         ]);
@@ -772,6 +780,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     else if (url.startsWith('/hr/employees') || url.startsWith('/employees')) this.currentBreadcrumb.set('NAV.EMPLOYEES');
     else if (url.startsWith('/hr/org-chart') || url.startsWith('/org-chart')) this.currentBreadcrumb.set('NAV.ORG_CHART');
     else if (url.startsWith('/hr/contracts') || url.startsWith('/contracts')) this.currentBreadcrumb.set('NAV.CONTRACTS');
+    else if (url.startsWith('/hr/documents')) this.currentBreadcrumb.set('NAV.DOCUMENT_REVIEW');
     else if (url.startsWith('/analytics')) this.currentBreadcrumb.set('NAV.ANALYTICS');
     else if (url.startsWith('/attendance/summary')) this.currentBreadcrumb.set('NAV.ATTENDANCE_SUMMARY');
     else if (url.startsWith('/attendance/settings')) this.currentBreadcrumb.set('NAV.ATTENDANCE_SETTINGS');
@@ -797,7 +806,8 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
             message: n.message,
             time: new Date(n.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
             isRead: n.isRead,
-            type: n.type === 'ContractAlert' ? 'ContractAlert' : 'Approval'
+            type: n.type === 'ContractAlert' ? 'ContractAlert' : 'Approval',
+            actionUrl: n.actionUrl
           })));
         }
       }
@@ -881,6 +891,12 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   toggleProfileMenu(): void {
     this.showNotifications.set(false);
     this.showProfileMenu.update((v) => !v);
+  }
+
+  openNotification(notification: NotificationView): void {
+    this.showNotifications.set(false);
+    const url = notification.actionUrl || (notification.type === 'Approval' ? '/approvals' : null);
+    if (url) this.router.navigateByUrl(url);
   }
 
   markAllRead(): void {

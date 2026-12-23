@@ -6,7 +6,9 @@ public record KpiSummaryDto(
     decimal HeadcountChangePercent,
     decimal TurnoverRate,
     int PendingApprovals,
-    int ExpiringContractsCount
+    int ExpiringContractsCount,
+    int HeadcountAtPeriodStart = 0,
+    int ResignationsInPeriod = 0
 );
 
 public record DepartmentHeadcountDto(
@@ -24,13 +26,45 @@ public record AttendanceBreakdownDto(
     int OnTimeCount,
     int LateCount,
     int OnLeaveCount,
-    int AbsentCount
+    int AbsentCount,
+    decimal TotalLateMinutes = 0m,
+    decimal AbsenceRatePercent = 0m,
+    int EarlyLeaveCount = 0
 );
 
 public record MonthlyPayrollPointDto(
     string MonthLabel,
     decimal TotalGrossSalary,
-    decimal TotalNetSalary
+    decimal TotalNetSalary,
+    decimal TotalEmployerCost = 0m
+);
+
+public record LeaveAnalyticsDto(
+    decimal PaidLeaveDays,
+    decimal UnpaidLeaveDays,
+    int PendingLeaveRequests,
+    decimal LeaveBalanceRemaining
+);
+
+public record OvertimeAnalyticsDto(
+    decimal TotalOvertimeHours,
+    decimal PendingApprovalHours,
+    int PendingApprovalRequests
+);
+
+public record AnalyticsDepartmentReportDto(
+    int DepartmentId,
+    string DepartmentName,
+    int Headcount,
+    int NewHires,
+    int Resignations,
+    int PresentDays,
+    decimal PaidLeaveDays,
+    decimal UnpaidLeaveDays,
+    decimal OvertimeHours,
+    decimal? PayrollGross,
+    decimal? PayrollNet,
+    decimal? EmployerCost
 );
 
 public record HrAnalyticsDashboardDto(
@@ -38,6 +72,10 @@ public record HrAnalyticsDashboardDto(
     IReadOnlyList<DepartmentHeadcountDto> DepartmentDistribution,
     IReadOnlyList<HeadcountTrendPointDto> HeadcountTrend,
     AttendanceBreakdownDto AttendanceBreakdown,
-    IReadOnlyList<MonthlyPayrollPointDto>? MonthlyPayrollTrend
+    IReadOnlyList<MonthlyPayrollPointDto>? MonthlyPayrollTrend,
+    DateOnly PeriodStartDate = default,
+    DateOnly PeriodEndDate = default,
+    LeaveAnalyticsDto? LeaveSummary = null,
+    OvertimeAnalyticsDto? OvertimeSummary = null,
+    IReadOnlyList<AnalyticsDepartmentReportDto>? DepartmentDetails = null
 );
-

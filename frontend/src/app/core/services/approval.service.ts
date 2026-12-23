@@ -42,6 +42,10 @@ export class ApprovalService {
     return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/cancel`, { comment });
   }
 
+  remind(id: number): Observable<ApiResponse<{ notified: number }>> {
+    return this.http.post<ApiResponse<{ notified: number }>>(`${this.baseUrl}/approvals/${id}/remind`, {});
+  }
+
   uploadAttachment(file: File): Observable<ApiResponse<AttachmentItem>> {
     const formData = new FormData();
     formData.append('file', file);

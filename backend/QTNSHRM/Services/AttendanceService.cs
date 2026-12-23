@@ -309,6 +309,10 @@ public partial class AttendanceService : IAttendanceService
         var endDate = startDate.AddMonths(1).AddDays(-1);
         var today = DateOnly.FromDateTime(nowLocal);
 
+        var employee = await _dbContext.Employees.AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == empId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy hồ sơ nhân viên.");
+
         var logs = await _dbContext.AttendanceLogs
             .AsNoTracking()
             .Include(a => a.Employee)
@@ -327,6 +331,54 @@ public partial class AttendanceService : IAttendanceService
                 .FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == today, cancellationToken);
 
         var dtoList = logs.Select(l => MapDto(l, l.Employee, l.WorkShift)).ToList();
+        var logDates = dtoList.Select(l => l.WorkDate).ToHashSet();
+
+        var attendanceRules = _settingService is not null
+            ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
+            : new AttendanceRulesSettings();
+        var holidays = new Dictionary<DateOnly, string?>();
+        foreach (var holiday in attendanceRules.Holidays)
+        {
+            if (DateOnly.TryParse(holiday.Date, out var holidayDate))
+                holidays[holidayDate] = string.IsNullOrWhiteSpace(holiday.Name) ? null : holiday.Name.Trim();
+        }
+
+        var scheduleRow = await _dbContext.AttendanceGroupMembers
+            .AsNoTracking()
+            .Where(m => m.EmployeeId == empId && m.AttendanceGroup.IsActive)
+            .Select(m => new
+            {
+                Days = m.AttendanceGroup.Schedule.Select(s => new { s.DayOfWeek, s.IsWorkingDay }).ToList()
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+        var schedule = scheduleRow?.Days.Count > 0
+            ? scheduleRow.Days.ToDictionary(d => d.DayOfWeek, d => d.IsWorkingDay)
+            : null;
+
+        var pendingExplanationDates = await GetPendingAttendanceFixDatesAsync(empId, cancellationToken);
+        var days = new List<MyTimesheetDayDto>();
+        for (var date = startDate; date <= endDate; date = date.AddDays(1))
+        {
+            var isEmploymentDay = date >= employee.HireDate
+                && (!employee.TerminationDate.HasValue || date <= employee.TerminationDate.Value);
+            holidays.TryGetValue(date, out var holidayName);
+            var isHoliday = holidays.ContainsKey(date);
+            var isWorkingDay = isEmploymentDay && !isHoliday &&
+                (schedule is not null
+                    ? schedule.TryGetValue((int)date.DayOfWeek, out var workingDay) && workingDay
+                    : date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday));
+
+            days.Add(new MyTimesheetDayDto(
+                date,
+                isWorkingDay,
+                isHoliday,
+                isEmploymentDay,
+                holidayName,
+                pendingExplanationDates.Contains(date)));
+        }
+
+        var standardWorkDays = days.Count(d => d.IsWorkingDay);
+        var missingDays = days.Count(d => d.IsWorkingDay && d.WorkDate < today && !logDates.Contains(d.WorkDate));
 
         return new MyTimesheetResponse(
             Month: month,
@@ -337,8 +389,41 @@ public partial class AttendanceService : IAttendanceService
             WfhDays: logs.Count(l => l.Status == "WFH"),
             TotalWorkHours: logs.Sum(l => l.WorkHours),
             TotalOvertimeHours: logs.Sum(l => l.OvertimeHours),
-            Logs: dtoList
+            Logs: dtoList,
+            Today: today,
+            StandardWorkDays: standardWorkDays,
+            MissingDays: missingDays,
+            Days: days
         );
+    }
+
+    private async Task<HashSet<DateOnly>> GetPendingAttendanceFixDatesAsync(int employeeId, CancellationToken cancellationToken)
+    {
+        var payloads = await _dbContext.ApprovalRequests.AsNoTracking()
+            .Where(r => r.RequesterId == employeeId
+                && r.Status == "Pending"
+                && (r.RequestType == "AttendanceFix" || r.RequestType == "ATTENDANCE_EXPLANATION"))
+            .Select(r => r.PayloadJson)
+            .ToListAsync(cancellationToken);
+        var dates = new HashSet<DateOnly>();
+        foreach (var payload in payloads)
+        {
+            if (string.IsNullOrWhiteSpace(payload)) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(payload);
+                if (doc.RootElement.TryGetProperty("workDate", out var workDateElement))
+                {
+                    var raw = workDateElement.GetString();
+                    if (DateOnly.TryParse(raw, out var workDate)) dates.Add(workDate);
+                }
+            }
+            catch (JsonException)
+            {
+                // Bỏ qua payload lỗi; nhật ký công vẫn được hiển thị bình thường.
+            }
+        }
+        return dates;
     }
 
     public async Task<AttendanceSummaryResponse> GetSummaryAsync(

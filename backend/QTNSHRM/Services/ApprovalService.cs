@@ -31,6 +31,8 @@ public interface IApprovalService
     Task<BatchApprovalActionResponse> BatchActionAsync(BatchApprovalActionRequest request, CancellationToken cancellationToken = default);
     Task<PreviewApprovalFlowResponse> PreviewFlowAsync(PreviewApprovalFlowRequest request, CancellationToken cancellationToken = default);
     Task<ApprovalRequestDto> MarkPaidAsync(int id, MarkPaidRequest request, CancellationToken cancellationToken = default);
+    Task<int> RemindAsync(int id, CancellationToken cancellationToken = default);
+    Task<int> RemindOverdueApprovalsAsync(CancellationToken cancellationToken = default);
     Task<FinanceSummaryResponse> GetFinanceSummaryAsync(int? month, int? year, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ApprovalDelegationDto>> GetMyDelegationsAsync(CancellationToken cancellationToken = default);
     Task<ApprovalDelegationDto> CreateDelegationAsync(UpsertDelegationRequest request, CancellationToken cancellationToken = default);
@@ -150,6 +152,90 @@ public class ApprovalService : IApprovalService
 
         var ccUserLookup = await LoadCcUserLookupAsync(new[] { req }, cancellationToken);
         return MapDto(req, ccUserLookup);
+    }
+
+    public async Task<int> RemindAsync(int id, CancellationToken cancellationToken = default)
+    {
+        var empId = _currentUser.EmployeeId
+            ?? throw new ForbiddenException("Tài khoản chưa liên kết với hồ sơ nhân viên.");
+        var request = await _dbContext.ApprovalRequests
+            .Include(r => r.Requester)
+            .Include(r => r.Steps)
+            .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy đơn với Id = {id}.");
+        if (request.Status != "Pending")
+            throw new AppException("Chỉ có thể nhắc đơn đang chờ duyệt.");
+        if (request.RequesterId != empId && !string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
+            throw new ForbiddenException("Chỉ người gửi đơn mới có thể nhắc người duyệt.");
+        var count = await SendApprovalRemindersAsync(new[] { request }, TimeSpan.FromHours(1), cancellationToken);
+        if (count == 0)
+            throw new AppException("Vừa nhắc người duyệt gần đây. Vui lòng thử lại sau ít phút.");
+        return count;
+    }
+
+    public async Task<int> RemindOverdueApprovalsAsync(CancellationToken cancellationToken = default)
+    {
+        var threshold = DateTime.UtcNow.AddHours(-24);
+        var requests = await _dbContext.ApprovalRequests
+            .AsNoTracking()
+            .Include(r => r.Requester)
+            .Include(r => r.Steps)
+            .Where(r => r.Status == "Pending" && r.SubmittedAt <= threshold)
+            .ToListAsync(cancellationToken);
+        return await SendApprovalRemindersAsync(requests, TimeSpan.FromHours(24), cancellationToken);
+    }
+
+    private async Task<int> SendApprovalRemindersAsync(
+        IReadOnlyCollection<ApprovalRequest> requests,
+        TimeSpan cooldown,
+        CancellationToken cancellationToken)
+    {
+        if (requests.Count == 0) return 0;
+        var requestIds = requests.Select(r => r.Id).ToList();
+        var approverEmployeeIds = requests
+            .SelectMany(r => r.Steps.Where(s => s.Status == "Pending").Select(s => s.ApproverId))
+            .Distinct()
+            .ToList();
+        var users = await _dbContext.Users.AsNoTracking()
+            .Where(u => u.EmployeeId.HasValue && approverEmployeeIds.Contains(u.EmployeeId.Value))
+            .Select(u => new { u.Id, EmployeeId = u.EmployeeId!.Value })
+            .ToListAsync(cancellationToken);
+        var userIdsByEmployee = users.GroupBy(u => u.EmployeeId).ToDictionary(g => g.Key, g => g.Select(u => u.Id).ToList());
+        var cooldownStart = DateTime.UtcNow - cooldown;
+        var recent = await _dbContext.Notifications.AsNoTracking()
+            .Where(n => n.Type == "ApprovalReminder" && n.ReferenceId.HasValue &&
+                        requestIds.Contains(n.ReferenceId.Value) && n.CreatedAt >= cooldownStart)
+            .Select(n => new { n.UserId, RequestId = n.ReferenceId!.Value })
+            .ToListAsync(cancellationToken);
+        var recentSet = recent.Select(n => (n.UserId, n.RequestId)).ToHashSet();
+        var created = 0;
+        foreach (var request in requests)
+        {
+            var pendingApproverIds = request.Steps
+                .Where(s => s.Status == "Pending")
+                .Select(s => s.ApproverId)
+                .Distinct();
+            foreach (var approverEmployeeId in pendingApproverIds)
+            {
+                if (!userIdsByEmployee.TryGetValue(approverEmployeeId, out var userIds)) continue;
+                foreach (var userId in userIds)
+                {
+                    if (recentSet.Contains((userId, request.Id))) continue;
+                    var waitHours = Math.Max(1, (int)(DateTime.UtcNow - request.SubmittedAt).TotalHours);
+                    await CreateNotificationForUserIdAsync(
+                        userId,
+                        "Nhắc duyệt đơn chờ quá hạn",
+                        $"Đơn \"{request.Title}\" của {request.Requester?.FullName ?? "nhân viên"} đã chờ duyệt {waitHours} giờ. Vui lòng xử lý sớm.",
+                        "ApprovalReminder",
+                        request.Id,
+                        $"/approvals?requestId={request.Id}",
+                        cancellationToken);
+                    recentSet.Add((userId, request.Id));
+                    created++;
+                }
+            }
+        }
+        return created;
     }
 
     private async Task<HashSet<int>> GetManagedDepartmentIdsAsync(int managerEmployeeId, CancellationToken cancellationToken)
@@ -563,11 +649,28 @@ public class ApprovalService : IApprovalService
                 break;
             }
 
+            case "ProfileUpdate":
+            case "EMPLOYEE_PROFILE_UPDATE":
+            {
+                if (request.ConfirmProfilePayload != true)
+                    throw new AppException("Vui lòng xác nhận thông tin cập nhật hồ sơ trước khi gửi.");
+                var changes = BuildProfileUpdatePayload(requester, request.ExtraFields);
+                payloadJson = JsonSerializer.Serialize(new
+                {
+                    changes = changes
+                        .Select(c => new { field = c.Field, label = c.Label, oldValue = c.OldValue, newValue = c.NewValue })
+                        .ToList(),
+                    totalFields = changes.Count,
+                    reason = request.Reason?.Trim()
+                });
+                break;
+            }
+
             default:
                 throw new AppException($"Loại đơn '{request.RequestType}' không được hỗ trợ.");
         }
 
-        if (request.ExtraFields is { Count: > 0 })
+        if (request.ExtraFields is { Count: > 0 } && request.RequestType is not ("ProfileUpdate" or "EMPLOYEE_PROFILE_UPDATE"))
         {
             using var payloadDoc = JsonDocument.Parse(payloadJson);
             var payloadDict = payloadDoc.RootElement
@@ -1624,6 +1727,13 @@ public class ApprovalService : IApprovalService
                 break;
             }
 
+            case "ProfileUpdate":
+            case "EMPLOYEE_PROFILE_UPDATE":
+            {
+                await ApplyProfileUpdateApprovedAsync(request, cancellationToken);
+                break;
+            }
+
             case "WFH":
             case "BusinessTrip":
             case "BUSINESS_TRIP":
@@ -1979,7 +2089,11 @@ public class ApprovalService : IApprovalService
         }
 
         var isFinanceType = normalizedType is "Payment" or "Reimbursement" or "CashAdvance" or "Purchase";
-        if (isFinanceType)
+        if (normalizedType == "ProfileUpdate")
+        {
+            AddRoleStep("HR");
+        }
+        else if (isFinanceType)
         {
             var matchedTier = rules.FinanceTiers
                 .OrderBy(t => t.MaxAmount ?? decimal.MaxValue)
@@ -2141,10 +2255,9 @@ public class ApprovalService : IApprovalService
 
     private async Task<ApprovalWorkflowRulesSettings> GetWorkflowRulesAsync(CancellationToken cancellationToken)
     {
-        if (_settingService is not null)
-            return await _settingService.GetAsync<ApprovalWorkflowRulesSettings>(SettingKeys.ApprovalWorkflowRules, cancellationToken);
-
-        return new ApprovalWorkflowRulesSettings
+        var rules = _settingService is not null
+            ? await _settingService.GetAsync<ApprovalWorkflowRulesSettings>(SettingKeys.ApprovalWorkflowRules, cancellationToken)
+            : new ApprovalWorkflowRulesSettings
         {
             LeaveManagerMaxDays = _settings.LeaveTwoTierDaysThreshold,
             BusinessTripAmountThreshold = _settings.BusinessTripAmountThreshold,
@@ -2156,6 +2269,15 @@ public class ApprovalService : IApprovalService
                 new() { MaxAmount = null, Roles = new() { "DirectManager", "CB", "SuperAdmin" } }
             }
         };
+        if (!rules.Templates.Any(t => string.Equals(t.RequestType, "ProfileUpdate", StringComparison.OrdinalIgnoreCase)))
+            rules.Templates.Add(new ApprovalTemplateRuleItem
+            {
+                RequestType = "ProfileUpdate",
+                IsEnabled = true,
+                Steps = new() { "HR" },
+                AutoCcRoles = new()
+            });
+        return rules;
     }
 
     private static string ResolveCategory(string requestType) => requestType switch
@@ -2163,8 +2285,121 @@ public class ApprovalService : IApprovalService
         "Payment" or "Reimbursement" or "CashAdvance" => "Finance",
         "Recruitment" or "Resignation" => "HR",
         "Purchase" or "General" => "Admin",
+        "ProfileUpdate" or "EMPLOYEE_PROFILE_UPDATE" => "HR",
         _ => "Attendance"
     };
+
+    private static readonly Dictionary<string, string> SelfServiceProfileFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["phoneNumber"] = "Số điện thoại",
+        ["dateOfBirth"] = "Ngày sinh",
+        ["gender"] = "Giới tính",
+        ["identityCardNumber"] = "Số CCCD/CMND",
+        ["identityNumber"] = "Số định danh",
+        ["identityIssueDate"] = "Ngày cấp",
+        ["identityIssuePlace"] = "Nơi cấp",
+        ["emergencyContactJson"] = "Liên hệ khẩn cấp",
+        ["dependentsJson"] = "Người phụ thuộc",
+        ["taxCode"] = "Mã số thuế",
+        ["socialInsuranceNo"] = "Số BHXH",
+        ["address"] = "Địa chỉ",
+        ["bankAccountNo"] = "Số tài khoản ngân hàng",
+        ["bankName"] = "Ngân hàng"
+    };
+
+    private static List<(string Field, string Label, string? OldValue, string? NewValue)> BuildProfileUpdatePayload(
+        Employee employee, Dictionary<string, string?>? extraFields)
+    {
+        if (extraFields is null || extraFields.Count == 0)
+            throw new AppException("Không có thông tin nào cần cập nhật.");
+        var existing = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["phoneNumber"] = employee.PhoneNumber,
+            ["dateOfBirth"] = employee.DateOfBirth?.ToString("yyyy-MM-dd"),
+            ["gender"] = employee.Gender,
+            ["identityCardNumber"] = employee.IdentityCardNumber,
+            ["identityNumber"] = employee.IdentityNumber,
+            ["identityIssueDate"] = employee.IdentityIssueDate?.ToString("yyyy-MM-dd"),
+            ["identityIssuePlace"] = employee.IdentityIssuePlace,
+            ["emergencyContactJson"] = employee.EmergencyContactJson,
+            ["dependentsJson"] = employee.DependentsJson,
+            ["taxCode"] = employee.TaxCode,
+            ["socialInsuranceNo"] = employee.SocialInsuranceNo,
+            ["address"] = employee.Address,
+            ["bankAccountNo"] = employee.BankAccountNo,
+            ["bankName"] = employee.BankName
+        };
+        var changes = new List<(string, string, string?, string?)>();
+        foreach (var (key, value) in extraFields)
+        {
+            if (!SelfServiceProfileFields.TryGetValue(key, out var label)) continue;
+            var oldValue = existing[key];
+            var newValue = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            if (string.Equals(oldValue ?? "", newValue ?? "", StringComparison.Ordinal)) continue;
+            if (key.Equals("dateOfBirth", StringComparison.OrdinalIgnoreCase) ||
+                key.Equals("identityIssueDate", StringComparison.OrdinalIgnoreCase))
+            {
+                if (newValue is not null && !DateOnly.TryParse(newValue, out _))
+                    throw new AppException($"{label} phải có định dạng yyyy-MM-dd.");
+            }
+            if (key.Equals("gender", StringComparison.OrdinalIgnoreCase) && newValue is not null &&
+                newValue is not ("Male" or "Female" or "Other"))
+                throw new AppException("Giới tính phải là Male, Female hoặc Other.");
+            if (newValue is { Length: > 1000 })
+                throw new AppException($"{label} quá dài (tối đa 1000 ký tự).");
+            changes.Add((key, label, oldValue, newValue));
+        }
+        if (changes.Count == 0)
+            throw new AppException("Không có thay đổi nào so với hồ sơ hiện tại.");
+        return changes;
+    }
+
+    private async Task ApplyProfileUpdateApprovedAsync(ApprovalRequest request, CancellationToken cancellationToken)
+    {
+        var employee = await _dbContext.Employees.FirstOrDefaultAsync(e => e.Id == request.RequesterId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy hồ sơ nhân viên.");
+        using var doc = JsonDocument.Parse(request.PayloadJson);
+        if (!doc.RootElement.TryGetProperty("changes", out var changes)) return;
+        var applied = new List<object>();
+        foreach (var change in changes.EnumerateArray())
+        {
+            var field = change.GetProperty("field").GetString() ?? "";
+            var newValue = change.TryGetProperty("newValue", out var nv) && nv.ValueKind == JsonValueKind.String ? nv.GetString() : null;
+            var oldValue = change.TryGetProperty("oldValue", out var ov) && ov.ValueKind == JsonValueKind.String ? ov.GetString() : null;
+            switch (field.ToLowerInvariant())
+            {
+                case "phonenumber": employee.PhoneNumber = newValue; break;
+                case "dateofbirth": employee.DateOfBirth = string.IsNullOrWhiteSpace(newValue) ? null : DateOnly.Parse(newValue); break;
+                case "gender": employee.Gender = newValue; break;
+                case "identitycardnumber": employee.IdentityCardNumber = newValue; break;
+                case "identitynumber": employee.IdentityNumber = newValue; break;
+                case "identityissuedate": employee.IdentityIssueDate = string.IsNullOrWhiteSpace(newValue) ? null : DateOnly.Parse(newValue); break;
+                case "identityissueplace": employee.IdentityIssuePlace = newValue; break;
+                case "emergencycontactjson": employee.EmergencyContactJson = newValue; break;
+                case "dependentsjson": employee.DependentsJson = newValue; break;
+                case "taxcode": employee.TaxCode = newValue; break;
+                case "socialinsuranceno": employee.SocialInsuranceNo = newValue; break;
+                case "address": employee.Address = newValue; break;
+                case "bankaccountno": employee.BankAccountNo = newValue; break;
+                case "bankname": employee.BankName = newValue; break;
+                default: continue;
+            }
+            applied.Add(new { field, oldValue, newValue });
+        }
+        if (applied.Count == 0) return;
+        employee.UpdatedAt = DateTime.UtcNow;
+        _dbContext.EmployeeHistories.Add(new EmployeeHistory
+        {
+            EmployeeId = employee.Id,
+            EventType = "ProfileUpdated",
+            EffectiveDate = DateOnly.FromDateTime(VietnamTimeHelper.Now()),
+            OldValueJson = JsonSerializer.Serialize(applied),
+            NewValueJson = JsonSerializer.Serialize(new { requestCode = request.RequestCode }),
+            Note = $"Cập nhật hồ sơ cá nhân theo đơn {request.RequestCode}",
+            CreatedBy = _currentUser.UserId,
+            CreatedAt = DateTime.UtcNow
+        });
+    }
 
     private static List<ExpenseLineItemDto> NormalizeExpenseItems(IReadOnlyList<ExpenseLineItemDto>? items)
     {

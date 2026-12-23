@@ -5,6 +5,8 @@ export interface KpiSummary {
   turnoverRate: number;
   pendingApprovals: number;
   expiringContractsCount: number;
+  headcountAtPeriodStart: number;
+  resignationsInPeriod: number;
 }
 
 export interface DepartmentHeadcount {
@@ -23,12 +25,44 @@ export interface AttendanceBreakdown {
   lateCount: number;
   onLeaveCount: number;
   absentCount: number;
+  totalLateMinutes: number;
+  absenceRatePercent: number;
+  earlyLeaveCount: number;
 }
 
 export interface MonthlyPayrollPoint {
   monthLabel: string;
   totalGrossSalary: number;
   totalNetSalary: number;
+  totalEmployerCost: number;
+}
+
+export interface LeaveAnalytics {
+  paidLeaveDays: number;
+  unpaidLeaveDays: number;
+  pendingLeaveRequests: number;
+  leaveBalanceRemaining: number;
+}
+
+export interface OvertimeAnalytics {
+  totalOvertimeHours: number;
+  pendingApprovalHours: number;
+  pendingApprovalRequests: number;
+}
+
+export interface AnalyticsDepartmentReport {
+  departmentId: number;
+  departmentName: string;
+  headcount: number;
+  newHires: number;
+  resignations: number;
+  presentDays: number;
+  paidLeaveDays: number;
+  unpaidLeaveDays: number;
+  overtimeHours: number;
+  payrollGross?: number | null;
+  payrollNet?: number | null;
+  employerCost?: number | null;
 }
 
 export interface HrAnalyticsDashboard {
@@ -37,5 +71,9 @@ export interface HrAnalyticsDashboard {
   headcountTrend: HeadcountTrendPoint[];
   attendanceBreakdown: AttendanceBreakdown;
   monthlyPayrollTrend?: MonthlyPayrollPoint[] | null;
+  periodStartDate: string;
+  periodEndDate: string;
+  leaveSummary?: LeaveAnalytics | null;
+  overtimeSummary?: OvertimeAnalytics | null;
+  departmentDetails?: AnalyticsDepartmentReport[] | null;
 }
-

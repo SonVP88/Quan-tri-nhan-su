@@ -77,14 +77,22 @@ public class TaxPayrollAuthorizationAndEngineTests
         Assert.DoesNotContain(Permissions.PayrollManage, hrPerms);
         Assert.DoesNotContain(Permissions.PayrollApprove, hrPerms);
 
-        // Verify Approve/Reject/EmergencyUnlock require SuperAdmin role on controller
+        // Approve/Reject require the payroll approval permission; emergency unlock stays SuperAdmin-only.
         var approveAttr = typeof(PayrollController).GetMethod(nameof(PayrollController.Approve))!
-            .GetCustomAttribute<AuthorizeAttribute>();
-        Assert.Equal("SuperAdmin", approveAttr?.Roles);
+            .GetCustomAttribute<RequirePermissionAttribute>();
+        Assert.Equal(Permissions.PayrollApprove, approveAttr?.Permission);
+
+        var rejectAttr = typeof(PayrollController).GetMethod(nameof(PayrollController.Reject))!
+            .GetCustomAttribute<RequirePermissionAttribute>();
+        Assert.Equal(Permissions.PayrollApprove, rejectAttr?.Permission);
 
         var unlockAttr = typeof(PayrollController).GetMethod(nameof(PayrollController.EmergencyUnlock))!
             .GetCustomAttribute<AuthorizeAttribute>();
         Assert.Equal("SuperAdmin", unlockAttr?.Roles);
+
+        var cbPerms = Permissions.Resolve("CB", null);
+        Assert.DoesNotContain(Permissions.PayrollManage, cbPerms);
+        Assert.DoesNotContain(Permissions.PayrollApprove, cbPerms);
 
         using var ctx = TestDbFactory.CreateInMemoryContext();
         var cbSvc = CreatePayrollService(ctx, new FakeCurrentUserProvider
@@ -100,6 +108,56 @@ public class TaxPayrollAuthorizationAndEngineTests
             UserId = 3, EmployeeId = 3, Role = "Employee", Permissions = Permissions.Resolve("Employee", null)
         });
         await Assert.ThrowsAsync<ForbiddenException>(() => empSvc.GetPayslipByIdAsync(managerSlip.Id));
+    }
+
+    [Fact]
+    public async Task Director_CanApproveAndReject_ButCannotSubmit_AndCbLosesPayrollManage()
+    {
+        using var ctx = TestDbFactory.CreateInMemoryContext();
+        var accountant = new FakeCurrentUserProvider
+        {
+            UserId = 10, EmployeeId = 4, Role = "Accountant", Permissions = Permissions.Resolve("Accountant", null)
+        };
+        var director = new FakeCurrentUserProvider
+        {
+            UserId = 11, EmployeeId = 5, Role = "Director", Permissions = Permissions.Resolve("Director", null)
+        };
+        var cb = new FakeCurrentUserProvider
+        {
+            UserId = 12, EmployeeId = 5, Role = "CB", Permissions = Permissions.Resolve("CB", null)
+        };
+        var paySvc = CreatePayrollService(ctx, accountant);
+        var directorSvc = CreatePayrollService(ctx, director);
+        var cbSvc = CreatePayrollService(ctx, cb);
+
+        var period = await paySvc.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 5, 22m));
+        await paySvc.CalculatePeriodAsync(period.Id);
+        await paySvc.SubmitPeriodAsync(period.Id);
+
+        await Assert.ThrowsAsync<ForbiddenException>(() => directorSvc.SubmitPeriodAsync(period.Id));
+        await Assert.ThrowsAsync<ForbiddenException>(() => cbSvc.SubmitPeriodAsync(period.Id));
+        await Assert.ThrowsAsync<ForbiddenException>(() => cbSvc.ApprovePeriodAsync(period.Id, "CB cannot approve"));
+
+        var approved = await directorSvc.ApprovePeriodAsync(period.Id, "Giám đốc đã kiểm tra bảng lương");
+        Assert.Equal("Approved", approved.Status);
+        Assert.Equal(11, approved.ApprovedBy);
+
+        var rejectedPeriod = await paySvc.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 6, 22m));
+        ctx.AttendancePeriods.Add(new AttendancePeriod
+        {
+            Month = 6,
+            Year = 2026,
+            Status = "Locked",
+            LockedAt = DateTime.UtcNow,
+            LockedByUserId = 10,
+            CreatedAt = DateTime.UtcNow
+        });
+        await ctx.SaveChangesAsync();
+        await paySvc.CalculatePeriodAsync(rejectedPeriod.Id);
+        await paySvc.SubmitPeriodAsync(rejectedPeriod.Id);
+        var rejected = await directorSvc.RejectPeriodAsync(rejectedPeriod.Id, "Cần kiểm tra lại phụ cấp");
+        Assert.Equal("Calculated", rejected.Status);
+        Assert.Equal("Cần kiểm tra lại phụ cấp", rejected.ApprovalComment);
     }
 
     [Fact]
@@ -146,6 +204,10 @@ public class TaxPayrollAuthorizationAndEngineTests
 
         var period = await paySvc.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 5, 22m));
         await paySvc.CalculatePeriodAsync(period.Id);
+        // Payroll is Gross-only now; PolicyId is kept as legacy history reference.
+        var periodEntity = ctx.PayrollPeriods.First(p => p.Id == period.Id);
+        periodEntity.PolicyId = policy.Id;
+        await ctx.SaveChangesAsync();
 
         await Assert.ThrowsAsync<BusinessValidationException>(() => taxSvc.UpdatePolicyAsync(policy.Id, new CreateTaxPolicyRequest(
             "Edited", new DateOnly(2025, 1, 1), 11_000_000m, 4_400_000m, "[]", 2_000_000m, 10m,
@@ -207,4 +269,3 @@ public class TaxPayrollAuthorizationAndEngineTests
         Assert.Equal(targetNet, netRes.GrossSalary - empIns - netRes.PitTax);
     }
 }
-

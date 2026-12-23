@@ -53,14 +53,17 @@ public record PayrollPeriodDto(
     DateTime? ClosedAt,
     int PayslipCount,
     decimal TotalNetSalary,
-    string PeriodType = "Monthly"
+    string PeriodType = "Monthly",
+    decimal TotalGrossSalary = 0m
 );
 
 public record UpdatePayslipAdjustmentRequest(
     decimal Allowances,
     decimal Bonus,
     decimal OtherDeductions,
-    string? Notes
+    string? Notes,
+    decimal? NetSalaryOverride = null,
+    string? NetSalaryOverrideReason = null
 );
 
 public record PayslipDto(
@@ -104,6 +107,8 @@ public record PayslipDto(
     string Status,
     string? Notes,
     string? FeedbackJson = null,
-    bool HasOpenFeedback = false
+    bool HasOpenFeedback = false,
+    decimal? AutoNetSalary = null,
+    decimal? NetSalaryOverride = null,
+    string? NetSalaryOverrideReason = null
 );
-

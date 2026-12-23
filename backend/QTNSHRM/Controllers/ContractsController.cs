@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using QTNSHRM.Common;
 using QTNSHRM.Models;
 using QTNSHRM.Services;
+using QTNSHRM.Provider;
 
 namespace QTNSHRM.Controllers;
 
@@ -13,11 +14,15 @@ public class ContractsController : ControllerBase
 {
     private readonly IContractService _contractService;
     private readonly IWebHostEnvironment _env;
+    private readonly ICurrentUserProvider _currentUser;
+    private readonly IEmployeeService _employeeService;
 
-    public ContractsController(IContractService contractService, IWebHostEnvironment env)
+    public ContractsController(IContractService contractService, IWebHostEnvironment env, ICurrentUserProvider currentUser, IEmployeeService employeeService)
     {
         _contractService = contractService;
         _env = env;
+        _currentUser = currentUser;
+        _employeeService = employeeService;
     }
 
     [HttpGet]
@@ -47,6 +52,38 @@ public class ContractsController : ControllerBase
     {
         var data = await _contractService.GetByIdAsync(id, cancellationToken);
         return Ok(ApiResponse<ContractDto>.Ok(data));
+    }
+
+    [HttpGet("{id:int}/download")]
+    public async Task<IActionResult> DownloadMyContract(int id, CancellationToken cancellationToken)
+    {
+        var contract = await _contractService.GetByIdAsync(id, cancellationToken);
+        if (string.IsNullOrWhiteSpace(contract.FileUrl)) throw new NotFoundException("Hợp đồng chưa có file đính kèm.");
+        if (contract.EmployeeId != _currentUser.EmployeeId)
+        {
+            if (!_currentUser.Permissions.Contains(Permissions.ContractsView, StringComparer.OrdinalIgnoreCase))
+                throw new ForbiddenException("Bạn không có quyền tải hợp đồng này.");
+            _ = await _employeeService.GetByIdAsync(contract.EmployeeId, cancellationToken); // enforce DataScope
+        }
+        string path;
+        if (contract.FileUrl.StartsWith("/private/contracts/", StringComparison.OrdinalIgnoreCase))
+        {
+            var safeName = Path.GetFileName(contract.FileUrl);
+            path = Path.GetFullPath(Path.Combine(_env.ContentRootPath, "App_Data", "contracts", contract.EmployeeId.ToString(), safeName));
+            var privateRoot = Path.GetFullPath(Path.Combine(_env.ContentRootPath, "App_Data", "contracts")) + Path.DirectorySeparatorChar;
+            if (!path.StartsWith(privateRoot, StringComparison.OrdinalIgnoreCase)) throw new ForbiddenException("Đường dẫn file không hợp lệ.");
+        }
+        else
+        {
+            var root = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
+            var relative = contract.FileUrl.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+            path = Path.GetFullPath(Path.Combine(root, relative));
+            var fullRoot = Path.GetFullPath(root) + Path.DirectorySeparatorChar;
+            if (!path.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase)) throw new ForbiddenException("Đường dẫn file không hợp lệ.");
+        }
+        if (!System.IO.File.Exists(path))
+            throw new NotFoundException("Không tìm thấy file hợp đồng.");
+        return PhysicalFile(path, "application/pdf", Path.GetFileName(path));
     }
 
     [HttpPost]
@@ -93,8 +130,8 @@ public class ContractsController : ControllerBase
         if (!string.Equals(ext, ".pdf", StringComparison.OrdinalIgnoreCase))
             throw new AppException("Chỉ chấp nhận file định dạng PDF (.pdf).");
 
-        var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
-        var uploadDir = Path.Combine(webRoot, "uploads", "contracts");
+        var contract = await _contractService.GetByIdAsync(id, cancellationToken);
+        var uploadDir = Path.Combine(_env.ContentRootPath, "App_Data", "contracts", contract.EmployeeId.ToString());
         Directory.CreateDirectory(uploadDir);
 
         var fileName = $"contract_{id}_{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}.pdf";
@@ -105,9 +142,8 @@ public class ContractsController : ControllerBase
             await file.CopyToAsync(stream, cancellationToken);
         }
 
-        var relativeUrl = $"/uploads/contracts/{fileName}";
+        var relativeUrl = $"/private/contracts/{contract.EmployeeId}/{fileName}";
         var updated = await _contractService.UpdateFileUrlAsync(id, relativeUrl, cancellationToken);
         return Ok(ApiResponse<ContractDto>.Ok(updated, "Tải lên file hợp đồng PDF thành công."));
     }
 }
-

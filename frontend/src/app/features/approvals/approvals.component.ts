@@ -248,6 +248,9 @@ interface ApprovalTemplate {
                       </div>
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
+                      @if (isOverdue(item)) {
+                        <lark-badge variant="danger">Quá hạn</lark-badge>
+                      }
                       @if (item.paymentStatus === 'Unpaid' && item.status === 'Approved') {
                         <lark-badge variant="warning">Chờ chi</lark-badge>
                       } @else if (item.paymentStatus === 'Paid') {
@@ -319,6 +322,9 @@ interface ApprovalTemplate {
                       <div class="text-[11px] text-lark-muted">Tổng số tiền</div>
                       <div class="text-[17px] font-bold text-lark-primary tabular-nums">{{ selectedRequest()!.totalAmount | number:'1.0-0' }} ₫</div>
                     </div>
+                  }
+                  @if (isOverdue(selectedRequest())) {
+                    <lark-badge variant="danger">Quá hạn</lark-badge>
                   }
                   <lark-badge [variant]="statusVariant(selectedRequest()!.status)">
                     {{ statusLabel(selectedRequest()!.status) }}
@@ -531,7 +537,7 @@ interface ApprovalTemplate {
             </div>
 
             <!-- Sticky Action Footer -->
-            @if (canActOnSelected() || canWithdrawSelected() || canCancelSelected() || canResubmitSelected() || canMarkPaidSelected()) {
+            @if (canActOnSelected() || canRemindSelected() || canWithdrawSelected() || canCancelSelected() || canResubmitSelected() || canMarkPaidSelected()) {
               <div class="p-4 border-t border-lark-border bg-lark-canvas/50 space-y-3 shrink-0">
                 @if (drawerError()) {
                   <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12px]">{{ drawerError() }}</div>
@@ -610,6 +616,16 @@ interface ApprovalTemplate {
                       class="flex-1 h-[38px] rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-lark-subtext text-[13px] font-semibold"
                     >
                       Thu hồi đơn
+                    </button>
+                  }
+                  @if (canRemindSelected()) {
+                    <button
+                      type="button"
+                      [disabled]="acting()"
+                      (click)="handleRemind()"
+                      class="flex-1 h-[38px] rounded-[6px] border border-lark-primary/50 bg-white hover:bg-lark-light text-lark-primary text-[13px] font-semibold"
+                    >
+                      Nhắc người duyệt
                     </button>
                   }
                   @if (canCancelSelected()) {
@@ -1656,6 +1672,13 @@ export class ApprovalsComponent implements OnInit {
     return req.requesterId === myEmpId && req.status === 'Pending';
   });
 
+  readonly canRemindSelected = computed(() => {
+    const req = this.selectedRequest();
+    const myEmpId = this.authService.currentUser()?.employeeId;
+    if (!req || !myEmpId || req.status !== 'Pending') return false;
+    return req.requesterId === myEmpId || this.authService.userRole() === 'SuperAdmin';
+  });
+
   readonly canCancelSelected = computed(() => {
     const req = this.selectedRequest();
     const myEmpId = this.authService.currentUser()?.employeeId;
@@ -1703,13 +1726,22 @@ export class ApprovalsComponent implements OnInit {
       expectedOnboardDate: 'Ngày dự kiến onboard',
       lastWorkingDate: 'Ngày làm việc cuối',
       handoverNote: 'Bàn giao công việc',
+      changes: 'Thay đổi hồ sơ',
       details: 'Chi tiết'
     };
     try {
       const obj = JSON.parse(req.payloadJson) as Record<string, unknown>;
       const baseEntries = Object.entries(obj)
         .filter(([k, val]) => labelMap[k] !== undefined && val !== '' && val !== null)
-        .map(([k, val]) => ({ label: labelMap[k], value: String(val) }));
+        .map(([k, val]) => {
+          if (k === 'changes' && Array.isArray(val)) {
+            const text = (val as { label?: string; oldValue?: string | null; newValue?: string | null }[])
+              .map((c) => `${c.label ?? ''}: ${c.oldValue ?? '—'} → ${c.newValue ?? '—'}`)
+              .join('; ');
+            return { label: labelMap[k], value: text };
+          }
+          return { label: labelMap[k], value: String(val) };
+        });
       const extraFields = obj['extraFields'];
       const extraLabels = (obj['extraFieldLabels'] ?? {}) as Record<string, string>;
       const extraEntries = extraFields && typeof extraFields === 'object'
@@ -2192,6 +2224,30 @@ export class ApprovalsComponent implements OnInit {
     });
   }
 
+  handleRemind(): void {
+    const req = this.selectedRequest();
+    if (!req) return;
+    this.acting.set(true);
+    this.drawerError.set(null);
+    this.approvalService.remind(req.id).subscribe({
+      next: (res) => {
+        this.acting.set(false);
+        if (res.success) {
+          this.toastService.show('Đã nhắc người duyệt', res.message, 'success');
+        }
+      },
+      error: (err) => {
+        this.acting.set(false);
+        this.drawerError.set(err?.error?.message || 'Không thể gửi nhắc nhở.');
+      }
+    });
+  }
+
+  isOverdue(req: ApprovalRequestItem | null | undefined): boolean {
+    if (!req || req.status !== 'Pending' || !req.submittedAt) return false;
+    return Date.now() - new Date(req.submittedAt).getTime() > 24 * 60 * 60 * 1000;
+  }
+
   handleReject(): void {
     const req = this.selectedRequest();
     if (!req) return;
@@ -2516,6 +2572,7 @@ export class ApprovalsComponent implements OnInit {
       case 'CashAdvance': return 'Đề nghị tạm ứng';
       case 'Recruitment': return 'Đề xuất tuyển dụng';
       case 'Resignation': return 'Đơn xin nghỉ việc';
+      case 'ProfileUpdate': case 'EMPLOYEE_PROFILE_UPDATE': return 'Cập nhật hồ sơ cá nhân';
       case 'Purchase': return 'Đề xuất mua sắm';
       case 'General': return 'Phê duyệt chung';
       default: return type;

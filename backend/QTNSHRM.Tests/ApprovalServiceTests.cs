@@ -14,6 +14,55 @@ public class ApprovalServiceTests
     }
 
     [Fact]
+    public async Task ProfileUpdate_IsRoutedToHr_AndAppliedOnlyAfterApproval()
+    {
+        using var ctx = TestDbFactory.CreateInMemoryContext();
+        var employeeUser = new FakeCurrentUserProvider { UserId = 3, EmployeeId = 3, Role = "Employee" };
+        var employeeService = CreateService(ctx, employeeUser);
+        var request = await employeeService.CreateAsync(new CreateApprovalRequestDto(
+            RequestType: "ProfileUpdate",
+            Title: "Cập nhật số điện thoại và ngân hàng",
+            Reason: "Tôi vừa đổi số điện thoại",
+            ExtraFields: new Dictionary<string, string?>
+            {
+                ["phoneNumber"] = "0900000000",
+                ["bankName"] = "Vietcombank",
+                ["bankAccountNo"] = "123456789"
+            },
+            ConfirmProfilePayload: true));
+
+        Assert.Equal("HR", request.Category);
+        Assert.Single(request.Steps);
+        Assert.Equal(1, request.Steps[0].ApproverId);
+        Assert.Equal("Pending", request.Status);
+        Assert.Equal("", ctx.Employees.Single(e => e.Id == 3).PhoneNumber ?? "");
+
+        var hrService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 1, EmployeeId = 1, Role = "HR" });
+        var approved = await hrService.ApproveAsync(request.Id, "Đã xác minh");
+
+        Assert.Equal("Approved", approved.Status);
+        var employee = ctx.Employees.Single(e => e.Id == 3);
+        Assert.Equal("0900000000", employee.PhoneNumber);
+        Assert.Equal("Vietcombank", employee.BankName);
+        Assert.Equal("123456789", employee.BankAccountNo);
+        Assert.Contains(ctx.EmployeeHistories, h => h.EmployeeId == 3 && h.EventType == "ProfileUpdated");
+    }
+
+    [Fact]
+    public async Task ProfileUpdate_RejectsFieldsOutsideSelfServiceAllowlist()
+    {
+        using var ctx = TestDbFactory.CreateInMemoryContext();
+        var employeeUser = new FakeCurrentUserProvider { UserId = 3, EmployeeId = 3, Role = "Employee" };
+        var service = CreateService(ctx, employeeUser);
+        await Assert.ThrowsAsync<AppException>(() => service.CreateAsync(new CreateApprovalRequestDto(
+            RequestType: "ProfileUpdate",
+            Title: "Cập nhật hồ sơ",
+            Reason: "Thử chỉnh lương",
+            ExtraFields: new Dictionary<string, string?> { ["baseSalary"] = "99999999" },
+            ConfirmProfilePayload: true)));
+    }
+
+    [Fact]
     public async Task CreateLeave_Under3Days_RoutesToDirectManagerOnly()
     {
         using var ctx = TestDbFactory.CreateInMemoryContext();
@@ -247,5 +296,43 @@ public class ApprovalServiceTests
         Assert.Equal("/uploads/unc.png", paid.PaymentProofUrl);
         Assert.NotNull(paid.PaidAt);
     }
-}
 
+    [Fact]
+    public async Task RemindOverdueApprovals_CreatesNotificationForPendingApproverOnce()
+    {
+        using var ctx = TestDbFactory.CreateInMemoryContext();
+        var request = new ApprovalRequest
+        {
+            RequestCode = "REQ-OVERDUE-001",
+            RequesterId = 3,
+            RequestType = "General",
+            Category = "Admin",
+            Title = "Đơn chờ duyệt quá hạn",
+            PayloadJson = "{}",
+            Status = "Pending",
+            SubmittedAt = DateTime.UtcNow.AddHours(-30),
+            CreatedAt = DateTime.UtcNow.AddHours(-30)
+        };
+        request.Steps.Add(new ApprovalStep
+        {
+            StepOrder = 1,
+            ApproverId = 2,
+            StepRole = "DirectManager",
+            Status = "Pending",
+            CreatedAt = DateTime.UtcNow.AddHours(-30)
+        });
+        ctx.ApprovalRequests.Add(request);
+        await ctx.SaveChangesAsync();
+
+        var service = CreateService(ctx, new FakeCurrentUserProvider { UserId = 3, EmployeeId = 3, Role = "Employee" });
+        var first = await service.RemindOverdueApprovalsAsync();
+        var second = await service.RemindOverdueApprovalsAsync();
+
+        Assert.Equal(1, first);
+        Assert.Equal(0, second);
+        var reminder = Assert.Single(ctx.Notifications.Where(n => n.Type == "ApprovalReminder"));
+        Assert.Equal(2, reminder.UserId);
+        Assert.Equal(request.Id, reminder.ReferenceId);
+        Assert.Contains("/approvals?requestId=", reminder.ActionUrl);
+    }
+}

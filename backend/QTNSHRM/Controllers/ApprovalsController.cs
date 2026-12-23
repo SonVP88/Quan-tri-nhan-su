@@ -198,6 +198,14 @@ public class ApprovalsController : ControllerBase
         return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã hủy đơn thành công."));
     }
 
+    [HttpPost("{id:int}/remind")]
+    [RequirePermission(Permissions.ApprovalsSubmit)]
+    public async Task<ActionResult<ApiResponse<object>>> Remind(int id, CancellationToken cancellationToken)
+    {
+        var notified = await _approvalService.RemindAsync(id, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { notified }, "Đã gửi nhắc nhở đến người duyệt."));
+    }
+
     [HttpPost("{id:int}/transfer")]
     [RequirePermission(Permissions.ApprovalsApprove)]
     public async Task<ActionResult<ApiResponse<ApprovalRequestDto>>> TransferStep(

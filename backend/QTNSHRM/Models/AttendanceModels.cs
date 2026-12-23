@@ -56,7 +56,20 @@ public record MyTimesheetResponse(
     int WfhDays,
     decimal TotalWorkHours,
     decimal TotalOvertimeHours,
-    IReadOnlyList<AttendanceLogDto> Logs
+    IReadOnlyList<AttendanceLogDto> Logs,
+    DateOnly Today,
+    int StandardWorkDays,
+    int MissingDays,
+    IReadOnlyList<MyTimesheetDayDto> Days
+);
+
+public record MyTimesheetDayDto(
+    DateOnly WorkDate,
+    bool IsWorkingDay,
+    bool IsHoliday,
+    bool IsEmploymentDay,
+    string? HolidayName,
+    bool HasPendingExplanation
 );
 
 public record AttendanceDayCellDto(

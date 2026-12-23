@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using QTNSHRM.Context;
 using QTNSHRM.Data;
+using QTNSHRM.Models;
 using QTNSHRM.Provider;
+using QTNSHRM.Services;
 
 namespace QTNSHRM.Tests;
 
@@ -132,4 +134,31 @@ public static class TestDbFactory
 
         ctx.SaveChanges();
     }
+}
+
+public sealed class FakeSystemSettingService : ISystemSettingService
+{
+    public AttendanceRulesSettings AttendanceRules { get; set; } = new();
+    public PayrollRulesSettings PayrollRules { get; set; } = new();
+
+    public Task<T> GetAsync<T>(string key, CancellationToken cancellationToken = default) where T : class, new()
+    {
+        if (typeof(T) == typeof(AttendanceRulesSettings))
+            return Task.FromResult((T)(object)AttendanceRules);
+        if (typeof(T) == typeof(PayrollRulesSettings))
+            return Task.FromResult((T)(object)PayrollRules);
+        return Task.FromResult(new T());
+    }
+
+    public Task<CompanySmtpSettings> GetSmtpDecryptedAsync(CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
+    public Task<IReadOnlyList<SystemSettingItemDto>> GetAllMaskedAsync(CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
+    public Task<PublicSystemSettingsDto> GetPublicAsync(CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
+    public Task<SystemSettingItemDto> UpdateAsync(string key, System.Text.Json.JsonElement value, int? userId, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
 }

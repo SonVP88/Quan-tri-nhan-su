@@ -154,6 +154,12 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmpty
                 <span class="text-lark-subtext">Khấu trừ khác</span>
                 <span class="font-medium tabular-nums">{{ formatMoney(selectedPayslip()!.otherDeductions, '-') }}</span>
               </div>
+              @if (selectedPayslip()!.netSalaryOverride != null) {
+                <div class="p-2.5 rounded-[6px] bg-lark-warningBg text-[11.5px] text-lark-subtext">
+                  Thực nhận đã được kế toán điều chỉnh so với tính tự động.
+                  @if (selectedPayslip()!.netSalaryOverrideReason) { Lý do: {{ selectedPayslip()!.netSalaryOverrideReason }} }
+                </div>
+              }
             </div>
           </div>
 
@@ -225,7 +231,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmpty
             <textarea
               [(ngModel)]="feedbackText"
               rows="3"
-              placeholder="Nhập thắc mắc về ngày công, OT, phụ cấp hoặc thuế TNCN..."
+                placeholder="Nhập thắc mắc về ngày công, OT, phụ cấp hoặc thuế TNCN..."
               class="w-full p-2.5 border border-lark-border rounded-[6px]"
             ></textarea>
             <div class="flex justify-end">

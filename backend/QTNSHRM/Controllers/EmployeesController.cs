@@ -42,6 +42,21 @@ public class EmployeesController : ControllerBase
         return Ok(ApiResponse<Employee360Dto>.Ok(data));
     }
 
+    [HttpGet("{id:int}/documents")]
+    [RequirePermission(Permissions.EmployeesView)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<EmployeeDocumentDto>>>> GetDocuments(
+        int id, [FromServices] IEmployeeSelfService selfService, CancellationToken cancellationToken)
+        => Ok(ApiResponse<IReadOnlyList<EmployeeDocumentDto>>.Ok(await selfService.GetEmployeeDocumentsAsync(id, cancellationToken)));
+
+    [HttpGet("documents/{documentId:int}/download")]
+    [RequirePermission(Permissions.EmployeesView)]
+    public async Task<IActionResult> DownloadDocument(
+        int documentId, [FromServices] IEmployeeSelfService selfService, CancellationToken cancellationToken)
+    {
+        var (document, path) = await selfService.GetDocumentForDownloadAsync(documentId, cancellationToken);
+        return PhysicalFile(path, document.ContentType, document.FileName);
+    }
+
     [HttpGet("me/face-status")]
     [Authorize]
     public async Task<ActionResult<ApiResponse<FaceRegistrationStatusDto>>> GetMyFaceStatus(CancellationToken cancellationToken)

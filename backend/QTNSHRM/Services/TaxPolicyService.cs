@@ -128,6 +128,14 @@ IF COL_LENGTH('dbo.PayrollPeriods', 'PaymentReference') IS NULL
 
 IF COL_LENGTH('dbo.Payslips', 'TaxMethod') IS NULL
     ALTER TABLE dbo.Payslips ADD TaxMethod NVARCHAR(30) NULL;
+IF COL_LENGTH('dbo.Payslips', 'NetSalaryOverride') IS NULL
+    ALTER TABLE dbo.Payslips ADD NetSalaryOverride DECIMAL(18,2) NULL;
+IF COL_LENGTH('dbo.Payslips', 'NetSalaryOverrideReason') IS NULL
+    ALTER TABLE dbo.Payslips ADD NetSalaryOverrideReason NVARCHAR(500) NULL;
+IF COL_LENGTH('dbo.Payslips', 'NetSalaryOverrideByUserId') IS NULL
+    ALTER TABLE dbo.Payslips ADD NetSalaryOverrideByUserId INT NULL;
+IF COL_LENGTH('dbo.Payslips', 'NetSalaryOverrideAt') IS NULL
+    ALTER TABLE dbo.Payslips ADD NetSalaryOverrideAt DATETIME2 NULL;
 IF COL_LENGTH('dbo.Payslips', 'TaxExemptIncome') IS NULL
     ALTER TABLE dbo.Payslips ADD TaxExemptIncome DECIMAL(18,2) NOT NULL DEFAULT 0;
 IF COL_LENGTH('dbo.Payslips', 'OtTaxExemptAmount') IS NULL
@@ -535,6 +543,8 @@ END
         {
             if (s.NetSalary < 0)
                 blocking.Add($"{s.Employee.EmployeeCode} ({s.Employee.FullName}): Thực lĩnh bị âm ({s.NetSalary:N0} ₫).");
+            if (s.NetSalaryOverride.HasValue && s.NetSalaryOverride.Value > s.GrossSalary)
+                blocking.Add($"{s.Employee.EmployeeCode} ({s.Employee.FullName}): Thực nhận điều chỉnh lớn hơn lương Gross.");
 
             if (string.IsNullOrWhiteSpace(s.Employee.BankAccountNo))
                 blocking.Add($"{s.Employee.EmployeeCode} ({s.Employee.FullName}): Thiếu số tài khoản ngân hàng.");
@@ -750,4 +760,3 @@ END
         await _db.SaveChangesAsync(ct);
     }
 }
-

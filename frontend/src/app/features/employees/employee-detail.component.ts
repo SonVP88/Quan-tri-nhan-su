@@ -24,6 +24,8 @@ import { FaceVerificationService } from '../../core/services/face-verification.s
 import { ChatSignalRService } from '../../core/services/chat-signalr.service';
 import { EmployeeDependentItem, EmployeeTaxProfileItem, TaxPolicyService } from '../../core/services/tax-policy.service';
 import { ToastService } from '../../core/services/toast.service';
+import { SelfServiceService } from '../../core/services/self-service.service';
+import { EmployeeDocumentItem } from '../../core/models/self-service.model';
 import { Department, Employee360, EmployeeAssetItem, PositionLookup } from '../../core/models/core-hr.model';
 import { environment } from '../../../environments/environment';
 import {
@@ -35,7 +37,7 @@ import {
   LarkSkeletonComponent
 } from '../../shared/lark-ui';
 
-type TabKey = 'general' | 'contracts' | 'leaveAttendance' | 'histories' | 'checklist' | 'assets' | 'tax';
+type TabKey = 'general' | 'contracts' | 'documents' | 'leaveAttendance' | 'histories' | 'checklist' | 'assets' | 'tax';
 
 interface ChecklistRow {
   id: string;
@@ -239,14 +241,14 @@ interface ChecklistRow {
 
                       <div class="flex items-center gap-2.5 shrink-0">
                         @if (c.fileUrl) {
-                          <a
-                            [href]="backendOrigin + c.fileUrl"
-                            target="_blank"
+                          <button
+                            type="button"
+                            (click)="downloadContractPdf(c.id, c.contractNumber)"
                             class="h-[34px] px-3 rounded-[6px] bg-lark-light text-lark-primary hover:bg-lark-primary hover:text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors"
                           >
                             <lucide-icon [img]="FileTextIcon" class="w-3.5 h-3.5"></lucide-icon>
                             Xem PDF
-                          </a>
+                          </button>
                         }
                         @if (canManage()) {
                           <label class="h-[34px] px-3 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[12.5px] font-medium text-lark-text inline-flex items-center gap-1.5 cursor-pointer">
@@ -262,7 +264,52 @@ interface ChecklistRow {
               }
             }
 
-            <!-- Tab 3: Quỹ phép & Chấm công -->
+<!-- Employee Documents -->
+      @if (activeTab() === 'documents') {
+        <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-[14px] font-semibold text-lark-text">Tài liệu &amp; chứng từ nhân viên</div>
+              <div class="text-[12px] text-lark-subtext">PDF, JPG, PNG · tối đa 10 MB mỗi tệp · tệp lưu ngoài web root và tải qua API có kiểm tra quyền.</div>
+            </div>
+            @if (canManage()) {
+              <select [(ngModel)]="employeeDocumentType" class="h-[32px] px-2 text-[12px] border border-lark-border rounded-[5px] bg-white">
+                <option value="Decision">Quyết định nhân sự</option>
+                <option value="Identity">CCCD/CMND</option>
+                <option value="Insurance">BHXH</option>
+                <option value="Degree">Bằng cấp</option>
+                <option value="Certificate">Chứng chỉ</option>
+                <option value="Other">Khác</option>
+              </select>
+              <label class="lark-button border border-lark-border rounded-[6px] px-3 py-1.5 text-[12.5px] cursor-pointer">
+                Tải tài liệu lên
+                <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="hidden" (change)="onEmployeeDocumentSelected($event)" />
+              </label>
+            }
+          </div>
+          @if (employeeDocuments().length === 0) {
+            <div class="text-[12.5px] text-lark-muted">Chưa có tài liệu nào cho nhân viên này.</div>
+          } @else {
+            <div class="space-y-2">
+              @for (doc of employeeDocuments(); track doc.id) {
+                <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-[6px] border border-lark-border">
+                  <div class="min-w-0">
+                    <div class="text-[13px] font-medium text-lark-text truncate">{{ doc.fileName }}</div>
+                    <div class="text-[12px] text-lark-muted">{{ doc.documentType }} · {{ doc.fileSize / 1024 | number:'1.0-0' }} KB · tải lên {{ doc.uploadedAt | date:'dd/MM/yyyy HH:mm' }}</div>
+                    @if (doc.reviewNote) { <div class="text-[12px] text-lark-subtext">Ghi chú: {{ doc.reviewNote }}</div> }
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <lark-badge [variant]="doc.status === 'Approved' ? 'success' : doc.status === 'Rejected' ? 'danger' : 'warning'">{{ doc.status === 'Approved' ? 'Đã duyệt' : doc.status === 'Rejected' ? 'Từ chối' : 'Chờ duyệt' }}</lark-badge>
+                    <button type="button" class="text-[12px] font-medium text-lark-primary" (click)="downloadEmployeeDocument(doc)">Tải xuống</button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      }
+
+      <!-- Tab 3: Quỹ phép & Chấm công -->
             @if (activeTab() === 'leaveAttendance') {
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 @for (lb of employee()!.leaveBalances; track lb.id) {
@@ -637,15 +684,6 @@ interface ChecklistRow {
               <input type="number" [(ngModel)]="editForm.baseSalary" class="w-full px-3 border border-lark-border" />
             </div>
             <div>
-              <label class="block font-medium mb-1">Loại hình nhân sự</label>
-              <select [(ngModel)]="editForm.employmentType" class="w-full px-3 border border-lark-border">
-                <option value="Official">Chính thức (Official)</option>
-                <option value="Probation">Thử việc (Probation)</option>
-                <option value="PartTime">Bán thời gian (Part-time)</option>
-                <option value="Intern">Thực tập sinh (Intern)</option>
-              </select>
-            </div>
-            <div>
               <label class="block font-medium mb-1">Hình thức lương</label>
               <select [(ngModel)]="editForm.salaryType" class="w-full px-3 border border-lark-border">
                 <option value="Gross">Lương Gross</option>
@@ -655,6 +693,15 @@ interface ChecklistRow {
             <div>
               <label class="block font-medium mb-1">Lương đóng BHXH</label>
               <input type="number" [(ngModel)]="editForm.insuranceSalary" class="w-full px-3 border border-lark-border" />
+            </div>
+            <div>
+              <label class="block font-medium mb-1">Loại hình nhân sự</label>
+              <select [(ngModel)]="editForm.employmentType" class="w-full px-3 border border-lark-border">
+                <option value="Official">Chính thức (Official)</option>
+                <option value="Probation">Thử việc (Probation)</option>
+                <option value="PartTime">Bán thời gian (Part-time)</option>
+                <option value="Intern">Thực tập sinh (Intern)</option>
+              </select>
             </div>
             <div>
               <label class="block font-medium mb-1">Tỷ lệ thử việc (%)</label>
@@ -727,6 +774,7 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
   private readonly faceService = inject(FaceVerificationService);
   private readonly chatSignalRService = inject(ChatSignalRService);
   private readonly toastService = inject(ToastService);
+  private readonly selfService = inject(SelfServiceService);
 
   readonly ArrowLeftIcon = ArrowLeft;
   readonly EditIcon = Edit3;
@@ -739,6 +787,8 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
   readonly backendOrigin = environment.apiUrl.replace(/\/api$/, '');
 
   readonly employee = signal<Employee360 | null>(null);
+  readonly employeeDocuments = signal<EmployeeDocumentItem[]>([]);
+  employeeDocumentType = 'Decision';
   readonly resetPwdResult = signal<{ email: string; temporaryPassword: string } | null>(null);
   readonly checklistItems = computed<ChecklistRow[]>(() => {
     const raw = this.employee()?.onboardingChecklistJson;
@@ -807,6 +857,7 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
   readonly tabs: { key: TabKey; label: string; icon: typeof User }[] = [
     { key: 'general', label: 'Thông tin chung', icon: User },
     { key: 'contracts', label: 'Hợp đồng lao động', icon: FileText },
+    { key: 'documents', label: 'Tài liệu & chứng từ', icon: FileText },
     { key: 'leaveAttendance', label: 'Quỹ phép & Chấm công', icon: CalendarClock },
     { key: 'histories', label: 'Quá trình công tác', icon: History },
     { key: 'checklist', label: 'Onboarding / Offboarding', icon: CheckSquare },
@@ -840,6 +891,7 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
       const id = Number(params.get('id'));
       if (id) {
         this.loadEmployee(id);
+        this.loadEmployeeDocuments(id);
         this.loadTaxData(id);
       }
     });
@@ -857,6 +909,58 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
         this.loading.set(false);
         this.errorMessage.set(err?.error?.message || 'Không thể tải thông tin nhân viên.');
       }
+    });
+  }
+
+  private loadEmployeeDocuments(id: number): void {
+    this.selfService.getEmployeeDocuments(id).subscribe({
+      next: (res) => { if (res.success) this.employeeDocuments.set(res.data); },
+      error: () => this.employeeDocuments.set([])
+    });
+  }
+
+  onEmployeeDocumentSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    const employeeId = this.employee()?.id;
+    if (!file || !employeeId) return;
+    this.selfService.uploadEmployeeDocument(employeeId, file, this.employeeDocumentType).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.toastService.show('Đã tải lên', res.message, 'success');
+          this.loadEmployeeDocuments(employeeId);
+        }
+      },
+      error: (err) => this.toastService.show('Lỗi', err?.error?.message || 'Không thể tải tài liệu.', 'danger')
+    });
+    input.value = '';
+  }
+
+  downloadEmployeeDocument(doc: EmployeeDocumentItem): void {
+    this.selfService.downloadEmployeeDocument(doc.id).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = doc.fileName;
+        link.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err) => this.toastService.show('Lỗi', err?.error?.message || 'Không thể tải tài liệu.', 'danger')
+    });
+  }
+
+  downloadContractPdf(contractId: number, contractNumber: string): void {
+    this.selfService.downloadContract(contractId).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${contractNumber}.pdf`;
+        link.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err) => this.toastService.show('Lỗi', err?.error?.message || 'Không thể tải hợp đồng.', 'danger')
     });
   }
 

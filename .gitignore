@@ -20,6 +20,7 @@ TestResults/
 backend/**/Logs/*
 !backend/**/Logs/.gitkeep
 backend/**/wwwroot/uploads/*
+**/App_Data/**
 
 # Angular / Node.js
 frontend/node_modules/
@@ -39,4 +40,3 @@ frontend/playwright/.cache/
 # OS Files
 .DS_Store
 Thumbs.db
-

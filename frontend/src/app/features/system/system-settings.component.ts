@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import {
   AlertTriangle,
@@ -15,7 +16,6 @@ import {
   Eye,
   EyeOff,
   GitBranch,
-  History,
   Mail,
   Plus,
   Save,
@@ -75,6 +75,62 @@ interface AuditLogItem {
   createdAt: string;
 }
 
+type AuditDiffKind = 'changed' | 'added' | 'removed';
+
+interface AuditDiffRow {
+  label: string;
+  oldValue: string;
+  newValue: string;
+  changeType: AuditDiffKind;
+}
+
+interface RawAuditDiff {
+  labels: string[];
+  oldValue: string;
+  newValue: string;
+  changeType: AuditDiffKind;
+}
+
+interface TaxBracketFormRow {
+  from: number;
+  to: number | null;
+  ratePercent: number;
+}
+
+interface EmployeeRateForm {
+  bhxh: number;
+  bhyt: number;
+  bhtn: number;
+}
+
+interface EmployerRateForm extends EmployeeRateForm {
+  unionFee: number;
+}
+
+function isAuditRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function defaultTaxBracketRows(): TaxBracketFormRow[] {
+  return [
+    { from: 0, to: 5_000_000, ratePercent: 5 },
+    { from: 5_000_000, to: 10_000_000, ratePercent: 10 },
+    { from: 10_000_000, to: 18_000_000, ratePercent: 15 },
+    { from: 18_000_000, to: 32_000_000, ratePercent: 20 },
+    { from: 32_000_000, to: 52_000_000, ratePercent: 25 },
+    { from: 52_000_000, to: 80_000_000, ratePercent: 30 },
+    { from: 80_000_000, to: null, ratePercent: 35 }
+  ];
+}
+
+function defaultTaxEmployeeRates(): EmployeeRateForm {
+  return { bhxh: 8, bhyt: 1.5, bhtn: 1 };
+}
+
+function defaultTaxEmployerRates(): EmployerRateForm {
+  return { bhxh: 17.5, bhyt: 3, bhtn: 1, unionFee: 2 };
+}
+
 @Component({
   selector: 'app-system-settings',
   standalone: true,
@@ -94,13 +150,17 @@ interface AuditLogItem {
       <!-- Header + Save Bar -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Quản trị &amp; Cấu hình hệ thống (Admin Console)</h1>
+          <h1 class="text-[18px] font-semibold text-lark-text">{{ auditOnly() ? 'Nhật ký hệ thống (Audit Logs)' : 'Quản trị & Cấu hình hệ thống (Admin Console)' }}</h1>
           <p class="text-[13px] text-lark-subtext mt-0.5">
-            Thiết lập thông số doanh nghiệp, phân quyền RBAC, quy tắc chấm công, luồng duyệt, bảng lương và tự động hóa
+            @if (auditOnly()) {
+              Tra cứu lịch sử thao tác, thay đổi dữ liệu và đối chiếu nhật ký hệ thống
+            } @else {
+              Thiết lập thông số doanh nghiệp, phân quyền RBAC, quy tắc chấm công, luồng duyệt, bảng lương và tự động hóa
+            }
           </p>
         </div>
 
-        @if (activeTab() !== 'rbac' && activeTab() !== 'leaveTypes' && activeTab() !== 'taxPolicies') {
+        @if (!auditOnly() && activeTab() !== 'rbac' && activeTab() !== 'leaveTypes' && activeTab() !== 'taxPolicies') {
           <div class="flex items-center gap-3">
             @if (hasUnsavedChanges()) {
               <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-lark-warning">
@@ -118,19 +178,21 @@ interface AuditLogItem {
 
       <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden flex flex-col lg:flex-row min-h-[640px]">
         <!-- Vertical Sidebar (6 items) -->
-        <aside class="lg:w-[250px] shrink-0 border-b lg:border-b-0 lg:border-r border-lark-border bg-lark-canvas/40 p-3 space-y-1">
-          @for (item of visibleNavTabs(); track item.key) {
-            <button
-              type="button"
-              (click)="switchTab(item.key)"
-              class="w-full px-3 h-[40px] rounded-[6px] text-left text-[13px] font-medium flex items-center gap-2.5 transition-colors"
-              [ngClass]="activeTab() === item.key ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text'"
-            >
-              <lucide-icon [img]="item.icon" class="w-4 h-4 shrink-0"></lucide-icon>
-              <span class="truncate">{{ item.label }}</span>
-            </button>
-          }
-        </aside>
+        @if (!auditOnly()) {
+          <aside class="lg:w-[250px] shrink-0 border-b lg:border-b-0 lg:border-r border-lark-border bg-lark-canvas/40 p-3 space-y-1">
+            @for (item of visibleNavTabs(); track item.key) {
+              <button
+                type="button"
+                (click)="switchTab(item.key)"
+                class="w-full px-3 h-[40px] rounded-[6px] text-left text-[13px] font-medium flex items-center gap-2.5 transition-colors"
+                [ngClass]="activeTab() === item.key ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text'"
+              >
+                <lucide-icon [img]="item.icon" class="w-4 h-4 shrink-0"></lucide-icon>
+                <span class="truncate">{{ item.label }}</span>
+              </button>
+            }
+          </aside>
+        }
 
         <!-- Right Content -->
         <div class="flex-1 p-6 overflow-x-auto">
@@ -1020,6 +1082,9 @@ interface AuditLogItem {
             <!-- TAB 5: Lương, Bảo hiểm & Thuế -->
             @if (activeTab() === 'payroll') {
               <div class="space-y-6 max-w-4xl text-[13px]">
+                <div class="p-3.5 rounded-[8px] bg-lark-warningBg border border-lark-warning/30 text-[12.5px] text-lark-subtext">
+                  Khi đã có phiên bản <strong>Chính sách Thuế &amp; BHXH</strong> đang áp dụng, kỳ lương sẽ dùng chính sách đó cho thuế, tỷ lệ/trần BHXH, giảm trừ gia cảnh, phụ cấp miễn thuế và công đoàn phí. Các thông số thuế/BHXH bên dưới chỉ là cấu hình dự phòng khi chưa có chính sách.
+                </div>
                 <div class="p-5 rounded-[8px] border border-lark-border space-y-4">
                   <h3 class="text-[14px] font-semibold text-lark-text">1. Bảo hiểm &amp; Giảm trừ gia cảnh</h3>
                   <div class="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
@@ -1140,6 +1205,7 @@ interface AuditLogItem {
             <!-- TAB 6: Tự động hóa & Audit Logs -->
             @if (activeTab() === 'automation') {
               <div class="space-y-6 text-[13px]">
+                @if (!auditOnly()) {
                 <div class="p-5 rounded-[8px] border border-lark-border space-y-4 max-w-4xl">
                   <h3 class="text-[14px] font-semibold text-lark-text">1. Quy tắc Tự động hóa &amp; Nhắc việc</h3>
                   <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1167,19 +1233,25 @@ interface AuditLogItem {
                     </label>
                   </div>
                 </div>
+                }
 
-                <!-- Audit Logs -->
+                <!-- Audit Logs (chỉ hiển thị ở trang Nhật ký hệ thống riêng) -->
+                @if (auditOnly()) {
                 <div class="space-y-3">
-                  <h3 class="text-[14px] font-semibold text-lark-text">2. Nhật ký hệ thống (Audit Logs)</h3>
+                  <h3 class="text-[14px] font-semibold text-lark-text">{{ auditOnly() ? 'Nhật ký hệ thống (Audit Logs)' : '2. Nhật ký hệ thống (Audit Logs)' }}</h3>
+                  <p class="text-[12px] text-lark-subtext">
+                    Mỗi dòng ghi lại ai đã thao tác gì và khi nào. Bấm “Xem chi tiết” để xem các trường thay đổi; dữ liệu nhạy cảm được ẩn.
+                  </p>
                   <div class="flex flex-wrap items-center gap-2.5">
                     <input [(ngModel)]="auditFilter.userEmail" placeholder="Lọc theo email người sửa..." class="h-[34px] px-3 border border-lark-border w-52" />
                     <select [(ngModel)]="auditFilter.entityName" class="h-[34px] px-3 border border-lark-border bg-white">
-                      <option value="">Tất cả bảng dữ liệu</option>
-                      <option value="SystemSettings">SystemSettings</option>
-                      <option value="Employees">Employees</option>
-                      <option value="Contracts">Contracts</option>
-                      <option value="ApprovalRequests">ApprovalRequests</option>
-                      <option value="Payslips">Payslips</option>
+                      <option value="">Tất cả đối tượng</option>
+                      <option value="SystemSettings">Cấu hình hệ thống</option>
+                      <option value="Employees">Hồ sơ nhân viên</option>
+                      <option value="Contracts">Hợp đồng lao động</option>
+                      <option value="ApprovalRequests">Đơn từ / phê duyệt</option>
+                      <option value="Payslips">Phiếu lương</option>
+                      <option value="User">Tài khoản người dùng</option>
                     </select>
                     <input type="date" [(ngModel)]="auditFilter.fromDate" class="h-[34px] px-3 border border-lark-border" />
                     <input type="date" [(ngModel)]="auditFilter.toDate" class="h-[34px] px-3 border border-lark-border" />
@@ -1193,8 +1265,8 @@ interface AuditLogItem {
                           <th class="py-2.5 px-4">Thời gian</th>
                           <th class="py-2.5 px-4">Người thực hiện</th>
                           <th class="py-2.5 px-4">Hành động</th>
-                          <th class="py-2.5 px-4">Bảng / ID</th>
-                          <th class="py-2.5 px-4 text-right">Diff</th>
+                          <th class="py-2.5 px-4">Đối tượng &amp; thay đổi</th>
+                          <th class="py-2.5 px-4 text-right">Chi tiết</th>
                         </tr>
                       </thead>
                       <tbody class="divide-y divide-lark-border">
@@ -1203,10 +1275,13 @@ interface AuditLogItem {
                             <td class="py-2 px-4 text-lark-subtext">{{ log.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
                             <td class="py-2 px-4 font-medium">{{ log.userEmail }}</td>
                             <td class="py-2 px-4">
-                              <lark-badge [variant]="log.action === 'Insert' ? 'success' : log.action === 'Delete' ? 'danger' : 'info'">{{ log.action }}</lark-badge>
+                              <lark-badge [variant]="auditActionVariant(log.action)">{{ auditActionLabel(log.action) }}</lark-badge>
                             </td>
-                            <td class="py-2 px-4">{{ log.entityName }} #{{ log.entityId }}</td>
-                            <td class="py-2 px-4 text-right text-lark-primary font-medium">Xem Diff →</td>
+                            <td class="py-2 px-4">
+                              <div class="font-medium text-lark-text">{{ auditEntityLabel(log) }}</div>
+                              <div class="text-[11.5px] text-lark-muted mt-0.5">{{ auditRowSummaries().get(log.id) }}</div>
+                            </td>
+                            <td class="py-2 px-4 text-right text-lark-primary font-medium whitespace-nowrap">Xem chi tiết →</td>
                           </tr>
                         }
                         @if (auditLogs().length === 0) {
@@ -1257,6 +1332,7 @@ interface AuditLogItem {
                     </div>
                   </div>
                 </div>
+                }
               </div>
             }
 
@@ -1526,21 +1602,73 @@ interface AuditLogItem {
       <!-- Audit Log Diff Drawer -->
       <lark-drawer
         [open]="!!selectedAuditLog()"
-        title="So sánh thay đổi dữ liệu (Audit Diff)"
-        [subtitle]="selectedAuditLog() ? (selectedAuditLog()!.entityName + ' #' + selectedAuditLog()!.entityId) : ''"
+        title="Chi tiết thay đổi"
+        [subtitle]="selectedAuditLog() ? (auditEntityLabel(selectedAuditLog()!) + ' · ' + auditActionLabel(selectedAuditLog()!.action) + ' · ' + selectedAuditLog()!.userEmail) : ''"
         size="720px"
         (closed)="selectedAuditLog.set(null)"
       >
         @if (selectedAuditLog()) {
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-[12px]">
-            <div class="border border-lark-danger/30 rounded-[8px] overflow-hidden">
-              <div class="px-3.5 py-2 bg-lark-dangerBg text-lark-danger font-semibold">Giá trị cũ (Old Values)</div>
-              <pre class="p-3.5 bg-white overflow-x-auto text-lark-text whitespace-pre-wrap break-all">{{ formatJson(selectedAuditLog()!.oldValues) }}</pre>
+          <div class="space-y-4 text-[12.5px]">
+            <div class="flex flex-wrap items-center gap-2.5 p-3 rounded-[8px] bg-lark-canvas/60 border border-lark-border text-[12px]">
+              <lark-badge [variant]="auditActionVariant(selectedAuditLog()!.action)">{{ auditActionLabel(selectedAuditLog()!.action) }}</lark-badge>
+              <span class="text-lark-subtext">{{ selectedAuditLog()!.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</span>
+              <span class="text-lark-muted">·</span>
+              <span class="font-medium text-lark-text">{{ selectedAuditLog()!.userEmail }}</span>
             </div>
-            <div class="border border-lark-success/30 rounded-[8px] overflow-hidden">
-              <div class="px-3.5 py-2 bg-lark-successBg text-lark-success font-semibold">Giá trị mới (New Values)</div>
-              <pre class="p-3.5 bg-white overflow-x-auto text-lark-text whitespace-pre-wrap break-all">{{ formatJson(selectedAuditLog()!.newValues) }}</pre>
+
+            <div class="text-[12px] text-lark-subtext">
+              Chỉ hiển thị các trường có thay đổi. Dữ liệu nhạy cảm như API key, mật khẩu được ẩn.
             </div>
+
+            @if (auditDiffRows().length > 0) {
+              <div class="border border-lark-border rounded-[8px] overflow-hidden">
+                <table class="w-full text-left border-collapse text-[12px]">
+                  <thead class="bg-lark-canvas text-lark-subtext">
+                    <tr class="border-b border-lark-border">
+                      <th class="py-2.5 px-3.5">Nội dung thay đổi</th>
+                      <th class="py-2.5 px-3.5">Giá trị cũ</th>
+                      <th class="py-2.5 px-3.5">Giá trị mới</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-lark-border">
+                    @for (row of auditDiffRows(); track $index) {
+                      <tr class="align-top">
+                        <td class="py-2.5 px-3.5">
+                          <div class="font-medium text-lark-text">{{ row.label }}</div>
+                          @if (row.changeType === 'added') {
+                            <lark-badge variant="success">Thêm mới</lark-badge>
+                          } @else if (row.changeType === 'removed') {
+                            <lark-badge variant="danger">Đã xóa</lark-badge>
+                          }
+                        </td>
+                        <td class="py-2.5 px-3.5 text-lark-danger whitespace-pre-wrap break-words">{{ row.oldValue }}</td>
+                        <td class="py-2.5 px-3.5 text-lark-success whitespace-pre-wrap break-words">{{ row.newValue }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <div class="p-4 rounded-[8px] border border-lark-border bg-lark-canvas/60 text-lark-subtext">
+                Không có trường dữ liệu nào thay đổi giữa hai phiên bản. Có thể thao tác chỉ lưu lại cấu hình hoặc dữ liệu nhạy cảm đã được ẩn.
+              </div>
+            }
+
+            <details class="rounded-[8px] border border-lark-border overflow-hidden">
+              <summary class="cursor-pointer select-none px-3.5 py-2.5 text-[12px] font-medium text-lark-subtext hover:bg-lark-canvas/60">
+                Xem dữ liệu gốc (JSON) — dành cho kỹ thuật
+              </summary>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4 p-3.5 border-t border-lark-border text-[12px]">
+                <div class="border border-lark-danger/30 rounded-[8px] overflow-hidden">
+                  <div class="px-3.5 py-2 bg-lark-dangerBg text-lark-danger font-semibold">Dữ liệu cũ</div>
+                  <pre class="p-3.5 bg-white overflow-x-auto text-lark-text whitespace-pre-wrap break-all">{{ formatJson(selectedAuditLog()!.oldValues) }}</pre>
+                </div>
+                <div class="border border-lark-success/30 rounded-[8px] overflow-hidden">
+                  <div class="px-3.5 py-2 bg-lark-successBg text-lark-success font-semibold">Dữ liệu mới</div>
+                  <pre class="p-3.5 bg-white overflow-x-auto text-lark-text whitespace-pre-wrap break-all">{{ formatJson(selectedAuditLog()!.newValues) }}</pre>
+                </div>
+              </div>
+            </details>
           </div>
         }
       </lark-drawer>
@@ -1600,17 +1728,84 @@ interface AuditLogItem {
               </div>
             </div>
             <div class="p-3 rounded-[8px] border border-lark-border space-y-2">
-              <div class="font-semibold">Biểu thuế lũy tiến từng phần (JSON)</div>
-              <textarea rows="4" [(ngModel)]="taxPolicyForm.taxBracketsJson" class="w-full p-2 rounded border border-lark-border font-mono text-[11.5px]"></textarea>
-            </div>
-            <div class="grid grid-cols-2 gap-3">
-              <div class="p-3 rounded-[8px] border border-lark-border space-y-1.5">
-                <div class="font-semibold">Tỷ lệ NV đóng (JSON)</div>
-                <textarea rows="2" [(ngModel)]="taxPolicyForm.employeeRatesJson" class="w-full p-2 rounded border border-lark-border font-mono text-[11.5px]"></textarea>
+              <div class="flex items-center justify-between gap-2">
+                <div class="font-semibold">Biểu thuế lũy tiến từng phần</div>
+                <button type="button" (click)="addTaxBracketRow()" class="text-[12px] font-medium text-lark-primary hover:underline">+ Thêm bậc</button>
               </div>
-              <div class="p-3 rounded-[8px] border border-lark-border space-y-1.5">
-                <div class="font-semibold">Tỷ lệ DN đóng (JSON)</div>
-                <textarea rows="2" [(ngModel)]="taxPolicyForm.employerRatesJson" class="w-full p-2 rounded border border-lark-border font-mono text-[11.5px]"></textarea>
+              <div class="overflow-x-auto border border-lark-border rounded-[6px]">
+                <table class="w-full text-left border-collapse text-[12px]">
+                  <thead class="bg-lark-canvas/60 text-lark-subtext">
+                    <tr class="border-b border-lark-border">
+                      <th class="py-2 px-2.5">Bậc</th>
+                      <th class="py-2 px-2.5">Từ (VNĐ)</th>
+                      <th class="py-2 px-2.5">Đến (VNĐ)</th>
+                      <th class="py-2 px-2.5">Thuế suất (%)</th>
+                      <th class="py-2 px-2.5"></th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-lark-border">
+                    @for (row of taxBracketRows; track $index) {
+                      <tr>
+                        <td class="py-2 px-2.5 font-medium whitespace-nowrap">Bậc {{ $index + 1 }}</td>
+                        <td class="py-2 px-2.5">
+                          <input type="number" [(ngModel)]="row.from" class="w-full h-[32px] px-2 border border-lark-border" />
+                        </td>
+                        <td class="py-2 px-2.5">
+                          <input type="number" [(ngModel)]="row.to" placeholder="Không giới hạn" class="w-full h-[32px] px-2 border border-lark-border" />
+                        </td>
+                        <td class="py-2 px-2.5">
+                          <input type="number" step="0.1" [(ngModel)]="row.ratePercent" class="w-full h-[32px] px-2 border border-lark-border" />
+                        </td>
+                        <td class="py-2 px-2.5">
+                          <button type="button" (click)="removeTaxBracketRow($index)" class="p-1 text-lark-muted hover:text-lark-danger" title="Xóa bậc thuế">
+                            <lucide-icon [img]="TrashIcon" class="w-4 h-4"></lucide-icon>
+                          </button>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <div class="text-[11.5px] text-lark-muted">
+                Bậc đầu tiên bắt đầu từ 0; bậc cuối để trống “Đến” = không giới hạn. Mức giảm trừ nhanh được tự tính khi lưu.
+              </div>
+            </div>
+            <div class="p-3 rounded-[8px] border border-lark-border space-y-2">
+              <div class="font-semibold">Tỷ lệ bảo hiểm người lao động (%)</div>
+              <div class="grid grid-cols-3 gap-3">
+                <label class="block">
+                  <span class="text-[12px] text-lark-subtext">BHXH</span>
+                  <input type="number" step="0.1" [(ngModel)]="taxEmployeeRates.bhxh" class="w-full px-3 border border-lark-border" />
+                </label>
+                <label class="block">
+                  <span class="text-[12px] text-lark-subtext">BHYT</span>
+                  <input type="number" step="0.1" [(ngModel)]="taxEmployeeRates.bhyt" class="w-full px-3 border border-lark-border" />
+                </label>
+                <label class="block">
+                  <span class="text-[12px] text-lark-subtext">BHTN</span>
+                  <input type="number" step="0.1" [(ngModel)]="taxEmployeeRates.bhtn" class="w-full px-3 border border-lark-border" />
+                </label>
+              </div>
+            </div>
+            <div class="p-3 rounded-[8px] border border-lark-border space-y-2">
+              <div class="font-semibold">Tỷ lệ bảo hiểm doanh nghiệp đóng (%)</div>
+              <div class="grid grid-cols-4 gap-3">
+                <label class="block">
+                  <span class="text-[12px] text-lark-subtext">BHXH</span>
+                  <input type="number" step="0.1" [(ngModel)]="taxEmployerRates.bhxh" class="w-full px-3 border border-lark-border" />
+                </label>
+                <label class="block">
+                  <span class="text-[12px] text-lark-subtext">BHYT</span>
+                  <input type="number" step="0.1" [(ngModel)]="taxEmployerRates.bhyt" class="w-full px-3 border border-lark-border" />
+                </label>
+                <label class="block">
+                  <span class="text-[12px] text-lark-subtext">BHTN</span>
+                  <input type="number" step="0.1" [(ngModel)]="taxEmployerRates.bhtn" class="w-full px-3 border border-lark-border" />
+                </label>
+                <label class="block">
+                  <span class="text-[12px] text-lark-subtext">Công đoàn</span>
+                  <input type="number" step="0.1" [(ngModel)]="taxEmployerRates.unionFee" class="w-full px-3 border border-lark-border" />
+                </label>
               </div>
             </div>
           </div>
@@ -1626,19 +1821,73 @@ interface AuditLogItem {
               <div><span class="text-lark-muted">Trần BHTN:</span> <strong>{{ tp.unemploymentInsuranceCap | number:'1.0-0' }} ₫</strong></div>
             </div>
             <div>
-              <div class="font-semibold mb-1">Biểu thuế lũy tiến</div>
-              <pre class="p-3 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[11.5px] overflow-x-auto">{{ formatJson(tp.taxBracketsJson) }}</pre>
+              <div class="font-semibold mb-1">Biểu thuế lũy tiến từng phần</div>
+              <div class="border border-lark-border rounded-[8px] overflow-hidden">
+                <table class="w-full text-left border-collapse text-[12px]">
+                  <thead class="bg-lark-canvas/60 text-lark-subtext">
+                    <tr class="border-b border-lark-border">
+                      <th class="py-2 px-3">Bậc</th>
+                      <th class="py-2 px-3 text-right">Từ (VNĐ)</th>
+                      <th class="py-2 px-3 text-right">Đến (VNĐ)</th>
+                      <th class="py-2 px-3 text-right">Thuế suất</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-lark-border">
+                    @for (row of taxBracketsFor(tp); track $index) {
+                      <tr>
+                        <td class="py-2 px-3 font-medium">Bậc {{ $index + 1 }}</td>
+                        <td class="py-2 px-3 text-right tabular-nums">{{ row.from | number:'1.0-0' }}</td>
+                        <td class="py-2 px-3 text-right tabular-nums">
+                          @if (row.to != null) {
+                            {{ row.to | number:'1.0-0' }}
+                          } @else {
+                            <span class="text-lark-muted">Không giới hạn</span>
+                          }
+                        </td>
+                        <td class="py-2 px-3 text-right font-semibold tabular-nums">{{ row.ratePercent | number:'0.0-2' }}%</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <div class="text-[11.5px] text-lark-muted mt-1">Mức giảm trừ nhanh được hệ thống tự tính từ biểu thuế này.</div>
             </div>
             <div class="grid grid-cols-2 gap-3">
-              <div>
-                <div class="font-semibold mb-1">NV đóng</div>
-                <pre class="p-2.5 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[11.5px]">{{ formatJson(tp.employeeRatesJson) }}</pre>
+              <div class="p-3 rounded-[8px] border border-lark-border space-y-1.5">
+                <div class="font-semibold">Người lao động đóng</div>
+                <div class="flex justify-between"><span class="text-lark-subtext">BHXH</span><strong class="tabular-nums">{{ taxEmployeeRatesFor(tp).bhxh | number:'0.0-2' }}%</strong></div>
+                <div class="flex justify-between"><span class="text-lark-subtext">BHYT</span><strong class="tabular-nums">{{ taxEmployeeRatesFor(tp).bhyt | number:'0.0-2' }}%</strong></div>
+                <div class="flex justify-between"><span class="text-lark-subtext">BHTN</span><strong class="tabular-nums">{{ taxEmployeeRatesFor(tp).bhtn | number:'0.0-2' }}%</strong></div>
               </div>
-              <div>
-                <div class="font-semibold mb-1">DN đóng</div>
-                <pre class="p-2.5 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[11.5px]">{{ formatJson(tp.employerRatesJson) }}</pre>
+              <div class="p-3 rounded-[8px] border border-lark-border space-y-1.5">
+                <div class="font-semibold">Doanh nghiệp đóng</div>
+                <div class="flex justify-between"><span class="text-lark-subtext">BHXH</span><strong class="tabular-nums">{{ taxEmployerRatesFor(tp).bhxh | number:'0.0-2' }}%</strong></div>
+                <div class="flex justify-between"><span class="text-lark-subtext">BHYT</span><strong class="tabular-nums">{{ taxEmployerRatesFor(tp).bhyt | number:'0.0-2' }}%</strong></div>
+                <div class="flex justify-between"><span class="text-lark-subtext">BHTN</span><strong class="tabular-nums">{{ taxEmployerRatesFor(tp).bhtn | number:'0.0-2' }}%</strong></div>
+                <div class="flex justify-between"><span class="text-lark-subtext">Công đoàn</span><strong class="tabular-nums">{{ taxEmployerRatesFor(tp).unionFee | number:'0.0-2' }}%</strong></div>
               </div>
             </div>
+            <details class="rounded-[8px] border border-lark-border overflow-hidden">
+              <summary class="cursor-pointer select-none px-3.5 py-2.5 text-[12px] font-medium text-lark-subtext hover:bg-lark-canvas/60">
+                Xem dữ liệu gốc (JSON) — dành cho kỹ thuật
+              </summary>
+              <div class="p-3.5 border-t border-lark-border space-y-3">
+                <div>
+                  <div class="font-semibold mb-1">Biểu thuế</div>
+                  <pre class="p-2.5 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[11.5px] overflow-x-auto">{{ formatJson(tp.taxBracketsJson) }}</pre>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <div class="font-semibold mb-1">Tỷ lệ người lao động</div>
+                    <pre class="p-2.5 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[11.5px] overflow-x-auto">{{ formatJson(tp.employeeRatesJson) }}</pre>
+                  </div>
+                  <div>
+                    <div class="font-semibold mb-1">Tỷ lệ doanh nghiệp</div>
+                    <pre class="p-2.5 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[11.5px] overflow-x-auto">{{ formatJson(tp.employerRatesJson) }}</pre>
+                  </div>
+                </div>
+              </div>
+            </details>
           </div>
           }
         }
@@ -1787,6 +2036,7 @@ interface AuditLogItem {
 })
 export class SystemSettingsComponent implements OnInit {
   private readonly http = inject(HttpClient);
+  private readonly route = inject(ActivatedRoute);
   private readonly authService = inject(AuthService);
   private readonly taxPolicyService = inject(TaxPolicyService);
   private readonly adminSettingsService = inject(AdminSettingsService);
@@ -1816,7 +2066,7 @@ export class SystemSettingsComponent implements OnInit {
     { key: 'approval', label: 'Luồng Phê duyệt', icon: GitBranch },
     { key: 'payroll', label: 'Lương, Bảo hiểm & Thuế', icon: Wallet },
     { key: 'taxPolicies', label: 'Chính sách Thuế & BHXH', icon: Shield },
-    { key: 'automation', label: 'Tự động hóa & Audit', icon: History },
+    { key: 'automation', label: 'Tự động hóa', icon: Zap },
     { key: 'ai', label: 'Cấu hình AI Agent', icon: Sparkles }
   ];
 
@@ -1867,11 +2117,11 @@ export class SystemSettingsComponent implements OnInit {
     lunchAllowanceTaxFreeCap: 730_000,
     phoneAllowanceTaxFreeCap: 500_000,
     socialInsuranceCap: 46_800_000,
-    unemploymentInsuranceCap: 99_200_000,
-    taxBracketsJson: '[]',
-    employeeRatesJson: '{"bhxh":0.08,"bhyt":0.015,"bhtn":0.01}',
-    employerRatesJson: '{"bhxh":0.175,"bhyt":0.03,"bhtn":0.01,"unionFee":0.02}'
+    unemploymentInsuranceCap: 99_200_000
   };
+  taxBracketRows: TaxBracketFormRow[] = defaultTaxBracketRows();
+  taxEmployeeRates: EmployeeRateForm = defaultTaxEmployeeRates();
+  taxEmployerRates: EmployerRateForm = defaultTaxEmployerRates();
 
   readonly permissionRows = [
     { moduleName: 'Core HR (Nhân viên & Org)', viewPerm: 'employees.view', managePerm: 'employees.manage', approvePerm: null },
@@ -1885,6 +2135,7 @@ export class SystemSettingsComponent implements OnInit {
   ];
 
   readonly activeTab = signal<AdminTab>('company');
+  readonly auditOnly = signal(false);
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly testingSmtp = signal(false);
@@ -1933,6 +2184,223 @@ export class SystemSettingsComponent implements OnInit {
   readonly selectedAuditLog = signal<AuditLogItem | null>(null);
   auditFilter = { userEmail: '', entityName: '', fromDate: '', toDate: '' };
 
+  private readonly auditActionLabels: Record<string, string> = {
+    insert: 'Tạo mới',
+    create: 'Tạo mới',
+    update: 'Cập nhật',
+    delete: 'Xóa',
+    seed: 'Khởi tạo dữ liệu',
+    approvalrevoked: 'Thu hồi phê duyệt',
+    markpaid: 'Xác nhận đã chi trả',
+    attendanceperiodlocked: 'Khóa kỳ chấm công',
+    attendanceperiodunlocked: 'Mở khóa kỳ chấm công',
+    chatmessagerecalled: 'Thu hồi tin nhắn',
+    aichatconfirmaction: 'Xác nhận hành động AI',
+    aichatcancelaction: 'Hủy hành động AI',
+    aiactionconfirm: 'Xác nhận hành động AI',
+    aiactioncancel: 'Hủy hành động AI',
+    payrollselfapproveoverride: 'Tự phê duyệt kỳ lương',
+    probationpassconverted: 'Chuyển chính thức thử việc',
+    probationextended: 'Gia hạn thử việc',
+    probationfailed: 'Đánh giá thử việc không đạt',
+    payrollemergencyunlock: 'Mở khóa kỳ lương khẩn cấp',
+    exporttaxdeclaration: 'Xuất bảng kê thuế TNCN',
+    exportinsurancesummary: 'Xuất tổng hợp BHXH',
+    exportbanktransfer: 'Xuất file chuyển khoản ngân hàng'
+  };
+
+  private readonly auditEntityLabels: Record<string, string> = {
+    systemsettings: 'Cấu hình hệ thống',
+    employee: 'Hồ sơ nhân viên',
+    employees: 'Hồ sơ nhân viên',
+    contract: 'Hợp đồng lao động',
+    contracts: 'Hợp đồng lao động',
+    approvalrequest: 'Đơn từ / phê duyệt',
+    approvalrequests: 'Đơn từ / phê duyệt',
+    approvalstep: 'Bước phê duyệt',
+    payslip: 'Phiếu lương',
+    payslips: 'Phiếu lương',
+    payrollperiod: 'Kỳ lương',
+    payrollperiods: 'Kỳ lương',
+    attendanceperiod: 'Kỳ chấm công',
+    attendanceperiods: 'Kỳ chấm công',
+    attendancelog: 'Dữ liệu chấm công',
+    user: 'Tài khoản người dùng',
+    users: 'Tài khoản người dùng',
+    role: 'Vai trò & phân quyền',
+    roles: 'Vai trò & phân quyền',
+    chatroom: 'Phòng trò chuyện',
+    chatroommember: 'Thành viên phòng chat',
+    chatmessage: 'Tin nhắn nội bộ',
+    chatmessages: 'Tin nhắn nội bộ',
+    worktask: 'Công việc',
+    aimessages: 'Hội thoại AI',
+    probationreviews: 'Đánh giá thử việc',
+    leavetypeconfigs: 'Loại nghỉ phép',
+    database: 'Cơ sở dữ liệu'
+  };
+
+  private readonly auditSettingGroupLabels: Record<string, string> = {
+    'company.profile': 'Thông tin doanh nghiệp',
+    'company.smtp': 'Cấu hình email (SMTP)',
+    'attendance.rules': 'Quy tắc chấm công',
+    'approval.workflowrules': 'Quy trình phê duyệt',
+    'payroll.rules': 'Cấu hình lương',
+    'automation.rules': 'Quy tắc tự động hóa',
+    'ai.settings': 'Cấu hình AI'
+  };
+
+  private readonly auditFieldLabels: Record<string, string> = {
+    id: 'Mã',
+    name: 'Tên',
+    fullname: 'Họ và tên',
+    employeecode: 'Mã nhân viên',
+    email: 'Email',
+    phone: 'Số điện thoại',
+    phonenumber: 'Số điện thoại',
+    status: 'Trạng thái',
+    isactive: 'Đang hoạt động',
+    createdat: 'Thời gian tạo',
+    updatedat: 'Thời gian cập nhật',
+    lastloginat: 'Đăng nhập gần nhất',
+    refreshtokenexpiry: 'Hạn phiên đăng nhập',
+    role: 'Vai trò',
+    rolecode: 'Mã vai trò',
+    rolename: 'Tên vai trò',
+    datascope: 'Phạm vi dữ liệu',
+    department: 'Phòng ban',
+    departmentid: 'Phòng ban',
+    departmentname: 'Phòng ban',
+    position: 'Chức vụ',
+    positionid: 'Chức vụ',
+    positionname: 'Chức vụ',
+    basesalary: 'Lương cơ bản',
+    insurancesalary: 'Lương đóng bảo hiểm',
+    salarytype: 'Hình thức lương',
+    probationrate: 'Tỷ lệ thử việc (%)',
+    hassocialinsurance: 'Tham gia BHXH',
+    hastaxcommitment08: 'Cam kết 08',
+    bankaccountno: 'Số tài khoản ngân hàng',
+    bankname: 'Ngân hàng',
+    taxcode: 'Mã số thuế',
+    socialinsuranceno: 'Số sổ BHXH',
+    hiredate: 'Ngày vào làm',
+    terminationdate: 'Ngày nghỉ việc',
+    employmenttype: 'Loại hình nhân sự',
+    allowances: 'Phụ cấp',
+    allowance: 'Phụ cấp',
+    bonus: 'Thưởng',
+    otherdeductions: 'Khấu trừ khác',
+    overtimehours: 'Giờ tăng ca',
+    salary: 'Lương',
+    netsalary: 'Thực lĩnh (Net)',
+    grosssalary: 'Tổng lương Gross',
+    pittax: 'Thuế TNCN',
+    bhxhemployee: 'BHXH người lao động',
+    bhyttemployee: 'BHYT người lao động',
+    bhtnemployee: 'BHTN người lao động',
+    notes: 'Ghi chú',
+    note: 'Ghi chú',
+    reason: 'Lý do',
+    title: 'Tiêu đề',
+    content: 'Nội dung',
+    message: 'Nội dung tin nhắn',
+    roomid: 'Phòng chat',
+    roomname: 'Tên phòng chat',
+    code: 'Mã',
+    contractcode: 'Mã hợp đồng',
+    periodcode: 'Mã kỳ lương',
+    year: 'Năm',
+    month: 'Tháng',
+    monthlabel: 'Kỳ',
+    description: 'Mô tả',
+    companyname: 'Tên công ty',
+    companyaddress: 'Địa chỉ công ty',
+    companyphone: 'Số điện thoại công ty',
+    companyemail: 'Email công ty',
+    companywebsite: 'Website công ty',
+    logourl: 'Logo',
+    host: 'Máy chủ (Host)',
+    port: 'Cổng (Port)',
+    username: 'Tên đăng nhập',
+    password: 'Mật khẩu',
+    fromemail: 'Email gửi đi',
+    fromname: 'Tên người gửi',
+    enablessl: 'Bật SSL/TLS',
+    providers: 'Danh sách nhà cung cấp AI',
+    providertype: 'Loại nhà cung cấp',
+    baseurl: 'Địa chỉ API',
+    encryptedapikey: 'API Key',
+    apikey: 'API Key',
+    chatmodel: 'Model chat',
+    agentmodel: 'Model agent',
+    fallbackmodel: 'Model dự phòng',
+    thinkinglevel: 'Mức suy luận',
+    priority: 'Độ ưu tiên',
+    lasttestedat: 'Lần kiểm tra gần nhất',
+    laststatus: 'Trạng thái kết nối',
+    executionmode: 'Chế độ thực thi',
+    enableautofailover: 'Tự động chuyển key dự phòng',
+    enabledskills: 'Kỹ năng AI đang bật',
+    dailylimitperuser: 'Giới hạn mỗi ngày/người dùng',
+    hoursperworkday: 'Giờ làm việc mỗi ngày',
+    holidays: 'Ngày nghỉ lễ',
+    workshifts: 'Ca làm việc',
+    lategraceminutes: 'Số phút đi muộn được phép',
+    probationdefaultrate: 'Tỷ lệ lương thử việc (%)',
+    otweekdayrate: 'Hệ số OT ngày thường (%)',
+    otweekendrate: 'Hệ số OT ngày nghỉ (%)',
+    otholidayrate: 'Hệ số OT ngày lễ (%)',
+    requiremultilevelapproval: 'Duyệt lương đa cấp',
+    allowancetemplates: 'Danh mục phụ cấp mẫu',
+    defaultamount: 'Số tiền mặc định',
+    istaxexempt: 'Miễn thuế',
+    socialinsurancerate: 'BHXH người lao động (%)',
+    healthinsurancerate: 'BHYT người lao động (%)',
+    unemploymentinsurancerate: 'BHTN người lao động (%)',
+    socialinsurancecap: 'Trần BHXH/BHYT',
+    unemploymentinsurancecap: 'Trần BHTN',
+    personaldeduction: 'Giảm trừ bản thân',
+    dependentdeduction: 'Giảm trừ người phụ thuộc',
+    flattaxthreshold: 'Ngưỡng thuế vãng lai',
+    flattaxrate: 'Thuế vãng lai (%)',
+    taxbrackets: 'Biểu thuế lũy tiến',
+    from: 'Từ mức',
+    to: 'Đến mức',
+    rate: 'Thuế suất (%)',
+    contractalertdays: 'Nhắc hết hạn hợp đồng (ngày)',
+    probationreviewalertdaysbefore: 'Nhắc đánh giá thử việc trước (ngày)',
+    dailyjobhour: 'Giờ chạy job sáng',
+    autodisableaccountonresign: 'Tự khóa tài khoản khi nghỉ việc',
+    forcechangepasswordfirstlogin: 'Ép đổi mật khẩu lần đầu',
+    workflowrules: 'Quy tắc luồng phê duyệt',
+    autotriggerrules: 'Quy tắc tự động kích hoạt',
+    formfieldrules: 'Quy tắc trường biểu mẫu',
+    approvers: 'Người phê duyệt',
+    steps: 'Các bước phê duyệt',
+    order: 'Thứ tự',
+    isrequired: 'Bắt buộc',
+    isenabled: 'Đang bật'
+  };
+
+  readonly auditDiffRows = computed<AuditDiffRow[]>(() => this.buildAuditDiff(this.selectedAuditLog()));
+  readonly auditRowSummaries = computed(() => {
+    const summaries = new Map<number, string>();
+    for (const log of this.auditLogs()) {
+      const rows = this.buildAuditDiff(log);
+      if (rows.length === 0) {
+        summaries.set(log.id, (log.action || '').toLowerCase() === 'update'
+          ? 'Không có thay đổi giá trị hiển thị'
+          : 'Không có chi tiết thay đổi');
+        continue;
+      }
+      const labels = [...new Set(rows.map((row) => row.label))];
+      const preview = labels.slice(0, 2).map((label) => label.length > 44 ? label.slice(0, 41) + '…' : label).join('; ');
+      summaries.set(log.id, `${rows.length} thay đổi: ${preview}${labels.length > 2 ? '; …' : ''}`);
+    }
+    return summaries;
+  });
+
   readonly aiSettings = signal<AiGeneralSettings>({
     executionMode: 'AskBeforeWrite',
     enableAutoFailover: true,
@@ -1961,6 +2429,14 @@ export class SystemSettingsComponent implements OnInit {
   };
 
   ngOnInit(): void {
+    const auditOnly = this.route.snapshot.data['auditOnly'] === true;
+    this.auditOnly.set(auditOnly);
+    if (auditOnly) {
+      this.activeTab.set('automation');
+      this.loading.set(false);
+      this.loadAuditLogs(true);
+      return;
+    }
     const role = this.authService.userRole();
     if (role === 'Accountant' || role === 'CB') {
       this.activeTab.set('taxPolicies');
@@ -1981,7 +2457,6 @@ export class SystemSettingsComponent implements OnInit {
     if (tab === 'rbac' && this.roles().length === 0) this.loadRoles();
     if (tab === 'attendance' && this.offices().length === 0) this.loadOffices();
     if (tab === 'leaveTypes') this.loadAdminLeaveTypes();
-    if (tab === 'automation' && this.auditLogs().length === 0) this.loadAuditLogs();
     if (tab === 'taxPolicies') this.loadTaxPolicies();
   }
 
@@ -2126,7 +2601,10 @@ export class SystemSettingsComponent implements OnInit {
 
   cloneCurrentTaxPolicy(): void {
     const cur = this.taxPolicies()[0];
-    if (!cur) return;
+    if (!cur) {
+      this.resetTaxPolicyForm();
+      return;
+    }
     this.taxPolicyForm = {
       versionName: `${cur.versionName}-Copy`,
       effectiveFrom: new Date().toISOString().slice(0, 10),
@@ -2137,11 +2615,11 @@ export class SystemSettingsComponent implements OnInit {
       lunchAllowanceTaxFreeCap: cur.lunchAllowanceTaxFreeCap,
       phoneAllowanceTaxFreeCap: cur.phoneAllowanceTaxFreeCap,
       socialInsuranceCap: cur.socialInsuranceCap,
-      unemploymentInsuranceCap: cur.unemploymentInsuranceCap,
-      taxBracketsJson: cur.taxBracketsJson,
-      employeeRatesJson: cur.employeeRatesJson,
-      employerRatesJson: cur.employerRatesJson
+      unemploymentInsuranceCap: cur.unemploymentInsuranceCap
     };
+    this.taxBracketRows = this.parseTaxBrackets(cur.taxBracketsJson);
+    this.taxEmployeeRates = this.parseEmployeeRates(cur.employeeRatesJson);
+    this.taxEmployerRates = this.parseEmployerRates(cur.employerRatesJson);
   }
 
   submitCreateTaxPolicy(): void {
@@ -2149,8 +2627,13 @@ export class SystemSettingsComponent implements OnInit {
       this.toastService.show('Thiếu thông tin', 'Vui lòng nhập tên phiên bản chính sách.', 'warning');
       return;
     }
+    const validationError = this.validateTaxPolicyForm();
+    if (validationError) {
+      this.toastService.show('Chính sách chưa hợp lệ', validationError, 'warning');
+      return;
+    }
     this.saving.set(true);
-    this.taxPolicyService.createPolicy(this.taxPolicyForm).subscribe({
+    this.taxPolicyService.createPolicy(this.buildTaxPolicyPayload()).subscribe({
       next: (res) => {
         this.saving.set(false);
         if (res.success) {
@@ -2164,6 +2647,180 @@ export class SystemSettingsComponent implements OnInit {
         this.toastService.show('Lỗi', err?.error?.message || 'Không thể tạo chính sách.', 'danger');
       }
     });
+  }
+
+  taxBracketsFor(policy: TaxInsurancePolicyItem): TaxBracketFormRow[] {
+    return this.parseTaxBrackets(policy.taxBracketsJson);
+  }
+
+  taxEmployeeRatesFor(policy: TaxInsurancePolicyItem): EmployeeRateForm {
+    return this.parseEmployeeRates(policy.employeeRatesJson);
+  }
+
+  taxEmployerRatesFor(policy: TaxInsurancePolicyItem): EmployerRateForm {
+    return this.parseEmployerRates(policy.employerRatesJson);
+  }
+
+  addTaxBracketRow(): void {
+    const last = [...this.taxBracketRows].sort((a, b) => Number(a.from) - Number(b.from)).at(-1);
+    const from = last?.to ?? (last ? Number(last.from) + 1_000_000 : 0);
+    this.taxBracketRows.push({ from, to: null, ratePercent: 0 });
+  }
+
+  removeTaxBracketRow(index: number): void {
+    this.taxBracketRows.splice(index, 1);
+  }
+
+  private resetTaxPolicyForm(): void {
+    this.taxPolicyForm = {
+      versionName: '',
+      effectiveFrom: new Date().toISOString().slice(0, 10),
+      personalDeduction: 11_000_000,
+      dependentDeduction: 4_400_000,
+      flatTaxThreshold: 2_000_000,
+      flatTaxRate: 10,
+      lunchAllowanceTaxFreeCap: 730_000,
+      phoneAllowanceTaxFreeCap: 500_000,
+      socialInsuranceCap: 46_800_000,
+      unemploymentInsuranceCap: 99_200_000
+    };
+    this.taxBracketRows = defaultTaxBracketRows();
+    this.taxEmployeeRates = defaultTaxEmployeeRates();
+    this.taxEmployerRates = defaultTaxEmployerRates();
+  }
+
+  private parseTaxBrackets(raw?: string): TaxBracketFormRow[] {
+    const parsed = this.parseAuditValue(raw);
+    if (!Array.isArray(parsed)) return defaultTaxBracketRows();
+    const rows: TaxBracketFormRow[] = [];
+    for (const item of parsed) {
+      if (!isAuditRecord(item)) continue;
+      const from = this.toTaxNumber(this.auditProp(item, 'MinIncome')) ?? this.toTaxNumber(this.auditProp(item, 'from')) ?? 0;
+      const to = this.toTaxNumber(this.auditProp(item, 'MaxIncome') ?? this.auditProp(item, 'to'));
+      const rawRate = this.toTaxNumber(this.auditProp(item, 'Rate')) ?? this.toTaxNumber(this.auditProp(item, 'rate')) ?? 0;
+      const ratePercent = rawRate <= 1 ? rawRate * 100 : rawRate;
+      if (!Number.isFinite(from) || !Number.isFinite(ratePercent)) continue;
+      rows.push({ from, to, ratePercent });
+    }
+    if (rows.length === 0) return defaultTaxBracketRows();
+    return rows.sort((a, b) => a.from - b.from);
+  }
+
+  private parseEmployeeRates(raw?: string): EmployeeRateForm {
+    const parsed = this.parseAuditValue(raw);
+    const defaults = defaultTaxEmployeeRates();
+    if (!isAuditRecord(parsed)) return defaults;
+    return {
+      bhxh: this.taxRateToPercent(this.auditProp(parsed, 'bhxh'), defaults.bhxh),
+      bhyt: this.taxRateToPercent(this.auditProp(parsed, 'bhyt'), defaults.bhyt),
+      bhtn: this.taxRateToPercent(this.auditProp(parsed, 'bhtn'), defaults.bhtn)
+    };
+  }
+
+  private parseEmployerRates(raw?: string): EmployerRateForm {
+    const parsed = this.parseAuditValue(raw);
+    const defaults = defaultTaxEmployerRates();
+    if (!isAuditRecord(parsed)) return defaults;
+    return {
+      bhxh: this.taxRateToPercent(this.auditProp(parsed, 'bhxh'), defaults.bhxh),
+      bhyt: this.taxRateToPercent(this.auditProp(parsed, 'bhyt'), defaults.bhyt),
+      bhtn: this.taxRateToPercent(this.auditProp(parsed, 'bhtn'), defaults.bhtn),
+      unionFee: this.taxRateToPercent(this.auditProp(parsed, 'unionFee'), defaults.unionFee)
+    };
+  }
+
+  private taxRateToPercent(value: unknown, fallback: number): number {
+    const parsed = this.toTaxNumber(value);
+    if (parsed === null) return fallback;
+    return parsed <= 1 ? parsed * 100 : parsed;
+  }
+
+  private toTaxNumber(value: unknown): number | null {
+    if (value === null || value === undefined || value === '') return null;
+    const parsed = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  private isBlankTaxValue(value: unknown): boolean {
+    return value === null || value === undefined || String(value).trim() === '';
+  }
+
+  private validateTaxPolicyForm(): string | null {
+    const rows = [...this.taxBracketRows]
+      .map((row) => ({
+        from: this.toTaxNumber(row.from),
+        to: this.isBlankTaxValue(row.to) ? null : this.toTaxNumber(row.to),
+        ratePercent: this.toTaxNumber(row.ratePercent)
+      }))
+      .sort((a, b) => (a.from ?? 0) - (b.from ?? 0));
+
+    if (rows.length === 0) return 'Biểu thuế lũy tiến cần ít nhất 1 bậc.';
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
+      if (row.from === null || row.from < 0) return `Bậc ${index + 1}: mức "Từ" không hợp lệ.`;
+      if (row.ratePercent === null || row.ratePercent < 0 || row.ratePercent > 100) {
+        return `Bậc ${index + 1}: thuế suất phải trong khoảng 0–100%.`;
+      }
+      if (row.to !== null && row.to <= row.from) return `Bậc ${index + 1}: mức "Đến" phải lớn hơn mức "Từ".`;
+      if (index === 0 && row.from !== 0) return 'Bậc đầu tiên phải bắt đầu từ 0 VNĐ.';
+      if (index > 0) {
+        const previous = rows[index - 1];
+        if (previous.to === null) return 'Chỉ bậc cuối cùng được để trống "Đến".';
+        if (previous.to !== row.from) {
+          return 'Các bậc thuế phải liên tục: mức "Từ" của bậc sau phải bằng mức "Đến" của bậc trước.';
+        }
+      }
+    }
+    if (rows[rows.length - 1].to !== null) return 'Bậc cuối cùng phải để trống "Đến" (không giới hạn).';
+
+    const rateFields: Array<[string, number]> = [
+      ['BHXH người lao động', this.taxEmployeeRates.bhxh],
+      ['BHYT người lao động', this.taxEmployeeRates.bhyt],
+      ['BHTN người lao động', this.taxEmployeeRates.bhtn],
+      ['BHXH doanh nghiệp', this.taxEmployerRates.bhxh],
+      ['BHYT doanh nghiệp', this.taxEmployerRates.bhyt],
+      ['BHTN doanh nghiệp', this.taxEmployerRates.bhtn],
+      ['Công đoàn doanh nghiệp', this.taxEmployerRates.unionFee]
+    ];
+    for (const [label, value] of rateFields) {
+      const parsed = this.toTaxNumber(value);
+      if (parsed === null || parsed < 0 || parsed > 100) return `${label} phải trong khoảng 0–100%.`;
+    }
+    return null;
+  }
+
+  private buildTaxPolicyPayload(): Record<string, unknown> {
+    const sorted = [...this.taxBracketRows].sort((a, b) => Number(a.from) - Number(b.from));
+    let previousRate = 0;
+    let quickSubtract = 0;
+    const brackets = sorted.map((row, index) => {
+      const from = Number(row.from);
+      const rate = Number(row.ratePercent) / 100;
+      if (index > 0) quickSubtract += from * (rate - previousRate);
+      previousRate = rate;
+      return {
+        MinIncome: from,
+        MaxIncome: this.isBlankTaxValue(row.to) ? null : Number(row.to),
+        Rate: rate,
+        QuickSubtract: Math.round(quickSubtract)
+      };
+    });
+
+    return {
+      ...this.taxPolicyForm,
+      taxBracketsJson: JSON.stringify(brackets),
+      employeeRatesJson: JSON.stringify({
+        bhxh: Number(this.taxEmployeeRates.bhxh) / 100,
+        bhyt: Number(this.taxEmployeeRates.bhyt) / 100,
+        bhtn: Number(this.taxEmployeeRates.bhtn) / 100
+      }),
+      employerRatesJson: JSON.stringify({
+        bhxh: Number(this.taxEmployerRates.bhxh) / 100,
+        bhyt: Number(this.taxEmployerRates.bhyt) / 100,
+        bhtn: Number(this.taxEmployerRates.bhtn) / 100,
+        unionFee: Number(this.taxEmployerRates.unionFee) / 100
+      })
+    };
   }
 
   loadAllSettings(): void {
@@ -2425,6 +3082,7 @@ export class SystemSettingsComponent implements OnInit {
     CashAdvance: { steps: ['DirectManager', 'CB'], autoCcRoles: [] },
     Recruitment: { steps: ['DirectManager', 'HR', 'SuperAdmin'], autoCcRoles: [] },
     Resignation: { steps: ['DirectManager', 'HR', 'SuperAdmin'], autoCcRoles: [] },
+    ProfileUpdate: { steps: ['HR'], autoCcRoles: [] },
     Purchase: { steps: ['DirectManager', 'CB'], autoCcRoles: [] },
     General: { steps: ['DirectManager'], autoCcRoles: [] }
   };
@@ -2441,6 +3099,7 @@ export class SystemSettingsComponent implements OnInit {
     CashAdvance: 'Tạm ứng tiền mặt',
     Recruitment: 'Đề xuất tuyển dụng',
     Resignation: 'Đơn xin nghỉ việc',
+    ProfileUpdate: 'Cập nhật hồ sơ cá nhân',
     Purchase: 'Đề xuất mua sắm',
     General: 'Đề xuất chung'
   };
@@ -2462,6 +3121,12 @@ export class SystemSettingsComponent implements OnInit {
         autoCcRoles: tpl.autoCcRoles ? [...tpl.autoCcRoles] : [...def.autoCcRoles]
       };
     });
+    if (!this.approval.templates.some((tpl) => tpl.requestType === 'ProfileUpdate')) {
+      this.approval.templates.push({
+        requestType: 'ProfileUpdate', isEnabled: true,
+        steps: ['HR'], autoCcRoles: [], formFields: []
+      } as typeof this.approval.templates[number]);
+    }
     if (this.approval.templates.length > 0 && !this.approval.templates.some((t) => t.requestType === this.selectedTemplateType())) {
       this.selectedTemplateType.set(this.approval.templates[0].requestType);
     }
@@ -2671,6 +3336,370 @@ export class SystemSettingsComponent implements OnInit {
     this.auditPageSize.set(Number(size) || 10);
     this.auditPage.set(1);
     this.loadAuditLogs();
+  }
+
+  auditActionLabel(action?: string): string {
+    if (!action) return 'Không xác định';
+    return this.lookupAuditLabel(this.auditActionLabels, action) ?? this.humanizeAuditKey(action);
+  }
+
+  auditActionVariant(action?: string): 'success' | 'danger' | 'warning' | 'info' {
+    const key = (action ?? '').toLowerCase();
+    if (key === 'insert' || key === 'create') return 'success';
+    if (key === 'delete') return 'danger';
+    if (/(override|revoke|failed|unlock|recall|emergency)/.test(key)) return 'warning';
+    return 'info';
+  }
+
+  auditEntityLabel(log: AuditLogItem): string {
+    const entityKey = (log.entityName ?? '').toLowerCase();
+    if (entityKey === 'systemsettings') {
+      return this.lookupAuditLabel(this.auditSettingGroupLabels, log.entityId) ?? 'Cấu hình hệ thống';
+    }
+    const label = this.lookupAuditLabel(this.auditEntityLabels, log.entityName) ?? this.humanizeAuditKey(log.entityName);
+    const name = this.extractAuditEntityName(log);
+    return name ? `${label} · ${name}` : `${label} #${log.entityId ?? '—'}`;
+  }
+
+  private lookupAuditLabel(labels: Record<string, string>, key?: string): string | undefined {
+    if (!key) return undefined;
+    return labels[key.trim().toLowerCase()];
+  }
+
+  private extractAuditEntityName(log: AuditLogItem): string | null {
+    for (const raw of [log.newValues, log.oldValues]) {
+      const parsed = this.parseAuditValue(raw);
+      if (!isAuditRecord(parsed)) continue;
+      for (const key of ['fullName', 'periodCode', 'contractCode', 'roleName', 'roomName', 'title', 'name', 'code']) {
+        const value = this.auditProp(parsed, key);
+        if (value !== undefined && value !== null && String(value).trim()) return String(value).trim();
+      }
+    }
+    return null;
+  }
+
+  private buildAuditDiff(log: AuditLogItem | null): AuditDiffRow[] {
+    if (!log) return [];
+    const oldValue = this.parseAuditValue(log.oldValues);
+    const newValue = this.parseAuditValue(log.newValues);
+    if (oldValue === undefined && newValue === undefined) return [];
+
+    const rows: RawAuditDiff[] = [];
+    const action = (log.action ?? '').toLowerCase();
+    const isCreateOrDelete = action === 'insert' || action === 'create' || action === 'delete';
+    if (oldValue === undefined) {
+      this.collectAuditOneSided(newValue, [], rows, 'added');
+    } else if (newValue === undefined) {
+      this.collectAuditOneSided(oldValue, [], rows, 'removed');
+    } else {
+      this.collectAuditDiff(oldValue, newValue, [], rows, !isCreateOrDelete);
+    }
+
+    return rows.slice(0, 80).map((row) => ({
+      label: row.labels.filter(Boolean).join(' › ') || 'Giá trị',
+      oldValue: row.oldValue,
+      newValue: row.newValue,
+      changeType: row.changeType
+    }));
+  }
+
+  private parseAuditValue(raw?: string): unknown {
+    if (raw === undefined || raw === null) return undefined;
+    const text = raw.trim();
+    if (!text) return undefined;
+    try {
+      const parsed = JSON.parse(text);
+      return parsed === null ? undefined : parsed;
+    } catch {
+      return text;
+    }
+  }
+
+  private collectAuditDiff(
+    oldValue: unknown,
+    newValue: unknown,
+    labels: string[],
+    rows: RawAuditDiff[],
+    partial: boolean,
+    sensitive = false
+  ): void {
+    if (rows.length >= 80 || oldValue === newValue) return;
+    if (oldValue === undefined) {
+      if (!partial) this.collectAuditOneSided(newValue, labels, rows, 'added', sensitive);
+      return;
+    }
+    if (newValue === undefined) {
+      if (!partial) this.collectAuditOneSided(oldValue, labels, rows, 'removed', sensitive);
+      return;
+    }
+    if (isAuditRecord(oldValue) && isAuditRecord(newValue)) {
+      const keys = new Set([...Object.keys(oldValue), ...Object.keys(newValue)]);
+      for (const key of keys) {
+        if (rows.length >= 80) return;
+        const hasOld = Object.prototype.hasOwnProperty.call(oldValue, key);
+        const hasNew = Object.prototype.hasOwnProperty.call(newValue, key);
+        const childLabels = [...labels, this.auditFieldLabel(key)];
+        const childSensitive = sensitive || this.isSensitiveAuditKey(key);
+        if (!hasOld) {
+          if (!partial) this.collectAuditOneSided(newValue[key], childLabels, rows, 'added', childSensitive);
+          continue;
+        }
+        if (!hasNew) {
+          if (!partial) this.collectAuditOneSided(oldValue[key], childLabels, rows, 'removed', childSensitive);
+          continue;
+        }
+        this.collectAuditDiff(oldValue[key], newValue[key], childLabels, rows, partial, childSensitive);
+      }
+      return;
+    }
+    if (Array.isArray(oldValue) && Array.isArray(newValue)) {
+      this.collectAuditArrayDiff(oldValue, newValue, labels, rows, partial, sensitive);
+      return;
+    }
+    if (sensitive) {
+      rows.push({ labels, oldValue: 'Đã ẩn (bảo mật)', newValue: 'Đã ẩn (bảo mật)', changeType: 'changed' });
+      return;
+    }
+    const oldText = this.formatAuditValue(oldValue);
+    const newText = this.formatAuditValue(newValue);
+    if (oldText !== newText) rows.push({ labels, oldValue: oldText, newValue: newText, changeType: 'changed' });
+  }
+
+  private collectAuditOneSided(
+    value: unknown,
+    labels: string[],
+    rows: RawAuditDiff[],
+    changeType: 'added' | 'removed',
+    sensitive = false
+  ): void {
+    if (rows.length >= 80) return;
+    if (sensitive) {
+      rows.push({
+        labels,
+        oldValue: changeType === 'removed' ? 'Đã ẩn (bảo mật)' : '—',
+        newValue: changeType === 'added' ? 'Đã ẩn (bảo mật)' : '—',
+        changeType
+      });
+      return;
+    }
+    if (isAuditRecord(value)) {
+      for (const [key, child] of Object.entries(value)) {
+        if (rows.length >= 80) return;
+        this.collectAuditOneSided(
+          child,
+          [...labels, this.auditFieldLabel(key)],
+          rows,
+          changeType,
+          this.isSensitiveAuditKey(key)
+        );
+      }
+      return;
+    }
+    const text = this.formatAuditValue(value);
+    rows.push({
+      labels,
+      oldValue: changeType === 'removed' ? text : '—',
+      newValue: changeType === 'added' ? text : '—',
+      changeType
+    });
+  }
+
+  private collectAuditArrayDiff(
+    oldItems: unknown[],
+    newItems: unknown[],
+    labels: string[],
+    rows: RawAuditDiff[],
+    partial: boolean,
+    sensitive = false
+  ): void {
+    if (JSON.stringify(oldItems) === JSON.stringify(newItems)) return;
+    if (sensitive) {
+      rows.push({
+        labels,
+        oldValue: 'Đã ẩn (bảo mật)',
+        newValue: 'Đã ẩn (bảo mật)',
+        changeType: 'changed'
+      });
+      return;
+    }
+
+    const identityKey = this.auditIdentityKey([oldItems, newItems]);
+    if (identityKey) {
+      const oldMap = new Map<string, unknown>();
+      for (const item of oldItems) {
+        if (!isAuditRecord(item)) continue;
+        oldMap.set(String(this.auditProp(item, identityKey)), item);
+      }
+      const newMap = new Map<string, unknown>();
+      for (const item of newItems) {
+        if (!isAuditRecord(item)) continue;
+        newMap.set(String(this.auditProp(item, identityKey)), item);
+      }
+      for (const [id, item] of oldMap) {
+        if (!newMap.has(id)) {
+          rows.push({
+            labels: [...labels, this.auditItemLabel(item)],
+            oldValue: this.auditItemSummary(item),
+            newValue: '—',
+            changeType: 'removed'
+          });
+        }
+      }
+      for (const [id, item] of newMap) {
+        if (!oldMap.has(id)) {
+          rows.push({
+            labels: [...labels, this.auditItemLabel(item)],
+            oldValue: '—',
+            newValue: this.auditItemSummary(item),
+            changeType: 'added'
+          });
+        }
+      }
+      for (const [id, oldItem] of oldMap) {
+        const newItem = newMap.get(id);
+        if (newItem !== undefined) {
+          this.collectAuditDiff(
+            oldItem,
+            newItem,
+            [...labels, this.auditItemLabel(oldItem)],
+            rows,
+            partial
+          );
+        }
+      }
+      return;
+    }
+
+    rows.push({
+      labels,
+      oldValue: this.formatAuditValue(oldItems),
+      newValue: this.formatAuditValue(newItems),
+      changeType: 'changed'
+    });
+  }
+
+  private auditIdentityKey(arrays: unknown[][]): string | null {
+    const combined = arrays.flat();
+    if (combined.length === 0 || !combined.every(isAuditRecord)) return null;
+    const candidates = ['name', 'fullName', 'roleName', 'roleCode', 'code', 'id', 'email', 'key'];
+    for (const candidate of candidates) {
+      const hasCandidate = combined.every((item) =>
+        Object.keys(item).some((key) => key.toLowerCase() === candidate.toLowerCase())
+      );
+      if (!hasCandidate) continue;
+      let unique = true;
+      for (const array of arrays) {
+        if (array.length === 0) continue;
+        const values = array.map((item) =>
+          isAuditRecord(item) ? String(this.auditProp(item, candidate) ?? '') : ''
+        );
+        if (values.some((value) => !value) || new Set(values).size !== values.length) {
+          unique = false;
+          break;
+        }
+      }
+      if (unique) return candidate;
+    }
+    return null;
+  }
+
+  private auditItemLabel(item: unknown): string {
+    if (isAuditRecord(item)) {
+      for (const key of ['name', 'fullName', 'roleName', 'title', 'code', 'roleCode', 'email']) {
+        const value = this.auditProp(item, key);
+        if (value !== undefined && value !== null && String(value).trim()) return String(value).trim();
+      }
+      const id = this.auditProp(item, 'id');
+      if (id !== undefined && id !== null && String(id).trim()) return `#${id}`;
+    }
+    return 'Mục dữ liệu';
+  }
+
+  private auditItemSummary(item: unknown): string {
+    if (!isAuditRecord(item)) return this.formatAuditValue(item);
+    const parts: string[] = [];
+    for (const key of ['name', 'fullName', 'roleName', 'title', 'code', 'roleCode', 'providerType', 'email', 'id']) {
+      const value = this.auditProp(item, key);
+      if (value === undefined || value === null || !String(value).trim()) continue;
+      parts.push(key.toLowerCase() === 'id' ? `#${value}` : String(value).trim());
+      if (parts.length >= 2) break;
+    }
+    return parts.length ? parts.join(' · ') : this.truncateAuditText(JSON.stringify(item));
+  }
+
+  private auditProp(record: Record<string, unknown>, key: string): unknown {
+    if (Object.prototype.hasOwnProperty.call(record, key)) return record[key];
+    const lower = key.toLowerCase();
+    const actualKey = Object.keys(record).find((candidate) => candidate.toLowerCase() === lower);
+    return actualKey ? record[actualKey] : undefined;
+  }
+
+  private auditFieldLabel(key: string): string {
+    return this.lookupAuditLabel(this.auditFieldLabels, key) ?? this.humanizeAuditKey(key);
+  }
+
+  private humanizeAuditKey(key?: string): string {
+    if (!key) return 'Không xác định';
+    return key
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/[_-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^./, (char) => char.toUpperCase());
+  }
+
+  private isSensitiveAuditKey(key?: string): boolean {
+    const normalized = (key ?? '').toLowerCase();
+    return normalized.includes('password')
+      || normalized.includes('secret')
+      || normalized.includes('apikey')
+      || normalized.includes('api_key')
+      || normalized.includes('encrypted')
+      || normalized === 'token'
+      || normalized === 'accesstoken'
+      || normalized === 'refreshtoken';
+  }
+
+  private formatAuditValue(value: unknown, sensitive = false): string {
+    if (sensitive) return 'Đã ẩn (bảo mật)';
+    if (value === null || value === undefined) return '—';
+    if (typeof value === 'boolean') return value ? 'Có' : 'Không';
+    if (typeof value === 'number') return String(value);
+    if (typeof value === 'string') {
+      const text = value.trim();
+      if (!text) return '(Trống)';
+      if (['[REDACTED]', '********', '[MASKED]'].includes(text)) return 'Đã ẩn (bảo mật)';
+      if (/^\d{4}-\d{2}-\d{2}T/.test(text)) {
+        const date = new Date(text);
+        if (!Number.isNaN(date.getTime())) {
+          return date.toLocaleString('vi-VN', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit'
+          });
+        }
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+        const [year, month, day] = text.split('-');
+        return `${day}/${month}/${year}`;
+      }
+      return this.truncateAuditText(text);
+    }
+    if (Array.isArray(value)) {
+      if (value.length === 0) return '—';
+      return value
+        .map((item) => isAuditRecord(item) ? this.auditItemSummary(item) : this.formatAuditValue(item))
+        .join('; ');
+    }
+    if (isAuditRecord(value)) return this.truncateAuditText(JSON.stringify(value));
+    return String(value);
+  }
+
+  private truncateAuditText(text: string, maxLength = 180): string {
+    return text.length > maxLength ? text.slice(0, maxLength - 1) + '…' : text;
   }
 
   formatJson(raw?: string): string {

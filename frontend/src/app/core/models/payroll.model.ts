@@ -15,6 +15,7 @@ export interface PayrollPeriodItem {
   closedAt?: string;
   payslipCount: number;
   totalNetSalary: number;
+  totalGrossSalary?: number;
   periodType?: 'Monthly' | 'Bonus' | string;
 }
 
@@ -60,6 +61,9 @@ export interface PayslipItem {
   notes?: string;
   feedbackJson?: string;
   hasOpenFeedback?: boolean;
+  autoNetSalary?: number | null;
+  netSalaryOverride?: number | null;
+  netSalaryOverrideReason?: string | null;
 }
 
 export interface PayslipFeedbackMessage {
@@ -69,4 +73,3 @@ export interface PayslipFeedbackMessage {
   message: string;
   createdAt: string;
 }
-
