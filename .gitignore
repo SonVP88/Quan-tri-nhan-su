@@ -29,6 +29,10 @@ frontend/.angular/
 npm-debug.log*
 yarn-error.log*
 
+# Backend & Frontend Test Projects / Specs
+backend/QTNSHRM.Tests/
+**/*.spec.ts
+
 # Playwright E2E Tests & Reports
 frontend/e2e/
 frontend/playwright.config.ts
