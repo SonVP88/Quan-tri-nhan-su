@@ -1,16 +1,16 @@
-import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, HostListener, Input, OnDestroy, Output } from '@angular/core';
 import { LucideAngularModule, X } from 'lucide-angular';
+import { isTopOverlay, trackOverlay } from '../utils/overlay-stack';
 
 @Component({
   selector: 'lark-drawer',
   standalone: true,
-  imports: [CommonModule, LucideAngularModule],
+  imports: [LucideAngularModule],
   template: `
     @if (open) {
       <div class="fixed inset-0 bg-black/30 backdrop-blur-[1px] z-50 flex justify-end" (click)="closed.emit()">
         <div
-          class="bg-lark-surface h-full border-l border-lark-border shadow-sm flex flex-col w-full transition-transform duration-200"
+          role="dialog" aria-modal="true" [attr.aria-label]="title" class="bg-lark-surface h-full border-l border-lark-border shadow-sm flex flex-col w-full transition-transform duration-200"
           [style.max-width]="size"
           (click)="$event.stopPropagation()"
         >
@@ -40,12 +40,24 @@ import { LucideAngularModule, X } from 'lucide-angular';
     }
   `
 })
-export class LarkDrawerComponent {
+export class LarkDrawerComponent implements OnDestroy {
   readonly XIcon = X;
-  @Input() open = false;
+  open = false;
+  @Input('open') set openInput(value: boolean) {
+    this.open = value;
+    trackOverlay(this, value);
+  }
   @Input() title = '';
   @Input() subtitle = '';
   @Input() size: '520px' | '640px' | '720px' = '520px';
   @Output() closed = new EventEmitter<void>();
-}
 
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.open && isTopOverlay(this)) this.closed.emit();
+  }
+
+  ngOnDestroy(): void {
+    trackOverlay(this, false);
+  }
+}

@@ -9,11 +9,55 @@ import { PreFlightCheckResult, TaxPolicyService } from '../../core/services/tax-
 import { ToastService } from '../../core/services/toast.service';
 import { PayrollPeriodItem, PayslipFeedbackMessage, PayslipItem } from '../../core/models/payroll.model';
 import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModalComponent, LarkSkeletonComponent } from '../../shared/lark-ui';
+import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
+
+interface PreFlightPerson {
+  code: string;
+  name: string;
+  detail?: string;
+}
+
+interface PreFlightGroup {
+  key: string;
+  label: string;
+  people: PreFlightPerson[];
+}
+
+interface PreFlightSection {
+  key: 'blocking' | 'warning';
+  title: string;
+  total: number;
+  groups: PreFlightGroup[];
+}
+
+/** Gom các thông báo "MÃ (Họ tên): nội dung" có cùng nội dung; số liệu riêng từng người được tách ra `detail`. */
+function groupPreFlightMessages(section: string, messages: string[]): PreFlightGroup[] {
+  const groups = new Map<string, PreFlightGroup>();
+  for (const message of messages) {
+    const match = /^(\S+) \((.*?)\): (.+)$/.exec(message);
+    let label = (match ? match[3] : message).replace(/\.$/, '');
+    let detail: string | undefined;
+    if (match) {
+      const negative = /^(Thực lĩnh bị âm) \((.+)\)$/.exec(label);
+      const change = /^(Thực lĩnh biến động) (\S+%) (so với tháng trước)$/.exec(label);
+      if (negative) [, label, detail] = negative;
+      else if (change) {
+        label = `${change[1]} lớn ${change[3]}`;
+        detail = change[2];
+      }
+    }
+    const key = `${section}:${label}`;
+    const group = groups.get(key) ?? { key, label, people: [] };
+    if (match) group.people.push({ code: match[1], name: match[2], detail });
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
 
 @Component({
   selector: 'app-payroll-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkDrawerComponent, LarkModalComponent, LarkSkeletonComponent],
+  imports: [StatusTranslatePipe, CommonModule, FormsModule, RouterLink, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkDrawerComponent, LarkModalComponent, LarkSkeletonComponent],
   template: `
     <div class="space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -34,13 +78,13 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
               {{ openFeedbackCount() }} thắc mắc chưa giải đáp
             </span>
           }
-          @if (isAccountingTeam() && (period()?.status === 'Approved' || period()?.status === 'Paid' || period()?.status === 'TaxFiled')) {
+          @if (canUsePayroll() && (period()?.status === 'Approved' || period()?.status === 'Paid' || period()?.status === 'TaxFiled')) {
             <lark-button variant="secondary" (click)="exportAccountingBankTransfer()">
               <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
-              Xuất File Ngân hàng
+              Xuất tệp Ngân hàng
             </lark-button>
           }
-          @if (isAccountingTeam() && (period()?.status === 'Paid' || period()?.status === 'TaxFiled')) {
+          @if (canUsePayroll() && (period()?.status === 'Paid' || period()?.status === 'TaxFiled')) {
             <lark-button variant="secondary" (click)="exportTaxDeclaration()">
               <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
               Xuất Bảng kê Thuế TNCN
@@ -54,13 +98,13 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
             <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
             Xuất Excel (.xlsx)
           </lark-button>
-          @if (isAccountingTeam() && !isLocked()) {
+          @if (canManagePayroll() && !isLocked()) {
             <lark-button variant="secondary" [loading]="calculating()" (click)="recalculateAll()">
               <lucide-icon [img]="CalcIcon" class="w-4 h-4"></lucide-icon>
               Tính lại toàn bộ
             </lark-button>
           }
-          @if (isAccountingTeam() && period()?.status === 'Calculated' && payslips().length > 0) {
+          @if (canManagePayroll() && period()?.status === 'Calculated' && payslips().length > 0) {
             <lark-button variant="primary" [loading]="acting()" [disabled]="acting() || !!(preFlight() && !preFlight()!.canSubmit)" (click)="submitForApproval()">
               <lucide-icon [img]="SubmitIcon" class="w-4 h-4"></lucide-icon>
               Trình duyệt
@@ -72,24 +116,24 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
           @if (canApprovePayroll() && period()?.status === 'PendingApproval') {
             <lark-button variant="danger" [loading]="acting()" (click)="openRejectModal()">
               <lucide-icon [img]="RejectIcon" class="w-4 h-4"></lucide-icon>
-              Từ chối / Trả lại Kế toán
+              Trả lại bộ phận Lương &amp; Phúc lợi
             </lark-button>
             <lark-button variant="primary" [loading]="acting()" (click)="openApproveModal()">
               <lucide-icon [img]="ApproveIcon" class="w-4 h-4"></lucide-icon>
               Phê duyệt kỳ lương
             </lark-button>
           }
-          @if (isAccountingTeam() && (period()?.status === 'Approved' || period()?.status === 'Locked')) {
+          @if (canPayPayroll() && (period()?.status === 'Approved' || period()?.status === 'Locked')) {
             <lark-button variant="primary" [loading]="acting()" (click)="markPaid()">
-              Xác nhận Đã chi trả (Paid)
+              Xác nhận Đã chi trả
             </lark-button>
           }
-          @if (isAccountingTeam() && period()?.status === 'Paid') {
+          @if (canUsePayroll() && period()?.status === 'Paid') {
             <lark-button variant="primary" [loading]="acting()" (click)="markTaxFiled()">
-              Chốt Đã nộp tờ khai thuế (TaxFiled)
+              Chốt Đã nộp tờ khai thuế
             </lark-button>
           }
-          @if (isSuperAdmin() && (period()?.status === 'Approved' || period()?.status === 'Paid' || period()?.status === 'TaxFiled')) {
+          @if (canApprovePayroll() && (period()?.status === 'Approved' || period()?.status === 'Paid' || period()?.status === 'TaxFiled')) {
             <lark-button variant="danger" [loading]="acting()" (click)="openEmergencyUnlockModal()">
               Mở khóa khẩn cấp
             </lark-button>
@@ -136,28 +180,53 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
       }
 
       <!-- Pre-Flight Check Panel -->
-      @if (preFlight(); as pf) {
-        @if (pf.blockingErrors.length > 0 || pf.warnings.length > 0) {
-          <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4 space-y-2 text-[12.5px]">
-            <div class="font-semibold text-lark-text">Kiểm tra trước trình duyệt (Pre-Flight Check)</div>
-            @if (pf.blockingErrors.length > 0) {
-              <div class="p-2.5 rounded-[6px] bg-red-50 border border-red-200 text-red-700 space-y-1">
-                <div class="font-semibold">Lỗi chặn trình duyệt ({{ pf.blockingErrors.length }}):</div>
-                @for (err of pf.blockingErrors; track $index) {
-                  <div>• {{ err }}</div>
-                }
-              </div>
-            }
-            @if (pf.warnings.length > 0) {
-              <div class="p-2.5 rounded-[6px] bg-amber-50 border border-amber-200 text-amber-800 space-y-1">
-                <div class="font-semibold">Cảnh báo kiểm tra ({{ pf.warnings.length }}):</div>
-                @for (w of pf.warnings; track $index) {
-                  <div>• {{ w }}</div>
+      @if (preFlightSections().length > 0) {
+        <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4 space-y-3 text-[12.5px]">
+          <div class="font-semibold text-lark-text">Kiểm tra trước trình duyệt</div>
+          <div class="grid gap-3 items-start" [ngClass]="preFlightSections().length > 1 ? 'lg:grid-cols-2' : ''">
+            @for (section of preFlightSections(); track section.key) {
+              <div
+                class="min-w-0 p-3 rounded-[6px] border space-y-3"
+                [ngClass]="section.key === 'blocking' ? 'bg-red-50 border-red-200 text-red-700' : 'bg-amber-50 border-amber-200 text-amber-800'"
+              >
+                <div class="font-semibold">{{ section.title }} ({{ section.total }})</div>
+                @for (group of section.groups; track group.key) {
+                  <div class="space-y-1.5">
+                    <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <span class="font-medium">{{ group.label }}</span>
+                      @if (group.people.length > 0) {
+                        <span class="shrink-0 text-[12px]">{{ group.people.length }} nhân viên</span>
+                      }
+                    </div>
+                    @if (group.people.length > 0) {
+                      <div class="flex flex-wrap gap-1.5">
+                        @for (person of visiblePeople(group); track $index) {
+                          <span class="max-w-full px-2 py-0.5 rounded-[4px] bg-lark-surface border border-lark-border text-[12px] text-lark-text break-words">
+                            <span class="font-medium">{{ person.code }}</span> {{ person.name }}
+                            @if (person.detail) {
+                              <span class="font-semibold tabular-nums">· {{ person.detail }}</span>
+                            }
+                          </span>
+                        }
+                        @if (group.people.length > preFlightPreviewCount) {
+                          <button
+                            type="button"
+                            class="px-2 py-0.5 text-[12px] font-semibold underline underline-offset-2"
+                            [attr.aria-expanded]="expandedPreFlight().has(group.key)"
+                            [attr.aria-label]="(expandedPreFlight().has(group.key) ? 'Thu gọn: ' : 'Xem tất cả: ') + group.label"
+                            (click)="togglePreFlightGroup(group.key)"
+                          >
+                            {{ expandedPreFlight().has(group.key) ? 'Thu gọn' : 'Xem thêm ' + (group.people.length - preFlightPreviewCount) }}
+                          </button>
+                        }
+                      </div>
+                    }
+                  </div>
                 }
               </div>
             }
           </div>
-        }
+        </div>
       }
 
       <!-- Rejection Reason Banner -->
@@ -185,7 +254,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
       <!-- Top Summary Strip (4 KPIs) -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4">
-          <div class="text-[12px] text-lark-muted">Tổng lương Gross</div>
+          <div class="text-[12px] text-lark-muted">Tổng thu nhập</div>
           <div class="text-[20px] font-bold text-lark-text tabular-nums mt-1">{{ totalGross() | number:'1.0-0' }} ₫</div>
         </div>
         <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4">
@@ -197,7 +266,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
           <div class="text-[20px] font-bold text-lark-warning tabular-nums mt-1">{{ totalPit() | number:'1.0-0' }} ₫</div>
         </div>
         <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4">
-          <div class="text-[12px] text-lark-muted">Tổng thực lĩnh (Net)</div>
+          <div class="text-[12px] text-lark-muted">Tổng thực lĩnh</div>
           <div class="text-[20px] font-bold text-lark-primary tabular-nums mt-1">{{ totalNet() | number:'1.0-0' }} ₫</div>
         </div>
       </div>
@@ -212,16 +281,16 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
               <thead>
                 <tr class="border-b border-lark-border bg-lark-canvas text-[12px] font-semibold text-lark-subtext">
                   <th class="py-3 px-4 sticky left-0 bg-lark-canvas z-20 min-w-[200px] border-r border-lark-border">Nhân viên</th>
-                  <th class="py-3 px-3 text-right">Công / OT</th>
-                  <th class="py-3 px-3 text-right">Lương cơ bản</th>
-                  <th class="py-3 px-3 text-right">Phụ cấp</th>
-                  <th class="py-3 px-3 text-right">Tiền OT</th>
-                  <th class="py-3 px-3 text-right">Thưởng</th>
-                  <th class="py-3 px-3 text-right">Tổng Gross</th>
-                  <th class="py-3 px-3 text-right">BH (10.5%)</th>
-                  <th class="py-3 px-3 text-right">Thuế TNCN</th>
-                  <th class="py-3 px-3 text-right">Khấu trừ khác</th>
-                  <th class="py-3 px-4 sticky right-0 bg-lark-canvas z-20 min-w-[160px] text-right border-l border-lark-border">Thực lĩnh (Net)</th>
+                  <th class="py-3 px-2 text-right">Công / Làm thêm</th>
+                  <th class="py-3 px-2 text-right">Lương cơ bản</th>
+                  <th class="py-3 px-2 text-right">Phụ cấp</th>
+                  <th class="py-3 px-2 text-right">Tiền làm thêm giờ</th>
+                  <th class="py-3 px-2 text-right">Thưởng</th>
+                  <th class="py-3 px-2 text-right">Tổng thu nhập</th>
+                  <th class="py-3 px-2 text-right">BH (10.5%)</th>
+                  <th class="py-3 px-2 text-right">Thuế TNCN</th>
+                  <th class="py-3 px-2 text-right">Khấu trừ khác</th>
+                  <th class="py-3 px-4 sticky right-0 bg-lark-canvas z-20 min-w-[120px] text-right border-l border-lark-border">Thực lĩnh</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-lark-border">
@@ -251,43 +320,43 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
                         }
                       </div>
                     </td>
-                    <td class="py-2 px-3 text-right tabular-nums text-lark-subtext">
+                    <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap text-lark-subtext">
                       {{ ps.actualWorkDays }}/{{ ps.standardWorkDays }}
                       @if (ps.overtimeHours > 0) {
-                        <span class="text-[11px] text-lark-primary block">+{{ ps.overtimeHours }}h OT</span>
+                        <span class="text-[11px] text-lark-primary block whitespace-nowrap">+{{ ps.overtimeHours }} giờ</span>
                       }
                     </td>
-                    <td class="py-2 px-3 text-right tabular-nums">{{ ps.baseSalary | number:'1.0-0' }} ₫</td>
+                    <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap">{{ ps.baseSalary | number:'1.0-0' }} ₫</td>
                     <td
                       (click)="openAdjustDrawer(ps)"
-                      class="py-2 px-3 text-right tabular-nums"
-                      [class.cursor-pointer]="!isLocked() && isAccountingTeam()"
-                      [class.text-lark-primary]="!isLocked() && isAccountingTeam()"
-                      [class.underline]="!isLocked() && isAccountingTeam()"
+                      class="py-2 px-2 text-right tabular-nums whitespace-nowrap"
+                      [class.cursor-pointer]="!isLocked() && canManagePayroll()"
+                      [class.text-lark-primary]="!isLocked() && canManagePayroll()"
+                      [class.underline]="!isLocked() && canManagePayroll()"
                     >
                       {{ ps.allowances | number:'1.0-0' }} ₫
                     </td>
-                    <td class="py-2 px-3 text-right tabular-nums">{{ ps.overtimePay | number:'1.0-0' }} ₫</td>
+                    <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap">{{ ps.overtimePay | number:'1.0-0' }} ₫</td>
                     <td
                       (click)="openAdjustDrawer(ps)"
-                      class="py-2 px-3 text-right tabular-nums"
-                      [class.cursor-pointer]="!isLocked() && isAccountingTeam()"
-                      [class.text-lark-primary]="!isLocked() && isAccountingTeam()"
-                      [class.underline]="!isLocked() && isAccountingTeam()"
+                      class="py-2 px-2 text-right tabular-nums whitespace-nowrap"
+                      [class.cursor-pointer]="!isLocked() && canManagePayroll()"
+                      [class.text-lark-primary]="!isLocked() && canManagePayroll()"
+                      [class.underline]="!isLocked() && canManagePayroll()"
                     >
                       {{ ps.bonus | number:'1.0-0' }} ₫
                     </td>
-                    <td class="py-2 px-3 text-right tabular-nums font-medium">{{ ps.grossSalary | number:'1.0-0' }} ₫</td>
-                    <td class="py-2 px-3 text-right tabular-nums text-lark-subtext">
+                    <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap font-medium">{{ ps.grossSalary | number:'1.0-0' }} ₫</td>
+                    <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap text-lark-subtext">
                       {{ (ps.bhxH_Employee + ps.bhyT_Employee + ps.bhtN_Employee) | number:'1.0-0' }} ₫
                     </td>
-                    <td class="py-2 px-3 text-right tabular-nums text-lark-warning">{{ ps.piT_Tax | number:'1.0-0' }} ₫</td>
+                    <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap text-lark-warning">{{ ps.piT_Tax | number:'1.0-0' }} ₫</td>
                     <td
                       (click)="openAdjustDrawer(ps)"
-                      class="py-2 px-3 text-right tabular-nums"
-                      [class.cursor-pointer]="!isLocked() && isAccountingTeam()"
-                      [class.text-lark-primary]="!isLocked() && isAccountingTeam()"
-                      [class.underline]="!isLocked() && isAccountingTeam()"
+                      class="py-2 px-2 text-right tabular-nums whitespace-nowrap"
+                      [class.cursor-pointer]="!isLocked() && canManagePayroll()"
+                      [class.text-lark-primary]="!isLocked() && canManagePayroll()"
+                      [class.underline]="!isLocked() && canManagePayroll()"
                     >
                       {{ ps.otherDeductions | number:'1.0-0' }} ₫
                     </td>
@@ -410,7 +479,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
             @for (msg of feedbackMessages(feedbackSlip()); track $index) {
               <div class="p-3 rounded-[8px] border border-lark-border bg-lark-canvas/40">
                 <div class="flex items-center justify-between text-[11.5px] text-lark-subtext mb-1">
-                  <strong>{{ msg.senderName }} ({{ msg.senderRole }})</strong>
+                  <strong>{{ msg.senderName }} ({{ msg.senderRole | statusTranslate: 'ROLE' }})</strong>
                   <span>{{ msg.createdAt | date:'dd/MM HH:mm' }}</span>
                 </div>
                 <div class="text-lark-text">{{ msg.message }}</div>
@@ -430,13 +499,13 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
       </lark-drawer>
 
       <!-- Emergency Unlock Modal (SuperAdmin only) -->
-      <lark-modal [open]="showEmergencyUnlockModal()" title="Mở khóa khẩn cấp kỳ lương (SuperAdmin)" (closed)="showEmergencyUnlockModal.set(false)">
+      <lark-modal [open]="showEmergencyUnlockModal()" title="Mở khóa khẩn cấp kỳ lương" (closed)="showEmergencyUnlockModal.set(false)">
         <div class="space-y-3 text-[13px]">
           <div class="p-3 rounded-[6px] bg-red-50 border border-red-200 text-red-700">
             @if (period()?.status === 'TaxFiled') {
-              <strong>CẢNH BÁO ĐỎ:</strong> Kỳ lương này đã chốt kê khai thuế (TaxFiled). Việc mở khóa sẽ reset trạng thái để khai bổ sung và ghi Audit Log <code>IsAdminOverride = true</code>!
+              <strong>CẢNH BÁO ĐỎ:</strong> Kỳ lương này đã chốt kê khai thuế. Việc mở khóa sẽ đưa kỳ lương về trạng thái mở để khai bổ sung và ghi nhật ký hệ thống!
             } @else {
-              Thao tác này sẽ mở khóa kỳ lương về trạng thái <strong>Calculated</strong> và gửi thông báo tới toàn bộ Kế toán.
+              Thao tác này sẽ mở khóa kỳ lương về trạng thái <strong>Đã tính lương</strong> và gửi thông báo tới toàn bộ Kế toán.
             }
           </div>
           <div>
@@ -453,8 +522,8 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModal
       <!-- Approve Modal (with Admin Override reason if needed) -->
       <lark-modal [open]="showApproveModal()" title="Phê duyệt kỳ lương" (closed)="showApproveModal.set(false)">
         <div class="space-y-3 text-[13px]">
-            <p class="text-lark-subtext">Kế toán lập và tính bảng lương, Giám đốc kiểm tra và phê duyệt trước khi Kế toán xác nhận chi trả. Nếu kỳ lương do chính bạn tính (trường hợp quản trị viên dự phòng), hệ thống yêu cầu nhập lý do tối thiểu 10 ký tự.</p>
-            <textarea rows="3" [(ngModel)]="approveComment" placeholder="Ghi chú phê duyệt (bắt buộc nếu tự duyệt)..." class="w-full p-2.5 border border-lark-border rounded-[6px]"></textarea>
+            <p class="text-lark-subtext">Bộ phận Lương &amp; Phúc lợi tính lương, Giám đốc duyệt, sau đó Kế toán chi trả. Người đã tính hoặc điều chỉnh kỳ lương này không được tự duyệt.</p>
+            <textarea rows="3" [(ngModel)]="approveComment" placeholder="Ghi chú phê duyệt (không bắt buộc)" class="w-full p-2.5 border border-lark-border rounded-[6px]"></textarea>
         </div>
         <div modal-footer class="flex justify-end gap-2">
           <lark-button variant="secondary" (click)="showApproveModal.set(false)">Hủy</lark-button>
@@ -518,8 +587,8 @@ export class PayrollDetailComponent implements OnInit {
   }
 
   readonly workflowSteps = [
-    { key: 'Draft', label: '1. Kế toán tạo kỳ' },
-    { key: 'Calculated', label: '2. Kế toán tính lương' },
+    { key: 'Draft', label: '1. Tạo kỳ lương' },
+    { key: 'Calculated', label: '2. Tính lương' },
     { key: 'PendingApproval', label: '3. Giám đốc phê duyệt' },
     { key: 'Approved', label: '4. Đã duyệt' },
     { key: 'Paid', label: '5. Kế toán xác nhận chi trả' },
@@ -549,9 +618,9 @@ export class PayrollDetailComponent implements OnInit {
 
   salaryModeLabel(ps: PayslipItem): string {
     if (ps.employmentTypeSnapshot === 'Probation') return 'Thử việc';
-    if (ps.employmentTypeSnapshot === 'PartTime') return 'Part-time';
+    if (ps.employmentTypeSnapshot === 'PartTime') return 'Bán thời gian';
     if (ps.employmentTypeSnapshot === 'Intern') return 'Thực tập';
-    return `Chính thức - ${ps.salaryTypeSnapshot || 'Gross'}`;
+    return `Chính thức - ${ps.salaryTypeSnapshot === 'Net' ? 'Lương thực nhận' : 'Lương gộp'}`;
   }
   rejectComment = '';
 
@@ -565,10 +634,21 @@ export class PayrollDetailComponent implements OnInit {
   };
 
   readonly canManagePayroll = computed(() => this.authService.hasPermission('payroll.manage'));
-  readonly isSuperAdmin = computed(() => this.authService.userRole() === 'SuperAdmin');
-  readonly isAccountingTeam = computed(() => this.authService.hasPermission('payroll.manage'));
+  readonly canPayPayroll = computed(() => this.authService.hasPermission('payroll.pay'));
+  readonly canUsePayroll = computed(() => this.canManagePayroll() || this.canPayPayroll());
   readonly canApprovePayroll = computed(() => this.authService.hasPermission('payroll.approve'));
   readonly preFlight = signal<PreFlightCheckResult | null>(null);
+  readonly preFlightPreviewCount = 6;
+  readonly expandedPreFlight = signal<ReadonlySet<string>>(new Set());
+  readonly preFlightSections = computed<PreFlightSection[]>(() => {
+    const pf = this.preFlight();
+    if (!pf) return [];
+    const sections: PreFlightSection[] = [
+      { key: 'blocking', title: 'Lỗi chặn trình duyệt', total: pf.blockingErrors.length, groups: groupPreFlightMessages('blocking', pf.blockingErrors) },
+      { key: 'warning', title: 'Cảnh báo kiểm tra', total: pf.warnings.length, groups: groupPreFlightMessages('warning', pf.warnings) }
+    ];
+    return sections.filter((section) => section.total > 0);
+  });
   readonly showEmergencyUnlockModal = signal(false);
   readonly showApproveModal = signal(false);
   emergencyUnlockReason = '';
@@ -616,13 +696,28 @@ export class PayrollDetailComponent implements OnInit {
       },
       error: () => this.loading.set(false)
     });
-    if (this.isAccountingTeam()) {
-      this.taxPolicyService.preFlightCheck(this.periodId).subscribe({
-        next: (res) => {
-          if (res.success && res.data) this.preFlight.set(res.data);
-        }
-      });
-    }
+    this.refreshPreFlight();
+  }
+
+  private refreshPreFlight(): void {
+    if (!this.canUsePayroll()) return;
+    this.taxPolicyService.preFlightCheck(this.periodId).subscribe({
+      next: (res) => {
+        if (res.success && res.data) this.preFlight.set(res.data);
+      }
+    });
+  }
+
+  visiblePeople(group: PreFlightGroup): PreFlightPerson[] {
+    return this.expandedPreFlight().has(group.key) ? group.people : group.people.slice(0, this.preFlightPreviewCount);
+  }
+
+  togglePreFlightGroup(key: string): void {
+    this.expandedPreFlight.update((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   }
 
   recalculateAll(): void {
@@ -633,6 +728,7 @@ export class PayrollDetailComponent implements OnInit {
         if (res.success) {
           this.payslips.set(res.data);
           this.period.update((p) => (p && p.status === 'Draft' ? { ...p, status: 'Calculated' } : p));
+          this.refreshPreFlight();
           this.toastService.show('Thành công', res.message, 'success');
         }
       },
@@ -644,7 +740,7 @@ export class PayrollDetailComponent implements OnInit {
   }
 
   openAdjustDrawer(ps: PayslipItem): void {
-    if (this.isLocked() || !this.isAccountingTeam()) return;
+    if (this.isLocked() || !this.canManagePayroll()) return;
     this.adjustForm = {
       allowances: ps.allowances,
       bonus: ps.bonus,
@@ -680,6 +776,7 @@ export class PayrollDetailComponent implements OnInit {
         if (res.success) {
           this.payslips.update((list) => list.map((item) => (item.id === ps.id ? res.data : item)));
           this.adjustingSlip.set(null);
+          this.refreshPreFlight();
           this.toastService.show('Đã cập nhật', res.message, 'success');
         }
       },
@@ -698,20 +795,6 @@ export class PayrollDetailComponent implements OnInit {
         if (res.success) {
           this.period.set(res.data);
           this.toastService.show('Đã trình duyệt', res.message, 'info');
-        }
-      },
-      error: () => this.acting.set(false)
-    });
-  }
-
-  approvePayroll(): void {
-    this.acting.set(true);
-    this.payrollService.approvePeriod(this.periodId).subscribe({
-      next: (res) => {
-        this.acting.set(false);
-        if (res.success) {
-          this.period.set(res.data);
-          this.toastService.show('Đã phê duyệt', res.message, 'success');
         }
       },
       error: () => this.acting.set(false)
@@ -750,17 +833,6 @@ export class PayrollDetailComponent implements OnInit {
     });
   }
 
-  exportBankTransfer(): void {
-    this.payrollService.exportBankTransferExcel(this.periodId).subscribe((blob) => {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `ChuyenKhoan_NH_${this.period()?.periodCode || this.periodId}.xlsx`;
-      a.click();
-      URL.revokeObjectURL(url);
-    });
-  }
-
   openApproveModal(): void {
     this.approveComment = '';
     this.showApproveModal.set(true);
@@ -791,7 +863,7 @@ export class PayrollDetailComponent implements OnInit {
         this.acting.set(false);
         if (res.success) {
           this.period.set(res.data);
-          this.toastService.show('Thành công', 'Đã xác nhận chi trả (Paid).', 'success');
+          this.toastService.show('Thành công', 'Đã xác nhận chi trả.', 'success');
         }
       },
       error: () => this.acting.set(false)
@@ -805,7 +877,7 @@ export class PayrollDetailComponent implements OnInit {
         this.acting.set(false);
         if (res.success) {
           this.loadData();
-          this.toastService.show('Thành công', 'Đã chốt kê khai thuế (TaxFiled).', 'success');
+          this.toastService.show('Thành công', 'Đã chốt kê khai thuế.', 'success');
         }
       },
       error: () => this.acting.set(false)

@@ -6,6 +6,7 @@ using System.Text.Json;
 using QTNSHRM.Common;
 using QTNSHRM.Context;
 using QTNSHRM.Models;
+using QTNSHRM.Services;
 
 namespace QTNSHRM.Controllers;
 
@@ -47,15 +48,18 @@ public class SystemController : ControllerBase
     private readonly QTNSHRMDbContext _dbContext;
     private readonly PayrollSettings _payrollSettings;
     private readonly ApprovalSettings _approvalSettings;
+    private readonly IAccountRoleService _accountRoles;
 
     public SystemController(
         QTNSHRMDbContext dbContext,
         IOptions<PayrollSettings> payrollSettings,
-        IOptions<ApprovalSettings> approvalSettings)
+        IOptions<ApprovalSettings> approvalSettings,
+        IAccountRoleService accountRoles)
     {
         _dbContext = dbContext;
         _payrollSettings = payrollSettings.Value;
         _approvalSettings = approvalSettings.Value;
+        _accountRoles = accountRoles;
     }
 
     [HttpGet("roles")]
@@ -82,8 +86,9 @@ public class SystemController : ControllerBase
         var role = await _dbContext.Roles.FirstOrDefaultAsync(r => r.RoleCode == roleCode, cancellationToken)
             ?? throw new NotFoundException($"Không tìm thấy vai trò '{roleCode}'.");
         if (string.Equals(role.RoleCode, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
-            throw new ForbiddenException("Không được phép chỉnh sửa vai trò SuperAdmin.");
+            throw new ForbiddenException("Không được phép chỉnh sửa vai trò Quản trị viên cao nhất.");
 
+        await _accountRoles.EnsureCanChangeRoleAsync(role, request.Permissions, null, cancellationToken);
         role.PermissionsJson = JsonSerializer.Serialize(request.Permissions.Distinct());
         role.UpdatedAt = DateTime.UtcNow;
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -212,7 +217,7 @@ public class SystemController : ControllerBase
             .Select(a => new
             {
                 a.Id,
-                UserEmail = a.User != null ? a.User.Email : "System",
+                UserEmail = a.User != null ? a.User.Email : "Hệ thống",
                 a.Action,
                 a.EntityName,
                 a.EntityId,

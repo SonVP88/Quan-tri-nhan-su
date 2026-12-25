@@ -142,6 +142,11 @@ public class LeavesController : ControllerBase
         return Ok(ApiResponse<IReadOnlyList<LeaveLedgerDto>>.Ok(data));
     }
 
+    [HttpGet("calendar")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<LeaveCalendarItemDto>>>> GetCalendar(
+        [FromQuery] int month, [FromQuery] int year, CancellationToken cancellationToken)
+        => Ok(ApiResponse<IReadOnlyList<LeaveCalendarItemDto>>.Ok(await _leaveService.GetCalendarAsync(month, year, cancellationToken)));
+
     [HttpGet("holidays")]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<HolidayCalendarItemDto>>>> GetHolidays(
         [FromQuery] int? year = null,

@@ -16,6 +16,7 @@ export interface TaxInsurancePolicyItem {
   flatTaxRate: number;
   lunchAllowanceTaxFreeCap: number;
   phoneAllowanceTaxFreeCap: number;
+  overtimeFullyExempt?: boolean;
   socialInsuranceCap: number;
   unemploymentInsuranceCap: number;
   employeeRatesJson: string;
@@ -44,18 +45,6 @@ export interface EmployeeDependentItem {
   effectiveTo?: string | null;
   proofDocUrl?: string | null;
   verificationStatus: 'Pending' | 'Verified' | 'Rejected';
-}
-
-export interface PayrollAdjustmentItem {
-  id: number;
-  payrollPeriodId: number;
-  employeeId: number;
-  adjustmentType: 'Bonus' | 'Allowance' | 'Deduction' | 'RetroPay';
-  title: string;
-  amount: number;
-  isTaxable: boolean;
-  reason: string;
-  createdAt: string;
 }
 
 export interface PreFlightCheckResult {
@@ -103,18 +92,6 @@ export class TaxPolicyService {
 
   preFlightCheck(periodId: number): Observable<ApiResponse<PreFlightCheckResult>> {
     return this.http.get<ApiResponse<PreFlightCheckResult>>(`${this.apiUrl}/payroll/periods/${periodId}/precheck`);
-  }
-
-  getAdjustments(periodId: number): Observable<ApiResponse<PayrollAdjustmentItem[]>> {
-    return this.http.get<ApiResponse<PayrollAdjustmentItem[]>>(`${this.apiUrl}/payroll/periods/${periodId}/adjustments`);
-  }
-
-  addAdjustment(periodId: number, payload: any): Observable<ApiResponse<PayrollAdjustmentItem>> {
-    return this.http.post<ApiResponse<PayrollAdjustmentItem>>(`${this.apiUrl}/payroll/periods/${periodId}/adjustments`, payload);
-  }
-
-  deleteAdjustment(id: number): Observable<ApiResponse<any>> {
-    return this.http.delete<ApiResponse<any>>(`${this.apiUrl}/payroll/adjustments/${id}`);
   }
 
   emergencyUnlock(periodId: number, reason: string): Observable<ApiResponse<any>> {

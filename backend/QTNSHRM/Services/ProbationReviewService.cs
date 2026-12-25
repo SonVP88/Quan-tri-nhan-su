@@ -29,13 +29,16 @@ public class ProbationReviewService : IProbationReviewService
     private readonly ICurrentUserProvider _currentUser;
     private readonly IHubContext<NotificationHub>? _notifHub;
     private readonly IOutboxService? _outbox;
+    private readonly ISystemSettingService? _settings;
 
     public ProbationReviewService(
         QTNSHRMDbContext db,
         ICurrentUserProvider currentUser,
         IHubContext<NotificationHub>? notifHub = null,
-        IOutboxService? outbox = null)
+        IOutboxService? outbox = null,
+        ISystemSettingService? settings = null)
     {
+        _settings = settings;
         _db = db;
         _currentUser = currentUser;
         _notifHub = notifHub;
@@ -79,7 +82,7 @@ public class ProbationReviewService : IProbationReviewService
             IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ProbationReviews_ReviewerUserId' AND object_id = OBJECT_ID('dbo.ProbationReviews'))
             CREATE NONCLUSTERED INDEX IX_ProbationReviews_ReviewerUserId ON dbo.ProbationReviews(ReviewerUserId);
             """,
-            """
+            SeedHistory.OnceSql("SampleProbationReview", """
             IF NOT EXISTS (SELECT 1 FROM dbo.ProbationReviews)
                AND EXISTS (SELECT 1 FROM dbo.Employees WHERE Status = N'Probation')
             BEGIN
@@ -97,7 +100,7 @@ public class ProbationReviewService : IProbationReviewService
                 JOIN dbo.Departments d ON e.DepartmentId = d.Id
                 WHERE e.Status = N'Probation';
             END
-            """
+            """)
         };
 
         foreach (var sql in statements)
@@ -110,7 +113,6 @@ public class ProbationReviewService : IProbationReviewService
     {
         var userId = RequireUserId();
         var empId = _currentUser.EmployeeId;
-        var role = _currentUser.Role ?? "Employee";
 
         var query = _db.ProbationReviews
             .AsNoTracking()
@@ -120,12 +122,11 @@ public class ProbationReviewService : IProbationReviewService
             .Include(r => r.ApprovedByUser).ThenInclude(u => u!.Employee)
             .AsQueryable();
 
-        var isHrOrAdmin = role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)
-            || role.Equals("HR", StringComparison.OrdinalIgnoreCase);
+        var isHrOrAdmin = _currentUser.IsHr();
 
         if (!isHrOrAdmin)
         {
-            if (role.Equals("Manager", StringComparison.OrdinalIgnoreCase) && empId.HasValue)
+            if (_currentUser.IsManager() && empId.HasValue)
             {
                 query = query.Where(r =>
                     r.ReviewerUserId == userId
@@ -166,15 +167,13 @@ public class ProbationReviewService : IProbationReviewService
     {
         var userId = RequireUserId();
         var empId = _currentUser.EmployeeId;
-        var role = _currentUser.Role ?? "Employee";
 
         var review = await LoadByIdAsync(id, ct);
-        var isHrOrAdmin = role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)
-            || role.Equals("HR", StringComparison.OrdinalIgnoreCase);
+        var isHrOrAdmin = _currentUser.IsHr();
 
         if (!isHrOrAdmin)
         {
-            var isManagerScope = role.Equals("Manager", StringComparison.OrdinalIgnoreCase) && empId.HasValue && (
+            var isManagerScope = _currentUser.IsManager() && empId.HasValue && (
                 review.ReviewerUserId == userId ||
                 review.Employee.ManagerId == empId.Value ||
                 review.Employee.Department.ManagerId == empId.Value);
@@ -198,7 +197,7 @@ public class ProbationReviewService : IProbationReviewService
             ?? throw new NotFoundException("Không tìm thấy nhân viên.");
 
         if (!emp.Status.Equals("Probation", StringComparison.OrdinalIgnoreCase))
-            throw new BusinessValidationException("employeeId", "Nhân viên này không ở trạng thái Thử việc (Probation).");
+            throw new BusinessValidationException("employeeId", "Nhân viên này không ở trạng thái Thử việc.");
 
         var hasOpen = await _db.ProbationReviews.AnyAsync(r =>
             r.EmployeeId == emp.Id && r.Status != "Approved" && r.Status != "Rejected", ct);
@@ -207,7 +206,10 @@ public class ProbationReviewService : IProbationReviewService
 
         var reviewerUserId = request.ReviewerUserId ?? await ResolveReviewerUserIdAsync(emp, ct);
         var startDate = request.ProbationStartDate ?? emp.HireDate;
-        var endDate = request.ProbationEndDate ?? emp.HireDate.AddDays(60);
+        var rules = _settings is null
+            ? new AutomationRulesSettings()
+            : await _settings.GetAsync<AutomationRulesSettings>(SettingKeys.AutomationRules, ct);
+        var endDate = request.ProbationEndDate ?? (await ProbationPolicy.GetEndDatesAsync(_db, rules, new[] { emp }, ct))[emp.Id];
 
         var now = DateTime.UtcNow;
         var review = new ProbationReview
@@ -286,7 +288,7 @@ public class ProbationReviewService : IProbationReviewService
             ?? throw new NotFoundException("Không tìm thấy phiếu đánh giá thử việc.");
 
         if (review.ReviewerUserId != userId && !isSuperAdmin)
-            throw new ForbiddenException("Chỉ quản lý trực tiếp được phân công (hoặc SuperAdmin) mới có quyền đánh giá phiếu này.");
+            throw new ForbiddenException("Chỉ quản lý trực tiếp được phân công (hoặc Quản trị viên cao nhất) mới có quyền đánh giá phiếu này.");
         if (review.Status != "PendingManager")
             throw new AppException("Phiếu đánh giá không ở trạng thái chờ Quản lý đánh giá.");
 
@@ -296,12 +298,12 @@ public class ProbationReviewService : IProbationReviewService
 
         var result = (request.Result ?? "").Trim();
         if (result is not ("Pass" or "Extend" or "Fail"))
-            throw new BusinessValidationException("result", "Kết quả đánh giá phải là Pass, Extend hoặc Fail.");
+            throw new BusinessValidationException("result", "Kết quả đánh giá phải là Đạt, Gia hạn hoặc Không đạt.");
 
         if (result == "Pass")
         {
             if ((request.ProposedBaseSalary ?? 0) <= 0 || (request.ProposedInsuranceSalary ?? 0) <= 0)
-                throw new BusinessValidationException("proposedBaseSalary", "Khi đề xuất Đạt (Pass), vui lòng nhập mức Lương cơ bản và Lương đóng BHXH đề xuất (> 0).");
+                throw new BusinessValidationException("proposedBaseSalary", "Khi đề xuất Đạt, vui lòng nhập mức Lương cơ bản và Lương đóng BHXH đề xuất (> 0).");
         }
         else if (result == "Extend" && request.ExtendDays is < 1 or > 60)
         {
@@ -328,8 +330,7 @@ public class ProbationReviewService : IProbationReviewService
 
         var hrUserIds = await _db.Users
             .AsNoTracking()
-            .Include(u => u.Role)
-            .Where(u => u.IsActive && u.Role.RoleCode == "HR")
+            .Where(u => u.IsActive).InRole("HR")
             .Select(u => u.Id)
             .ToListAsync(ct);
 
@@ -338,7 +339,7 @@ public class ProbationReviewService : IProbationReviewService
             await SendNotificationAsync(
                 hrUid,
                 "ProbationReview",
-                $"HR duyệt kết quả thử việc: {review.Employee.FullName}",
+                $"Nhân sự duyệt kết quả thử việc: {review.Employee.FullName}",
                 $"Quản lý đã đánh giá thử việc cho {review.Employee.FullName} (Kết quả: {result}, Điểm: {review.OverallScore}).",
                 $"/hr/probation-reviews/{review.Id}",
                 review.Id,
@@ -361,7 +362,7 @@ public class ProbationReviewService : IProbationReviewService
             ?? throw new NotFoundException("Không tìm thấy phiếu đánh giá thử việc.");
 
         if (review.Status != "PendingHRApproval")
-            throw new AppException("Phiếu đánh giá chưa ở trạng thái chờ HR phê duyệt.");
+            throw new AppException("Phiếu đánh giá chưa ở trạng thái chờ Nhân sự phê duyệt.");
 
         var now = DateTime.UtcNow;
         review.HrNote = string.IsNullOrWhiteSpace(request.HrNote) ? null : request.HrNote.Trim();
@@ -376,8 +377,8 @@ public class ProbationReviewService : IProbationReviewService
             await SendNotificationAsync(
                 review.ReviewerUserId,
                 "ProbationReview",
-                $"HR trả lại phiếu thử việc: {review.Employee.FullName}",
-                $"HR đã trả lại đánh giá thử việc của {review.Employee.FullName}. Lý do: {review.HrNote ?? "Vui lòng xem xét lại."}",
+                $"Nhân sự trả lại phiếu thử việc: {review.Employee.FullName}",
+                $"Nhân sự đã trả lại đánh giá thử việc của {review.Employee.FullName}. Lý do: {review.HrNote ?? "Vui lòng xem xét lại."}",
                 $"/hr/probation-reviews/{review.Id}",
                 review.Id,
                 ct);
@@ -412,7 +413,16 @@ public class ProbationReviewService : IProbationReviewService
                 throw new BusinessValidationException("officialEffectiveDate", "Ngày hiệu lực chính thức không được nhỏ hơn ngày bắt đầu thử việc.");
 
             var hasInitialHistory = await _db.EmployeeSalaryHistories.AnyAsync(h => h.EmployeeId == emp.Id, ct);
-            if (!hasInitialHistory)
+            if (hasInitialHistory)
+            {
+                // Lưu lại tỷ lệ thử việc trước khi hồ sơ được đặt về 100%, để tính đúng lương tháng chuyển giao.
+                var probationHistories = await _db.EmployeeSalaryHistories
+                    .Where(h => h.EmployeeId == emp.Id && h.EmploymentStatus == "Probation" && h.ProbationRate == null)
+                    .ToListAsync(ct);
+                foreach (var history in probationHistories)
+                    history.ProbationRate = emp.ProbationRate;
+            }
+            else
             {
                 _db.EmployeeSalaryHistories.Add(new EmployeeSalaryHistory
                 {
@@ -421,6 +431,7 @@ public class ProbationReviewService : IProbationReviewService
                     EmploymentStatus = "Probation",
                     BaseSalary = emp.BaseSalary,
                     InsuranceSalary = emp.InsuranceSalary ?? emp.BaseSalary,
+                    ProbationRate = emp.ProbationRate,
                     Reason = "Khởi tạo khi nhận việc thử việc",
                     CreatedAt = now
                 });
@@ -466,7 +477,7 @@ public class ProbationReviewService : IProbationReviewService
                     emp.User.Id,
                     "ProbationReview",
                     "Chúc mừng bạn chính thức gia nhập!",
-                    $"Bạn đã vượt qua kỳ thử việc và chính thức chuyển sang trạng thái Nhân viên chính thức (Lương CB: {finalBase:N0} ₫).",
+                    $"Bạn đã vượt qua kỳ thử việc và chính thức chuyển sang trạng thái Nhân viên chính thức (Lương cơ bản: {finalBase:N0} ₫).",
                     "/profile",
                     review.Id,
                     ct);
@@ -475,7 +486,7 @@ public class ProbationReviewService : IProbationReviewService
                 review.ReviewerUserId,
                 "ProbationReview",
                 $"Đã chuyển chính thức: {emp.FullName}",
-                $"HR đã phê duyệt chuyển chính thức cho {emp.FullName}.",
+                $"Nhân sự đã phê duyệt chuyển chính thức cho {emp.FullName}.",
                 $"/hr/employees/{emp.Id}",
                 review.Id,
                 ct);
@@ -533,7 +544,7 @@ public class ProbationReviewService : IProbationReviewService
                     emp.User.Id,
                     "ProbationReview",
                     "Kết quả đánh giá thử việc",
-                    "Phiếu đánh giá thử việc của bạn đã được HR chốt kết quả. Bộ phận Nhân sự sẽ liên hệ trao đổi trực tiếp.",
+                    "Phiếu đánh giá thử việc của bạn đã được Nhân sự chốt kết quả. Bộ phận Nhân sự sẽ liên hệ trao đổi trực tiếp.",
                     $"/hr/probation-reviews/{review.Id}",
                     review.Id,
                     ct);

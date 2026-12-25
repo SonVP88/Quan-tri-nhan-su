@@ -1,4 +1,3 @@
-import { CommonModule } from '@angular/common';
 import { Component, Input, inject } from '@angular/core';
 import { AbstractControl } from '@angular/forms';
 import { TranslateService } from '@ngx-translate/core';
@@ -6,7 +5,6 @@ import { TranslateService } from '@ngx-translate/core';
 @Component({
   selector: 'app-field-error',
   standalone: true,
-  imports: [CommonModule],
   template: `
     @if (errorMessage(); as msg) {
       <p class="mt-1 text-[11.5px] text-red-500 leading-tight">{{ msg }}</p>

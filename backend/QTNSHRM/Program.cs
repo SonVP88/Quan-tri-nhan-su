@@ -19,6 +19,13 @@ using QTNSHRM.Models;
 using QTNSHRM.Provider;
 using QTNSHRM.Services;
 
+// Để thông báo tiếng Việt hiện đúng trên cửa sổ dòng lệnh Windows
+try { Console.OutputEncoding = Encoding.UTF8; } catch (IOException) { /* chạy dạng dịch vụ, không có cửa sổ */ }
+DatabaseInitializer.EnsureLocalSettings();
+
+// Thư mục phải có trước khi khởi động, nếu không tệp tải lên sẽ không xem được cho tới lần chạy sau.
+Directory.CreateDirectory(Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"));
+
 var builder = WebApplication.CreateBuilder(args);
 
 QuestPDF.Settings.License = LicenseType.Community;
@@ -29,9 +36,8 @@ builder.Services.AddScoped<ICurrentUserProvider, CurrentUserProvider>();
 builder.Services.AddSingleton<IMessageLocalizer, MessageLocalizer>();
 builder.Services.AddScoped<IOutboxService, OutboxService>();
 
-// AutoMapper & FluentValidation
+// FluentValidation
 var assembly = Assembly.GetExecutingAssembly();
-builder.Services.AddAutoMapper(assembly);
 builder.Services.AddValidatorsFromAssembly(assembly);
 builder.Services.AddFluentValidationAutoValidation();
 
@@ -80,6 +86,9 @@ builder.Services.AddSingleton<ChatPresenceTracker>();
 builder.Services.AddScoped<IChatService, ChatService>();
 builder.Services.AddScoped<IAiKnowledgeService, AiKnowledgeService>();
 builder.Services.AddScoped<IOnboardingOkrService, OnboardingOkrService>();
+builder.Services.AddScoped<IHrAutomationService, HrAutomationService>();
+builder.Services.AddScoped<IDashboardService, DashboardService>();
+builder.Services.AddScoped<IAccountRoleService, AccountRoleService>();
 builder.Services.AddScoped<ITaxPolicyService, TaxPolicyService>();
 builder.Services.AddHostedService<ReminderBackgroundService>();
 builder.Services.AddHostedService<OutboxDispatcher>();
@@ -190,15 +199,20 @@ builder.Services.AddAuthentication(options =>
             // Luôn đồng bộ role/quyền/DataScope từ DB để thay đổi quyền có hiệu lực ngay,
             // không phụ thuộc snapshot trong access token.
             foreach (var claim in identity.FindAll(c =>
-                         c.Type is "Role" or ClaimTypes.Role or "Permissions" or "DataScope").ToList())
+                         c.Type is "Role" or "Roles" or ClaimTypes.Role or "Permissions" or "DataScope").ToList())
             {
                 identity.RemoveClaim(claim);
             }
 
-            identity.AddClaim(new Claim(ClaimTypes.Role, user.Role.RoleCode));
-            identity.AddClaim(new Claim("Role", user.Role.RoleCode));
-            identity.AddClaim(new Claim("DataScope", string.IsNullOrWhiteSpace(user.Role.DataScope) ? "Self" : user.Role.DataScope));
-            foreach (var permission in Permissions.Resolve(user.Role.RoleCode, user.Role.PermissionsJson))
+            var access = await UserAccessResolver.ResolveAsync(db, user, context.HttpContext.RequestAborted);
+            identity.AddClaim(new Claim("Role", access.PrimaryRole));
+            identity.AddClaim(new Claim("DataScope", access.DataScope));
+            foreach (var role in access.Roles)
+            {
+                identity.AddClaim(new Claim(ClaimTypes.Role, role));
+                identity.AddClaim(new Claim("Roles", role));
+            }
+            foreach (var permission in access.Permissions)
             {
                 identity.AddClaim(new Claim("Permissions", permission));
             }
@@ -255,14 +269,18 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-// Ensure Work Hub tables, columns & indexes exist (idempotent auto-migration)
+// Tạo database, bảng, cột và dữ liệu mẫu lần đầu; các lần sau chỉ bổ sung bảng/cột còn thiếu
 using (var scope = app.Services.CreateScope())
 {
     var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
     try
     {
+        var db = scope.ServiceProvider.GetRequiredService<QTNSHRMDbContext>();
+        await DatabaseInitializer.InitializeAsync(db, logger);
         var workTaskService = scope.ServiceProvider.GetRequiredService<IWorkTaskService>();
         await workTaskService.EnsureSchemaAsync();
+        var accountRoleService = scope.ServiceProvider.GetRequiredService<IAccountRoleService>();
+        await accountRoleService.EnsureSchemaAsync();
         var chatService = scope.ServiceProvider.GetRequiredService<IChatService>();
         await chatService.EnsureSchemaAsync();
         var probationReviewService = scope.ServiceProvider.GetRequiredService<IProbationReviewService>();
@@ -281,11 +299,13 @@ using (var scope = app.Services.CreateScope())
         await leaveConfigService.EnsureSchemaAsync();
         var employeeSelfService = scope.ServiceProvider.GetRequiredService<IEmployeeSelfService>();
         await employeeSelfService.EnsureSchemaAsync();
-        logger.LogInformation("WorkHub, Chat and ProbationReview schemas verified and up to date.");
+        await DatabaseInitializer.VerifySchemaAsync(db);
+        logger.LogInformation("Database đã đủ bảng và cột.");
     }
     catch (Exception ex)
     {
-        logger.LogWarning(ex, "Could not auto-initialize WorkHub schema on startup.");
+        logger.LogCritical(ex, "Không chuẩn bị được database nên dừng khởi động. Kiểm tra SQL Server đang chạy và ConnectionStrings:DefaultConnection trong appsettings.json.");
+        throw;
     }
 }
 

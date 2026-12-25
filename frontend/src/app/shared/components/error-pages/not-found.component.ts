@@ -1,4 +1,3 @@
-import { CommonModule } from '@angular/common';
 import { Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FileQuestion, LucideAngularModule } from 'lucide-angular';
@@ -7,7 +6,7 @@ import { LarkButtonComponent } from '../../lark-ui';
 @Component({
   selector: 'app-not-found',
   standalone: true,
-  imports: [CommonModule, RouterLink, LucideAngularModule, LarkButtonComponent],
+  imports: [RouterLink, LucideAngularModule, LarkButtonComponent],
   template: `
     <div class="min-h-screen bg-lark-canvas flex items-center justify-center p-6">
       <div class="bg-lark-surface border border-lark-border rounded-[8px] p-10 max-w-md w-full text-center space-y-4">

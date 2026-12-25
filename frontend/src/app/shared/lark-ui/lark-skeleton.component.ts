@@ -1,10 +1,8 @@
-import { CommonModule } from '@angular/common';
 import { Component, Input } from '@angular/core';
 
 @Component({
   selector: 'lark-skeleton',
   standalone: true,
-  imports: [CommonModule],
   template: `
     <div class="p-4 space-y-3 animate-pulse">
       @for (r of rowsArray; track r) {

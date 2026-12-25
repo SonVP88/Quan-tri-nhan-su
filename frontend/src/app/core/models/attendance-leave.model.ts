@@ -189,6 +189,40 @@ export interface LeaveBalanceItem {
   usedDays: number;
   pendingDays: number;
   remainingDays: number;
+  carriedOverDays: number;
+  carriedOverExpireDate?: string | null;
+  /** Định mức cả năm; `totalDays` của phép năm chỉ là phần tích luỹ đến tháng này. */
+  annualQuotaDays: number;
+}
+
+export interface LeaveCalendarItem {
+  employeeId: number;
+  employeeName: string;
+  departmentName: string;
+  startDate: string;
+  endDate: string;
+  session: string;
+  leaveTypeName?: string | null;
+  isPending: boolean;
+}
+
+export interface LeaveRolloverPreview {
+  fromYear: number;
+  toYear: number;
+  carryMode: 'All' | 'Limited' | 'None';
+  maxCarryOverDays: number | null;
+  expireDate: string | null;
+  rows: {
+    employeeId: number;
+    employeeCode: string;
+    employeeName: string;
+    departmentName: string;
+    unusedDays: number;
+    carryDays: number;
+    lostDays: number;
+    newQuotaDays: number;
+    alreadyOpened: boolean;
+  }[];
 }
 
 export interface ValidateLeaveBalanceResponse {

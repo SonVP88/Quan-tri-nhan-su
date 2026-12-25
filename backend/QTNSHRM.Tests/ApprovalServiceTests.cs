@@ -291,7 +291,9 @@ public class ApprovalServiceTests
         Assert.Equal("Approved", approved.Status);
         Assert.Equal("Unpaid", approved.PaymentStatus);
 
-        var paid = await cbService.MarkPaidAsync(created.Id, new MarkPaidRequest("/uploads/unc.png", "FT26349001"));
+        await Assert.ThrowsAsync<QTNSHRM.Common.ForbiddenException>(() => cbService.MarkPaidAsync(created.Id, new MarkPaidRequest(null, null)));
+        var accountant = CreateService(ctx, new FakeCurrentUserProvider { UserId = 1, EmployeeId = 1, Role = "Accountant" });
+        var paid = await accountant.MarkPaidAsync(created.Id, new MarkPaidRequest("/uploads/unc.png", "FT26349001"));
         Assert.Equal("Paid", paid.PaymentStatus);
         Assert.Equal("/uploads/unc.png", paid.PaymentProofUrl);
         Assert.NotNull(paid.PaidAt);

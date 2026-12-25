@@ -6,11 +6,12 @@ import { AiAdminConversationItem, AiAgentService, AiConversationItem } from '../
 import { AuthService } from '../../core/services/auth.service';
 import { LarkButtonComponent } from '../../shared/lark-ui';
 import { AiChatWorkspaceComponent } from './ai-chat-workspace.component';
+import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 
 @Component({
   selector: 'app-ai-assistant',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, AiChatWorkspaceComponent],
+  imports: [StatusTranslatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, AiChatWorkspaceComponent],
   template: `
     <div class="h-[calc(100vh-104px)] bg-white border border-lark-border rounded-[8px] overflow-hidden grid grid-cols-1 md:grid-cols-[290px_1fr]">
       <!-- Left Column: Conversation History -->
@@ -18,7 +19,7 @@ import { AiChatWorkspaceComponent } from './ai-chat-workspace.component';
         <div class="p-3.5 border-b border-lark-border space-y-2.5">
           <lark-button variant="primary" class="w-full" (click)="startNewChat()">
             <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
-            Đoạn chat mới
+            Cuộc trò chuyện mới
           </lark-button>
 
           @if (canViewAllHistory()) {
@@ -38,13 +39,13 @@ import { AiChatWorkspaceComponent } from './ai-chat-workspace.component';
                 class="h-[28px] rounded-[5px] transition-colors flex items-center justify-center gap-1"
               >
                 <lucide-icon [img]="UsersIcon" class="w-3.5 h-3.5"></lucide-icon>
-                Theo Role
+                Theo vai trò
               </button>
             </div>
           }
         </div>
 
-        <!-- Filter for Admin "Theo Role" tab -->
+        <!-- Filter for Admin "Theo vai trò" tab -->
         @if (historyTab() === 'all' && canViewAllHistory()) {
           <div class="p-2.5 border-b border-lark-border bg-white space-y-2">
             <select
@@ -52,12 +53,12 @@ import { AiChatWorkspaceComponent } from './ai-chat-workspace.component';
               (ngModelChange)="loadAdminConversations()"
               class="w-full h-[30px] px-2 rounded-[5px] border border-lark-border bg-white text-[12px] text-lark-text"
             >
-              <option value="">Tất cả vai trò (Role)</option>
-              <option value="SuperAdmin">SuperAdmin</option>
-              <option value="HR">HR</option>
-              <option value="CB">CB</option>
-              <option value="Manager">Manager</option>
-              <option value="Employee">Employee</option>
+              <option value="">Tất cả vai trò</option>
+              <option value="SuperAdmin">Quản trị viên cao nhất</option>
+              <option value="HR">Nhân sự</option>
+              <option value="CB">Lương &amp; Phúc lợi</option>
+              <option value="Manager">Quản lý</option>
+              <option value="Employee">Nhân viên</option>
             </select>
             <div class="relative">
               <lucide-icon [img]="SearchIcon" class="w-3.5 h-3.5 text-lark-muted absolute left-2 top-1/2 -translate-y-1/2"></lucide-icon>
@@ -103,7 +104,7 @@ import { AiChatWorkspaceComponent } from './ai-chat-workspace.component';
             }
           } @else {
             @if (adminConversations().length === 0) {
-              <div class="p-4 text-center text-[12px] text-lark-muted">Không tìm thấy lịch sử chat nào.</div>
+              <div class="p-4 text-center text-[12px] text-lark-muted">Không tìm thấy lịch sử trò chuyện nào.</div>
             } @else {
               @for (c of adminConversations(); track c.id) {
                 <div
@@ -114,7 +115,7 @@ import { AiChatWorkspaceComponent } from './ai-chat-workspace.component';
                   <div class="flex items-center justify-between gap-1.5">
                     <span class="text-[12.5px] font-medium text-lark-text truncate">{{ c.title }}</span>
                     <span class="px-1.5 py-0.5 rounded bg-lark-canvas border border-lark-border text-[10px] font-semibold text-lark-primary shrink-0">
-                      {{ c.roleCode }}
+                      {{ c.roleCode | statusTranslate: 'ROLE' }}
                     </span>
                   </div>
                   <div class="flex items-center justify-between text-[11px] text-lark-muted">
@@ -134,7 +135,7 @@ import { AiChatWorkspaceComponent } from './ai-chat-workspace.component';
           <div class="px-5 py-3 border-b border-lark-border flex items-center justify-between gap-2 shrink-0">
             <div class="flex items-center gap-2">
               <lucide-icon [img]="SparklesIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
-              <h1 class="text-[14px] font-semibold text-lark-text">HRM AI Assistant</h1>
+              <h1 class="text-[14px] font-semibold text-lark-text">Trợ lý AI nhân sự</h1>
               @if (quota(); as q) {
                 <span class="px-2 py-0.5 rounded-full bg-lark-light text-lark-primary text-[11px] font-medium">
                   Còn {{ q.remainingToday }}/{{ q.dailyLimit }} lượt hôm nay
@@ -147,11 +148,11 @@ import { AiChatWorkspaceComponent } from './ai-chat-workspace.component';
                 (click)="toggleKnowledgePanel()"
                 class="h-[28px] px-2.5 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[12px] text-lark-subtext"
               >
-                Tri thức ACL &amp; Bộ nhớ
+                Kho tri thức &amp; Bộ nhớ
               </button>
               @if (viewingOtherUser()) {
                 <span class="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11.5px] text-amber-800 font-medium">
-                  Đang xem lịch sử: {{ viewingOtherUser()!.fullName }} ({{ viewingOtherUser()!.roleCode }})
+                  Đang xem lịch sử: {{ viewingOtherUser()!.fullName }} ({{ viewingOtherUser()!.roleCode | statusTranslate: 'ROLE' }})
                 </span>
               }
             </div>
@@ -159,17 +160,17 @@ import { AiChatWorkspaceComponent } from './ai-chat-workspace.component';
           @if (showKnowledgePanel()) {
             <div class="px-4 py-3 border-b border-lark-border bg-[#F8F9FB] grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px] shrink-0">
               <div class="space-y-1.5">
-                <div class="font-semibold text-lark-text">Kho tri thức theo quyền ACL ({{ knowledgeDocs().length }})</div>
+                <div class="font-semibold text-lark-text">Kho tri thức theo quyền ({{ knowledgeDocs().length }})</div>
                 <div class="max-h-24 overflow-y-auto space-y-1">
                   @for (d of knowledgeDocs(); track d.id) {
                     <div class="px-2 py-1 rounded bg-white border border-lark-border truncate">
-                      <strong>{{ d.title }}</strong> · <span class="text-lark-muted">{{ d.category }}</span>
+                      <strong>{{ d.title }}</strong> · <span class="text-lark-muted">{{ d.category | statusTranslate: 'KNOWLEDGE' }}</span>
                     </div>
                   }
                 </div>
               </div>
               <div class="space-y-1.5">
-                <div class="font-semibold text-lark-text">Bộ nhớ AI cá nhân (MCP Memory)</div>
+                <div class="font-semibold text-lark-text">Bộ nhớ AI cá nhân</div>
                 <div class="flex gap-1.5">
                   <input type="text" [(ngModel)]="memKey" placeholder="Khóa (VD: phong_ban)" class="w-28 h-[26px] px-2 border border-lark-border rounded bg-white" />
                   <input type="text" [(ngModel)]="memVal" placeholder="Giá trị ghi nhớ..." class="flex-1 h-[26px] px-2 border border-lark-border rounded bg-white" />
@@ -215,10 +216,7 @@ export class AiAssistantComponent implements OnInit {
   roleFilter = '';
   searchQuery = '';
 
-  readonly canViewAllHistory = computed(() => {
-    const role = this.authService.currentUser()?.role ?? '';
-    return role === 'SuperAdmin' || role === 'HR';
-  });
+  readonly canViewAllHistory = computed(() => this.authService.hasPermission('employees.manage'));
 
   ngOnInit(): void {
     this.loadConversations();

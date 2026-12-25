@@ -199,13 +199,13 @@ public class AnnouncementsController : ControllerBase
     public async Task<ActionResult<ApiResponse<object>>> UploadAttachment(IFormFile file, CancellationToken cancellationToken)
     {
         if (file is null || file.Length == 0)
-            throw new AppException("Vui lòng chọn file đính kèm.");
+            throw new AppException("Vui lòng chọn tệp đính kèm.");
         if (file.Length > 10 * 1024 * 1024)
-            throw new AppException("Dung lượng file không vượt quá 10MB.");
+            throw new AppException("Dung lượng tệp không vượt quá 10MB.");
 
         var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
         if (ext is not (".pdf" or ".png" or ".jpg" or ".jpeg" or ".docx" or ".xlsx"))
-            throw new AppException("Chỉ hỗ trợ file PDF, ảnh hoặc tài liệu Office.");
+            throw new AppException("Chỉ hỗ trợ tệp PDF, ảnh hoặc tài liệu Office.");
 
         var webRoot = string.IsNullOrWhiteSpace(_env.WebRootPath)
             ? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot")

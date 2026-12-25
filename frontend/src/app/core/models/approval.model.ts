@@ -80,7 +80,14 @@ export interface ApprovalCenterResponse {
   waitingPayment: ApprovalRequestItem[];
 }
 
-export interface ApprovalDelegationItem {
+export interface ApproverCandidateItem {
+  employeeId: number;
+  userId: number;
+  fullName: string;
+  departmentName?: string;
+}
+
+export interface ApprovalDelegation {
   id: number;
   fromUserId: number;
   fromUserName: string;
@@ -89,13 +96,6 @@ export interface ApprovalDelegationItem {
   startDate: string;
   endDate: string;
   isActive: boolean;
-}
-
-export interface ApproverCandidateItem {
-  employeeId: number;
-  userId: number;
-  fullName: string;
-  departmentName?: string;
 }
 
 export interface NotificationItem {

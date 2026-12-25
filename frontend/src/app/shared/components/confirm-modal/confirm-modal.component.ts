@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, HostListener, Input, OnDestroy, Output } from '@angular/core';
 import { AlertTriangle, LucideAngularModule } from 'lucide-angular';
+import { isTopOverlay, trackOverlay } from '../../utils/overlay-stack';
 
 @Component({
   selector: 'app-confirm-modal',
@@ -9,7 +10,7 @@ import { AlertTriangle, LucideAngularModule } from 'lucide-angular';
   template: `
     @if (open) {
       <div class="fixed inset-0 bg-black/45 z-[60] flex items-center justify-center p-4" (click)="cancelled.emit()">
-        <div class="bg-lark-surface border border-lark-border rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4" (click)="$event.stopPropagation()">
+        <div role="dialog" aria-modal="true" [attr.aria-label]="title" class="bg-lark-surface border border-lark-border rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4" (click)="$event.stopPropagation()">
           <div class="flex items-start gap-3">
             <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" [ngClass]="danger ? 'bg-lark-danger/10 text-lark-danger' : 'bg-lark-warning/10 text-lark-warning'">
               <lucide-icon [img]="AlertIcon" class="w-5 h-5"></lucide-icon>
@@ -42,14 +43,26 @@ import { AlertTriangle, LucideAngularModule } from 'lucide-angular';
     }
   `
 })
-export class ConfirmModalComponent {
+export class ConfirmModalComponent implements OnDestroy {
   readonly AlertIcon = AlertTriangle;
-  @Input() open = false;
+  open = false;
+  @Input('open') set openInput(value: boolean) {
+    this.open = value;
+    trackOverlay(this, value);
+  }
   @Input() title = 'Xác nhận thao tác';
   @Input() message = 'Bạn có chắc chắn muốn thực hiện thao tác này?';
   @Input() confirmLabel = 'Xác nhận';
   @Input() danger = false;
   @Output() confirmed = new EventEmitter<void>();
   @Output() cancelled = new EventEmitter<void>();
-}
 
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.open && isTopOverlay(this)) this.cancelled.emit();
+  }
+
+  ngOnDestroy(): void {
+    trackOverlay(this, false);
+  }
+}

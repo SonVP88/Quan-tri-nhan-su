@@ -51,7 +51,7 @@ public class EmployeeSelfController : ControllerBase
             Reason: request.Reason,
             ExtraFields: fields,
             ConfirmProfilePayload: true), ct);
-        return Ok(ApiResponse<ApprovalRequestDto>.Ok(created, "Đã gửi yêu cầu cập nhật hồ sơ cho HR."));
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(created, "Đã gửi yêu cầu cập nhật hồ sơ cho Nhân sự."));
     }
 
     [HttpGet("documents")]
@@ -74,7 +74,7 @@ public class EmployeeSelfController : ControllerBase
         IFormFile file, [FromForm] string? documentType, [FromForm] DateOnly? expiryDate, CancellationToken ct)
     {
         var created = await _service.UploadMyDocumentAsync(file, documentType ?? "Other", expiryDate, ct);
-        return Ok(ApiResponse<EmployeeDocumentDto>.Ok(created, "Đã tải tài liệu lên và gửi HR duyệt."));
+        return Ok(ApiResponse<EmployeeDocumentDto>.Ok(created, "Đã tải tài liệu lên và gửi Nhân sự duyệt."));
     }
 
     [HttpPost("employees/{employeeId:int}/documents")]

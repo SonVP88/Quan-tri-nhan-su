@@ -19,6 +19,7 @@ import {
   Bell,
   Building2,
   CalendarClock,
+  CalendarDays,
   Check,
   CheckSquare,
   ChevronDown,
@@ -26,7 +27,6 @@ import {
   ClipboardCheck,
   Clock,
   FileText,
-  FolderKanban,
   Globe,
   History,
   Home,
@@ -63,8 +63,12 @@ import { LarkModalComponent } from '../../shared/lark-ui/lark-modal.component';
 import { LarkButtonComponent } from '../../shared/lark-ui/lark-button.component';
 import { AiChatWorkspaceComponent } from '../../features/ai-assistant/ai-chat-workspace.component';
 import { CommandPaletteComponent } from '../../shared/components/command-palette/command-palette.component';
+import { ConfirmModalComponent } from '../../shared/components/confirm-modal/confirm-modal.component';
+import { ConfirmService } from '../../core/services/confirm.service';
 
 interface NavItem {
+  /** Đường dẫn khác cũng thuộc mục này */
+  alsoActiveOn?: string;
   label: string;
   route: string;
   queryParams?: Record<string, string>;
@@ -93,6 +97,7 @@ interface NotificationView {
   selector: 'app-main-layout',
   standalone: true,
   imports: [
+    ConfirmModalComponent,
     CommonModule,
     FormsModule,
     RouterOutlet,
@@ -107,10 +112,16 @@ interface NotificationView {
   ],
   template: `
     <div class="min-h-screen flex bg-lark-canvas text-lark-text">
-      <!-- Left Sidebar (Fixed 240px, collapsible to 64px) -->
+      <!-- Mobile: backdrop behind the off-canvas menu -->
+      @if (mobileNavOpen()) {
+        <div class="fixed inset-0 z-40 bg-black/40 md:hidden" data-testid="mobile-nav-backdrop" (click)="mobileNavOpen.set(false)"></div>
+      }
+
+      <!-- Left Sidebar: off-canvas below md, fixed 240px (collapsible to 64px) from md up -->
       <aside
-        [class]="sidebarCollapsed() ? 'w-[64px]' : 'w-[240px]'"
-        class="bg-lark-surface border-r border-lark-border flex flex-col transition-all duration-200 shrink-0 select-none sticky top-0 h-screen"
+        id="main-nav"
+        [class]="(navCollapsed() ? 'w-[64px]' : 'w-[240px]') + (mobileNavOpen() ? ' translate-x-0' : ' -translate-x-full invisible md:visible')"
+        class="bg-lark-surface border-r border-lark-border flex flex-col transition-all duration-200 shrink-0 select-none fixed inset-y-0 left-0 z-50 h-[100dvh] md:sticky md:top-0 md:z-auto md:h-screen md:translate-x-0"
       >
         <!-- Logo Header -->
         <div class="h-[56px] px-3.5 flex items-center justify-between border-b border-lark-border">
@@ -118,10 +129,10 @@ interface NotificationView {
             <div class="w-8 h-8 rounded-[6px] bg-lark-primary text-white flex items-center justify-center font-bold text-[13px] shrink-0">
               QT
             </div>
-            @if (!sidebarCollapsed()) {
+            @if (!navCollapsed()) {
               <div class="leading-tight truncate">
                 <div class="font-semibold text-[14px] text-lark-text">QTNSHRM</div>
-                <div class="text-[11px] text-lark-muted">Lark People Suite</div>
+                <div class="text-[11px] text-lark-muted">Quản trị nhân sự</div>
               </div>
             }
           </a>
@@ -130,6 +141,7 @@ interface NotificationView {
             (click)="toggleSidebar()"
             class="p-1.5 rounded-[6px] text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
             title="Thu gọn / Mở rộng"
+            aria-label="Thu gọn hoặc đóng menu"
           >
             <lucide-icon [img]="MenuIcon" class="w-4 h-4"></lucide-icon>
           </button>
@@ -139,7 +151,7 @@ interface NotificationView {
         <nav class="flex-1 overflow-y-auto py-3 px-2 space-y-3">
           @for (group of visibleNavGroups(); track group.groupTitle) {
             <div>
-              @if (!sidebarCollapsed()) {
+              @if (!navCollapsed()) {
                 <button
                   type="button"
                   (click)="toggleNavGroup(group.groupTitle)"
@@ -153,7 +165,7 @@ interface NotificationView {
                   ></lucide-icon>
                 </button>
               }
-              @if (sidebarCollapsed() || !isNavGroupCollapsed(group.groupTitle)) {
+              @if (navCollapsed() || !isNavGroupCollapsed(group.groupTitle)) {
                 <ul class="space-y-0.5">
                 @for (item of group.items; track item.label) {
                   <li>
@@ -161,12 +173,13 @@ interface NotificationView {
                       [routerLink]="item.route"
                       [queryParams]="item.queryParams || null"
                       routerLinkActive="bg-lark-light text-lark-primary font-medium"
+                      [ngClass]="isAlsoActive(item) ? '!bg-lark-light !text-lark-primary !font-medium' : ''"
                       [routerLinkActiveOptions]="{ exact: item.route === '/dashboard' }"
-                      [title]="sidebarCollapsed() ? (item.label | translate) : ''"
+                      [title]="navCollapsed() ? (item.label | translate) : ''"
                       class="flex items-center gap-2.5 px-2.5 h-[36px] rounded-[6px] text-[13.5px] text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
                     >
                       <lucide-icon [img]="item.icon" class="w-[17px] h-[17px] shrink-0"></lucide-icon>
-                      @if (!sidebarCollapsed()) {
+                      @if (!navCollapsed()) {
                         <span class="truncate flex-1">{{ item.label | translate }}</span>
                         @if (item.badgeType === 'approval' && pendingApprovalCount() > 0) {
                           <span class="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-lark-danger text-white leading-none">
@@ -198,12 +211,12 @@ interface NotificationView {
           }
         </nav>
 
-        @if (!sidebarCollapsed() && currentUser()) {
+        @if (!navCollapsed() && currentUser()) {
           <div class="p-3 border-t border-lark-border bg-lark-canvas/50">
-            <div class="flex items-center justify-between text-[12px]">
-              <span class="text-lark-muted">{{ 'COMMON.ROLE' | translate }}</span>
-              <span class="px-2 py-0.5 rounded-[5px] bg-lark-light text-lark-primary font-medium">
-                {{ currentUser()?.role }}
+            <div class="flex items-center justify-between gap-2 text-[12px]">
+              <span class="shrink-0 text-lark-muted">{{ 'COMMON.ROLE' | translate }}</span>
+              <span class="min-w-0 truncate px-2 py-0.5 rounded-[5px] bg-lark-light text-lark-primary font-medium" [title]="currentUser()?.roleName ?? ''">
+                {{ currentUser()?.roleName }}
               </span>
             </div>
           </div>
@@ -228,9 +241,28 @@ interface NotificationView {
         </div>
 
         <!-- Topbar (56px, white, bottom border #DEE0E3) -->
-        <header class="h-[56px] bg-lark-surface border-b border-lark-border px-5 flex items-center justify-between gap-4 shrink-0">
+        <header class="h-[56px] bg-lark-surface border-b border-lark-border px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
           <!-- Left: Breadcrumb + Ctrl+K Quick Search -->
-          <div class="flex items-center gap-4 min-w-0">
+          <div class="flex items-center gap-1 sm:gap-4 min-w-0">
+            <button
+              type="button"
+              data-testid="mobile-nav-toggle"
+              (click)="mobileNavOpen.set(true)"
+              class="md:hidden w-10 h-10 rounded-[6px] flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover"
+              aria-label="Mở menu"
+              aria-controls="main-nav"
+              [attr.aria-expanded]="mobileNavOpen()"
+            >
+              <lucide-icon [img]="MenuIcon" class="w-5 h-5"></lucide-icon>
+            </button>
+            <button
+              type="button"
+              (click)="openCommandPalette()"
+              class="md:hidden w-10 h-10 rounded-[6px] flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover"
+              [attr.aria-label]="'COMMON.QUICK_SEARCH' | translate"
+            >
+              <lucide-icon [img]="SearchIcon" class="w-[18px] h-[18px]"></lucide-icon>
+            </button>
             <div class="hidden lg:flex items-center gap-1.5 text-[13px] text-lark-subtext whitespace-nowrap">
               <span>QTNSHRM</span>
               <lucide-icon [img]="ChevronRightIcon" class="w-3.5 h-3.5 text-lark-muted"></lucide-icon>
@@ -253,7 +285,7 @@ interface NotificationView {
           </div>
 
           <!-- Right: Quick Create, Notification Bell Popover, User Profile Dropdown -->
-          <div class="flex items-center gap-2.5 ml-auto">
+          <div class="flex items-center gap-1.5 sm:gap-2.5 ml-auto">
             <a
               routerLink="/approvals"
               class="inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[6px] bg-lark-light hover:bg-lark-primary text-lark-primary hover:text-white text-[13px] font-medium transition-colors"
@@ -267,20 +299,20 @@ interface NotificationView {
               type="button"
               data-testid="theme-toggle"
               (click)="themeService.toggleTheme()"
-              class="w-9 h-9 rounded-[6px] border border-lark-border bg-lark-surface hover:bg-lark-rowHover text-lark-subtext hover:text-lark-text inline-flex items-center justify-center transition-colors"
+              class="w-9 h-9 rounded-[6px] border border-lark-border bg-lark-surface hover:bg-lark-rowHover text-lark-subtext hover:text-lark-text hidden md:inline-flex items-center justify-center transition-colors"
               [title]="themeService.isDark() ? 'Chuyển sang chế độ sáng (Ban ngày)' : 'Chuyển sang chế độ tối (Ban đêm)'"
-              [attr.aria-label]="themeService.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
+              [attr.aria-label]="themeService.isDark() ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'"
             >
               <lucide-icon [img]="themeService.isDark() ? SunIcon : MoonIcon" class="w-[18px] h-[18px]" [class.text-amber-400]="themeService.isDark()"></lucide-icon>
             </button>
 
             <!-- Language Switcher (VI / EN) -->
-            <div class="relative">
+            <div class="relative hidden md:block">
               <button
                 type="button"
                 (click)="showLangMenu.set(!showLangMenu()); showNotifications.set(false); showProfileMenu.set(false)"
                 class="h-9 px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12.5px] font-medium text-lark-text inline-flex items-center gap-1.5 transition-colors"
-                title="Language / Ngôn ngữ"
+                title="Ngôn ngữ / Language"
               >
                 <lucide-icon [img]="GlobeIcon" class="w-4 h-4 text-lark-subtext"></lucide-icon>
                 <span>{{ langService.currentLang() === 'en' ? 'EN' : 'VI' }}</span>
@@ -356,7 +388,7 @@ interface NotificationView {
               </button>
 
               @if (showNotifications()) {
-                <div class="absolute right-0 mt-2 w-80 sm:w-96 bg-lark-surface border border-lark-border rounded-[8px] shadow-sm z-50 overflow-hidden">
+                <div class="fixed inset-x-3 top-[60px] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 bg-lark-surface border border-lark-border rounded-[8px] shadow-sm z-50 overflow-hidden">
                   <div class="px-4 py-3 border-b border-lark-border flex items-center justify-between">
                     <div class="flex items-center gap-2">
                       <span class="font-semibold text-[13.5px]">Thông báo</span>
@@ -406,7 +438,7 @@ interface NotificationView {
               }
             </div>
 
-            <div class="h-5 w-px bg-lark-border"></div>
+            <div class="hidden sm:block h-5 w-px bg-lark-border"></div>
 
             <!-- User Profile Dropdown -->
             <div class="relative">
@@ -451,6 +483,23 @@ interface NotificationView {
                     <lucide-icon [img]="KeyIcon" class="w-4 h-4 text-lark-subtext"></lucide-icon>
                     Đổi mật khẩu
                   </button>
+                  <div class="md:hidden my-1 border-t border-lark-border"></div>
+                  <button
+                    type="button"
+                    (click)="themeService.toggleTheme()"
+                    class="md:hidden w-full flex items-center gap-2.5 px-3.5 py-2 text-[13px] text-lark-text hover:bg-lark-rowHover"
+                  >
+                    <lucide-icon [img]="themeService.isDark() ? SunIcon : MoonIcon" class="w-4 h-4 text-lark-subtext"></lucide-icon>
+                    {{ themeService.isDark() ? 'Chế độ sáng' : 'Chế độ tối' }}
+                  </button>
+                  <button
+                    type="button"
+                    (click)="selectLanguage(langService.currentLang() === 'en' ? 'vi' : 'en')"
+                    class="md:hidden w-full flex items-center gap-2.5 px-3.5 py-2 text-[13px] text-lark-text hover:bg-lark-rowHover"
+                  >
+                    <lucide-icon [img]="GlobeIcon" class="w-4 h-4 text-lark-subtext"></lucide-icon>
+                    {{ langService.currentLang() === 'en' ? 'Tiếng Việt' : 'English' }}
+                  </button>
                   <div class="my-1 border-t border-lark-border"></div>
                   <button
                     type="button"
@@ -467,7 +516,7 @@ interface NotificationView {
         </header>
 
         <!-- Page Content -->
-        <main class="flex-1 p-5 sm:p-6 overflow-y-auto">
+        <main class="flex-1 min-w-0 p-3 sm:p-6 overflow-y-auto">
           <router-outlet></router-outlet>
         </main>
       </div>
@@ -512,14 +561,14 @@ interface NotificationView {
             <div class="h-[52px] px-4 border-b border-lark-border flex items-center justify-between gap-2 shrink-0">
               <div class="flex items-center gap-2 min-w-0">
                 <lucide-icon [img]="SparklesIcon" class="w-4 h-4 text-lark-primary shrink-0"></lucide-icon>
-                <span class="font-semibold text-[14px] text-lark-text shrink-0">HRM AI Copilot</span>
+                <span class="font-semibold text-[14px] text-lark-text shrink-0">Trợ lý AI nhân sự</span>
               </div>
               <div class="flex items-center gap-1.5">
                 <button
                   type="button"
                   (click)="startNewDrawerChat()"
                   class="h-[28px] px-2 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[11.5px] font-medium text-lark-primary inline-flex items-center gap-1"
-                  title="Đoạn chat mới"
+                  title="Cuộc trò chuyện mới"
                 >
                   <lucide-icon [img]="PlusIcon" class="w-3 h-3"></lucide-icon>
                   {{ 'AI_AGENT.NEW_CHAT' | translate }}
@@ -566,6 +615,15 @@ interface NotificationView {
           </div>
         </div>
       }
+      <app-confirm-modal
+        [open]="!!confirmService.current()"
+        [title]="confirmService.current()?.title || ''"
+        [message]="confirmService.current()?.message || ''"
+        [confirmLabel]="confirmService.current()?.confirmLabel || 'Xác nhận'"
+        [danger]="!!confirmService.current()?.danger"
+        (confirmed)="confirmService.answer(true)"
+        (cancelled)="confirmService.answer(false)"
+      ></app-confirm-modal>
       <app-command-palette
         [open]="showCommandPalette()"
         (closed)="showCommandPalette.set(false)"
@@ -583,6 +641,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   private readonly probationReviewService = inject(ProbationReviewService);
   private readonly router = inject(Router);
   readonly toastService = inject(ToastService);
+  readonly confirmService = inject(ConfirmService);
   readonly langService = inject(LanguageService);
   readonly themeService = inject(ThemeService);
 
@@ -592,6 +651,9 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
 
   readonly currentUser = this.authService.currentUser;
   readonly sidebarCollapsed = signal(false);
+  readonly mobileNavOpen = signal(false);
+  // Menu trượt trên điện thoại luôn hiện đủ chữ, kể cả khi máy tính đang thu gọn.
+  readonly navCollapsed = computed(() => this.sidebarCollapsed() && !this.mobileNavOpen());
   readonly collapsedNavGroups = signal<Record<string, boolean>>(this.loadCollapsedNavGroups());
   readonly showNotifications = signal(false);
   readonly showProfileMenu = signal(false);
@@ -608,7 +670,6 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   readonly pwdSaving = signal(false);
   readonly pwdError = signal<string | null>(null);
   pwdForm = { currentPassword: '', newPassword: '', confirmPassword: '' };
-  quickSearch = '';
 
   // Icons
   readonly MenuIcon = Menu;
@@ -661,10 +722,10 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       groupTitle: 'NAV.GROUP_ESS',
       items: [
         { label: 'NAV.DASHBOARD', route: '/dashboard', icon: Home },
-        { label: 'NAV.TASKS', route: '/tasks', icon: CheckSquare, badgeType: 'tasks' },
-        { label: 'NAV.WORK_HUB', route: '/work-hub', icon: FolderKanban },
+        { label: 'NAV.TASKS', route: '/tasks', icon: CheckSquare, badgeType: 'tasks', alsoActiveOn: '/work-hub' },
         { label: 'NAV.AI_ASSISTANT', route: '/ai-assistant', icon: Sparkles },
         { label: 'NAV.MY_TIMESHEET', route: '/attendance/my-timesheet', icon: Clock },
+        { label: 'NAV.LEAVES', route: '/leaves', icon: CalendarDays },
         { label: 'NAV.APPROVALS', route: '/approvals', icon: CheckSquare, badgeType: 'approval' },
         { label: 'NAV.MY_PAYSLIPS', route: '/payroll/my-payslips', icon: Wallet }
       ]
@@ -674,7 +735,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       items: [
         { label: 'NAV.EMPLOYEES', route: '/hr/employees', icon: Users, permissions: ['employees.view'] },
         { label: 'NAV.DOCUMENT_REVIEW', route: '/hr/documents', icon: FileText, permissions: ['employees.manage'] },
-        { label: 'NAV.PROBATION', route: '/hr/probation', icon: ClipboardCheck, roles: ['Manager', 'HR', 'SuperAdmin'], badgeType: 'probation' },
+        { label: 'NAV.PROBATION', route: '/hr/probation', icon: ClipboardCheck, roles: ['Manager'], permissions: ['employees.manage'], badgeType: 'probation' },
         { label: 'NAV.ORG_CHART', route: '/hr/org-chart', icon: Building2 },
         { label: 'NAV.CONTRACTS', route: '/hr/contracts', icon: FileText, permissions: ['contracts.view'] }
       ]
@@ -684,14 +745,14 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       items: [
         { label: 'NAV.ATTENDANCE_SUMMARY', route: '/attendance/summary', icon: Clock, permissions: ['employees.view'] },
         { label: 'NAV.ATTENDANCE_SETTINGS', route: '/attendance/settings', icon: CalendarClock },
-        { label: 'NAV.PAYROLL_PERIODS', route: '/payroll/periods', icon: Wallet, permissions: ['payroll.manage', 'payroll.approve'] }
+        { label: 'NAV.PAYROLL_PERIODS', route: '/payroll/periods', icon: Wallet, permissions: ['payroll.manage', 'payroll.approve', 'payroll.pay'] }
       ]
     },
     {
       groupTitle: 'NAV.GROUP_SYSTEM',
       items: [
         { label: 'NAV.ANALYTICS', route: '/analytics', icon: BarChart3, permissions: ['analytics.view'] },
-        { label: 'NAV.ADMIN_SETTINGS', route: '/admin/settings', icon: Settings, permissions: ['system.roles_manage'] },
+        { label: 'NAV.ADMIN_SETTINGS', route: '/admin/settings', icon: Settings, permissions: ['system.roles_manage', 'employees.manage', 'payroll.manage', 'payroll.pay'] },
         { label: 'NAV.AUDIT_LOGS', route: '/audit-logs', icon: History, permissions: ['system.audit_view'] }
       ]
     }
@@ -738,6 +799,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       event.preventDefault();
       this.showCommandPalette.update((v) => !v);
     }
+    if (event.key === 'Escape') this.mobileNavOpen.set(false);
   }
 
   openCommandPalette(): void {
@@ -748,6 +810,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     this.updateBreadcrumb(this.router.url);
     this.router.events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe((e) => {
       this.updateBreadcrumb((e as NavigationEnd).urlAfterRedirects);
+      this.mobileNavOpen.set(false);
     });
 
     // Đồng bộ lại role/quyền mới nhất từ server để menu/guard không dùng quyền cũ trong localStorage.
@@ -773,6 +836,10 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     this.showLangMenu.set(false);
   }
 
+  isAlsoActive(item: NavItem): boolean {
+    return !!item.alsoActiveOn && this.router.url.startsWith(item.alsoActiveOn);
+  }
+
   private updateBreadcrumb(url: string): void {
     if (url.startsWith('/profile')) this.currentBreadcrumb.set('NAV.PROFILE');
     else if (url.startsWith('/work-hub')) this.currentBreadcrumb.set('NAV.WORK_HUB');
@@ -787,7 +854,8 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     else if (url.startsWith('/attendance')) this.currentBreadcrumb.set('NAV.MY_TIMESHEET');
     else if (url.startsWith('/messages')) this.currentBreadcrumb.set('NAV.MESSAGES');
     else if (url.startsWith('/tasks')) this.currentBreadcrumb.set('NAV.TASKS');
-    else if (url.startsWith('/leaves')) this.currentBreadcrumb.set('NAV.ATTENDANCE_SETTINGS');
+    else if (url.startsWith('/leaves')) this.currentBreadcrumb.set('NAV.LEAVES');
+    else if (url.startsWith('/ai-assistant')) this.currentBreadcrumb.set('NAV.AI_ASSISTANT');
     else if (url.startsWith('/approvals')) this.currentBreadcrumb.set('NAV.APPROVALS');
     else if (url.startsWith('/my-payslips') || url.startsWith('/payroll/my-payslips')) this.currentBreadcrumb.set('NAV.MY_PAYSLIPS');
     else if (url.startsWith('/payroll')) this.currentBreadcrumb.set('NAV.PAYROLL_PERIODS');
@@ -822,12 +890,6 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     });
   }
 
-  onQuickSearch(): void {
-    const q = this.quickSearch.trim();
-    if (!q) return;
-    this.router.navigate(['/employees']);
-  }
-
   toggleAiDrawer(): void {
     const next = !this.showAiDrawer();
     this.showAiDrawer.set(next);
@@ -855,6 +917,10 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   }
 
   toggleSidebar(): void {
+    if (this.mobileNavOpen()) {
+      this.mobileNavOpen.set(false);
+      return;
+    }
     this.sidebarCollapsed.update((v) => !v);
   }
 

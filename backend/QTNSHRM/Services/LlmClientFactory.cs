@@ -118,11 +118,11 @@ public class LlmClientFactory : ILlmClientFactory
     public async Task<AiProviderDto> AddProviderAsync(UpsertAiProviderRequest request, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.Name))
-            throw new AppException("Tên Provider không được để trống.");
+            throw new AppException("Tên nhà cung cấp không được để trống.");
         if (string.IsNullOrWhiteSpace(request.ApiKey) || request.ApiKey.StartsWith(MaskPrefix, StringComparison.Ordinal))
-            throw new AppException("Vui lòng nhập API Key hợp lệ.");
+            throw new AppException("Vui lòng nhập khóa API hợp lệ.");
         if (request.ProviderType == "OpenAICompatible" && string.IsNullOrWhiteSpace(request.BaseUrl))
-            throw new AppException("Provider OpenAICompatible bắt buộc phải có BaseUrl.");
+            throw new AppException("Nhà cung cấp tương thích OpenAI bắt buộc phải có địa chỉ dịch vụ.");
 
         var settings = await GetSettingsAsync(cancellationToken);
         var provider = new AiProviderConfig
@@ -150,10 +150,10 @@ public class LlmClientFactory : ILlmClientFactory
     {
         var settings = await GetSettingsAsync(cancellationToken);
         var existing = settings.Providers.FirstOrDefault(p => p.Id == id)
-            ?? throw new NotFoundException("Không tìm thấy cấu hình AI Key.");
+            ?? throw new NotFoundException("Không tìm thấy cấu hình khóa API AI.");
 
         if (request.ProviderType == "OpenAICompatible" && string.IsNullOrWhiteSpace(request.BaseUrl))
-            throw new AppException("Provider OpenAICompatible bắt buộc phải có BaseUrl.");
+            throw new AppException("Nhà cung cấp tương thích OpenAI bắt buộc phải có địa chỉ dịch vụ.");
 
         existing.Name = string.IsNullOrWhiteSpace(request.Name) ? existing.Name : request.Name.Trim();
         existing.ProviderType = request.ProviderType == "OpenAICompatible" ? "OpenAICompatible" : "Gemini";
@@ -183,7 +183,7 @@ public class LlmClientFactory : ILlmClientFactory
         var settings = await GetSettingsAsync(cancellationToken);
         var removed = settings.Providers.RemoveAll(p => p.Id == id);
         if (removed == 0)
-            throw new NotFoundException("Không tìm thấy cấu hình AI Key.");
+            throw new NotFoundException("Không tìm thấy cấu hình khóa API AI.");
 
         await SaveSettingsAsync(settings, cancellationToken);
     }
@@ -195,6 +195,7 @@ public class LlmClientFactory : ILlmClientFactory
         settings.EnableAutoFailover = request.EnableAutoFailover;
         settings.EnabledSkills = request.EnabledSkills ?? new List<string>();
         settings.DailyLimitPerUser = request.DailyLimitPerUser > 0 ? request.DailyLimitPerUser : 50;
+        if (request.BotName is not null) settings.BotName = AiBot.Validate(request.BotName);
 
         await SaveSettingsAsync(settings, cancellationToken);
         return ToOverviewDto(settings);
@@ -204,7 +205,7 @@ public class LlmClientFactory : ILlmClientFactory
     {
         var settings = await GetSettingsAsync(cancellationToken);
         var provider = settings.Providers.FirstOrDefault(p => p.Id == id)
-            ?? throw new NotFoundException("Không tìm thấy cấu hình AI Key.");
+            ?? throw new NotFoundException("Không tìm thấy cấu hình khóa API AI.");
 
         var plainKey = UnprotectKey(provider.EncryptedApiKey);
         if (string.IsNullOrWhiteSpace(plainKey))
@@ -212,7 +213,7 @@ public class LlmClientFactory : ILlmClientFactory
             provider.LastStatus = "Invalid";
             provider.LastTestedAt = DateTime.UtcNow;
             await SaveSettingsAsync(settings, cancellationToken);
-            return new TestAiProviderResultDto(id, "Invalid", 0, "API Key trống hoặc không thể giải mã.", provider.LastTestedAt.Value);
+            return new TestAiProviderResultDto(id, "Invalid", 0, "Khóa API trống hoặc không thể giải mã.", provider.LastTestedAt.Value);
         }
 
         var sw = Stopwatch.StartNew();
@@ -249,12 +250,12 @@ public class LlmClientFactory : ILlmClientFactory
                 if (res.StatusCode == HttpStatusCode.TooManyRequests)
                 {
                     status = "RateLimited";
-                    message = "API Key đang bị giới hạn tốc độ (429 Rate Limit).";
+                    message = "Khóa API đang bị giới hạn tốc độ (mã 429).";
                 }
                 else if (res.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 {
                     status = "Invalid";
-                    message = $"API Key không hợp lệ hoặc thiếu quyền ({(int)res.StatusCode}).";
+                    message = $"Khóa API không hợp lệ hoặc thiếu quyền ({(int)res.StatusCode}).";
                 }
                 else if (!res.IsSuccessStatusCode)
                 {
@@ -340,7 +341,8 @@ public class LlmClientFactory : ILlmClientFactory
         settings.EnableAutoFailover,
         settings.EnabledSkills,
         settings.DailyLimitPerUser,
-        settings.Providers.OrderBy(p => p.Priority).Select(MapProviderDto).ToList()
+        settings.Providers.OrderBy(p => p.Priority).Select(MapProviderDto).ToList(),
+        AiBot.NameOrDefault(settings.BotName)
     );
 }
 

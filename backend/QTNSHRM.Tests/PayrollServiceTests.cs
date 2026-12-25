@@ -140,7 +140,7 @@ public class PayrollServiceTests
     public async Task LockPeriod_BlocksSubsequentCalculationAndAdjustment()
     {
         using var ctx = TestDbFactory.CreateInMemoryContext();
-        var service = CreateService(ctx, new FakeCurrentUserProvider { UserId = 1, Role = "Accountant", Permissions = Permissions.Resolve("Accountant", null) });
+        var service = CreateService(ctx, new FakeCurrentUserProvider { UserId = 1, Role = "CB", Permissions = Permissions.Resolve("CB", null) });
         var hrService = CreateService(ctx, new FakeCurrentUserProvider { UserId = 4, Role = "Director", Permissions = Permissions.Resolve("Director", null) });
         var period = await service.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 6, 22m));
         ctx.AttendancePeriods.Add(new AttendancePeriod { Month = 6, Year = 2026, Status = "Locked", LockedAt = DateTime.UtcNow, LockedByUserId = 1, CreatedAt = DateTime.UtcNow });

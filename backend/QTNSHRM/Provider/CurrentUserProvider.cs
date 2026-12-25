@@ -7,27 +7,30 @@ public interface ICurrentUserProvider
     int? UserId { get; }
     int? EmployeeId { get; }
     string? Email { get; }
+    /// <summary>Vai trò chính.</summary>
     string? Role { get; }
+    /// <summary>Mọi vai trò đang có hiệu lực, gồm vai trò gán thêm và Quản lý theo sơ đồ tổ chức.</summary>
+    IReadOnlyList<string> Roles => Role is null ? [] : [Role];
     string? DataScope { get; }
     string? IpAddress { get; }
     string? UserAgent { get; }
     IReadOnlyList<string> Permissions { get; }
-    void SetScopeOverride(int userId, int? employeeId, string role, IReadOnlyList<string> permissions, string? dataScope = null);
+    void SetScopeOverride(int userId, int? employeeId, string role, IReadOnlyList<string> permissions, string? dataScope = null, IReadOnlyList<string>? roles = null);
 }
 
 public class CurrentUserProvider : ICurrentUserProvider
 {
     private readonly IHttpContextAccessor _httpContextAccessor;
-    private (int UserId, int? EmployeeId, string Role, IReadOnlyList<string> Permissions, string? DataScope)? _override;
+    private (int UserId, int? EmployeeId, string Role, IReadOnlyList<string> Permissions, string? DataScope, IReadOnlyList<string> Roles)? _override;
 
     public CurrentUserProvider(IHttpContextAccessor httpContextAccessor)
     {
         _httpContextAccessor = httpContextAccessor;
     }
 
-    public void SetScopeOverride(int userId, int? employeeId, string role, IReadOnlyList<string> permissions, string? dataScope = null)
+    public void SetScopeOverride(int userId, int? employeeId, string role, IReadOnlyList<string> permissions, string? dataScope = null, IReadOnlyList<string>? roles = null)
     {
-        _override = (userId, employeeId, role, permissions, dataScope);
+        _override = (userId, employeeId, role, permissions, dataScope, roles ?? [role]);
     }
 
     public int? UserId
@@ -56,6 +59,16 @@ public class CurrentUserProvider : ICurrentUserProvider
     public string? Role => _override?.Role
         ?? _httpContextAccessor.HttpContext?.User?.FindFirstValue("Role")
         ?? _httpContextAccessor.HttpContext?.User?.FindFirstValue(ClaimTypes.Role);
+
+    public IReadOnlyList<string> Roles
+    {
+        get
+        {
+            if (_override.HasValue) return _override.Value.Roles;
+            var roles = _httpContextAccessor.HttpContext?.User?.FindAll("Roles").Select(c => c.Value).ToList() ?? [];
+            return roles.Count > 0 ? roles : Role is null ? [] : [Role];
+        }
+    }
 
     public string? DataScope => _override?.DataScope
         ?? _httpContextAccessor.HttpContext?.User?.FindFirstValue("DataScope");

@@ -4,9 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import {
   AlertTriangle,
-  Calendar,
   Check,
-  CheckSquare,
   ChevronDown,
   ChevronRight,
   Kanban,
@@ -35,11 +33,13 @@ import {
   LarkModalComponent,
   LarkSkeletonComponent
 } from '../../shared/lark-ui';
+import { WorkTabsComponent } from '../../shared/components/work-tabs.component';
 
 @Component({
   selector: 'app-tasks',
   standalone: true,
   imports: [
+    WorkTabsComponent,
     CommonModule,
     FormsModule,
     RouterLink,
@@ -52,6 +52,7 @@ import {
   ],
   template: `
     <div class="space-y-4">
+      <app-work-tabs />
       <!-- Header & Scope Tabs -->
       <div class="bg-white border border-[#DEE0E3] rounded-[8px] px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <!-- Left: 4 Scope Tabs -->
@@ -87,7 +88,7 @@ import {
               [class]="scope() === 'team' ? 'bg-[#EBF2FF] text-lark-primary font-semibold' : 'text-lark-subtext hover:bg-lark-rowHover'"
               class="px-3 h-[34px] rounded-[6px] text-[13px] whitespace-nowrap transition-colors"
             >
-              Việc của team
+              Việc của nhóm
             </button>
           }
         </div>
@@ -298,13 +299,13 @@ import {
     <ng-template #taskRowTpl let-t>
       <div
         (click)="openDetailDrawer(t)"
-        class="px-4 py-2.5 flex items-center gap-3 hover:bg-[#F7F8FA] cursor-pointer transition-colors"
+        class="px-4 py-2.5 flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1.5 hover:bg-[#F7F8FA] cursor-pointer transition-colors"
       >
         <button
           type="button"
           (click)="toggleQuickDone(t, $event)"
           [ngClass]="t.status === 'Done' ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 hover:border-lark-primary'"
-          class="w-4.5 h-4.5 rounded-full border flex items-center justify-center shrink-0 transition-colors"
+          class="w-[18px] h-[18px] rounded-full border flex items-center justify-center shrink-0 transition-colors"
           title="Đánh dấu hoàn thành"
         >
           @if (t.status === 'Done') {
@@ -312,7 +313,7 @@ import {
           }
         </button>
 
-        <div class="min-w-0 flex-1 flex items-center gap-2">
+        <div class="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-0 flex items-center gap-2">
           <span
             class="text-[13.5px] font-medium text-[#1F2329] truncate"
             [ngClass]="t.status === 'Done' ? 'line-through text-lark-muted' : ''"
@@ -325,10 +326,10 @@ import {
               [queryParams]="{ roomId: t.sourceRoomId }"
               (click)="$event.stopPropagation()"
               class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EBF2FF] text-lark-primary text-[11px] hover:underline shrink-0"
-              title="Mở tin nhắn gốc trong Chat"
+              title="Mở tin nhắn gốc trong Tin nhắn"
             >
               <lucide-icon [img]="ChatIcon" class="w-3 h-3"></lucide-icon>
-              Chat
+              Tin nhắn
             </a>
           }
         </div>
@@ -422,7 +423,7 @@ import {
             <div class="p-2.5 rounded-[6px] bg-[#EBF2FF] flex items-center justify-between text-[12px]">
               <span class="text-lark-primary font-medium">Tạo từ cuộc trò chuyện nội bộ</span>
               <a [routerLink]="['/messages']" [queryParams]="{ roomId: task.sourceRoomId }" class="font-semibold text-lark-primary hover:underline">
-                Mở phòng chat →
+                Mở phòng trò chuyện →
               </a>
             </div>
           }
@@ -527,8 +528,6 @@ export class TasksComponent implements OnInit {
   readonly ChevronDownIcon = ChevronDown;
   readonly ChevronRightIcon = ChevronRight;
   readonly TrashIcon = Trash2;
-  readonly CalendarIcon = Calendar;
-  readonly CheckSquareIcon = CheckSquare;
 
   readonly scope = signal<ChatTaskScope>('assigned_to_me');
   readonly viewMode = signal<'list' | 'kanban'>('list');
@@ -571,7 +570,7 @@ export class TasksComponent implements OnInit {
   };
 
   readonly currentUserId = computed(() => this.authService.currentUser()?.userId ?? 0);
-  readonly canViewTeam = computed(() => this.authService.hasRole(['SuperAdmin', 'HR', 'Manager']));
+  readonly canViewTeam = computed(() => this.authService.hasRole(['Manager']) || this.authService.hasPermission('employees.manage'));
 
   readonly overdueTasks = computed(() =>
     this.tasks().filter((t) => t.isOverdue && t.status !== 'Done' && t.status !== 'Cancelled')

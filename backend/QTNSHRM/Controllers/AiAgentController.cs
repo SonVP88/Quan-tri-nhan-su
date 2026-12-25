@@ -103,7 +103,7 @@ public class AiAgentController : ControllerBase
             .FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy cuộc hội thoại.");
 
-        if (conv.UserId != userId && !string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase) && !string.Equals(_currentUser.Role, "HR", StringComparison.OrdinalIgnoreCase))
+        if (conv.UserId != userId && !_currentUser.IsHr())
             throw new ForbiddenException("Bạn không có quyền xem hội thoại của người khác.");
 
         var msgs = await _dbContext.AiMessages
@@ -136,7 +136,7 @@ public class AiAgentController : ControllerBase
     }
 
     [HttpGet("admin/conversations")]
-    [Authorize(Roles = "SuperAdmin,HR")]
+    [RequirePermission(Permissions.EmployeesManage)]
     public async Task<ActionResult<ApiResponse<object>>> GetAllConversationsByRole(
         [FromQuery] string? roleCode = null,
         [FromQuery] int? userId = null,
@@ -426,7 +426,7 @@ public class AiAgentController : ControllerBase
             case "SendDirectMessage":
             {
                 if (_chatService is null)
-                    throw new AppException("Dịch vụ Chat nội bộ chưa được kích hoạt.");
+                    throw new AppException("Dịch vụ Tin nhắn nội bộ chưa được kích hoạt.");
                 var targetUid = payload.GetProperty("targetUserId").GetInt32();
                 var messageText = payload.GetProperty("message").GetString() ?? "";
                 var (dmRoomId, dmMsg) = await _chatService.SendDirectMessageAsync(userId, targetUid, messageText, cancellationToken);

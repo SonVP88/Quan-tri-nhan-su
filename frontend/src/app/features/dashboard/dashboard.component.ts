@@ -14,7 +14,6 @@ import { Router, RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { Chart, registerables } from 'chart.js';
 import {
-  AlertTriangle,
   CalendarPlus,
   Camera,
   Check,
@@ -28,7 +27,6 @@ import {
   LucideAngularModule,
   MapPin,
   Megaphone,
-  Pin,
   Plus,
   Timer,
   Wallet,
@@ -42,7 +40,6 @@ import { ProbationReviewService } from '../../core/services/probation-review.ser
 import { ProbationReview } from '../../core/models/probation-review.model';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
 import { ApprovalService } from '../../core/services/approval.service';
-import { CoreHrService } from '../../core/services/core-hr.service';
 import { AnalyticsService } from '../../core/services/analytics.service';
 import { FaceVerificationService } from '../../core/services/face-verification.service';
 import { AdminSettingsService } from '../../core/services/admin-settings.service';
@@ -50,7 +47,7 @@ import { AnnouncementService, CompanyAnnouncement } from '../../core/services/an
 import { ToastService } from '../../core/services/toast.service';
 import { AttendanceLogItem, LeaveBalanceItem, LeaveTypeItem, NetworkCheckItem } from '../../core/models/attendance-leave.model';
 import { ApprovalRequestItem } from '../../core/models/approval.model';
-import { ContractItem } from '../../core/models/core-hr.model';
+import { DashboardOverview, DashboardService } from '../../core/services/dashboard.service';
 import { HrAnalyticsDashboard } from '../../core/models/analytics.model';
 import {
   LarkBadgeComponent,
@@ -60,6 +57,8 @@ import {
   LarkModalComponent,
   LarkSkeletonComponent
 } from '../../shared/lark-ui';
+import { RoleOverviewComponent } from './role-overview.component';
+import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 
 Chart.register(...registerables);
 
@@ -67,6 +66,8 @@ Chart.register(...registerables);
   selector: 'app-dashboard',
   standalone: true,
   imports: [
+    StatusTranslatePipe,
+    RoleOverviewComponent,
     CommonModule,
     FormsModule,
     RouterLink,
@@ -92,7 +93,7 @@ Chart.register(...registerables);
           </p>
         </div>
         <div class="flex items-center gap-2">
-          <lark-badge variant="info">{{ user()?.role }}</lark-badge>
+          <lark-badge variant="info">{{ user()?.roleName }}</lark-badge>
           <span class="text-[12px] text-lark-muted">{{ user()?.employeeCode || '' }}</span>
         </div>
       </div>
@@ -113,6 +114,10 @@ Chart.register(...registerables);
             {{ 'DASHBOARD.SELF_REVIEW_NOW' | translate }}
           </lark-button>
         </div>
+      }
+
+      @if (overview(); as ov) {
+        <app-role-overview [data]="ov" class="block space-y-5" />
       }
 
       <!-- 2. Bố cục lưới 2 cột (Trái 65% / Phải 35%) -->
@@ -145,7 +150,7 @@ Chart.register(...registerables);
                           networkStatus()!.isOfficeWifi
                             ? ('Wi-Fi hợp lệ: ' + (networkStatus()!.wifiLabel || networkStatus()!.officeName || networkStatus()!.clientIp))
                             : networkStatus()!.hasApprovedRemoteToday
-                              ? 'WFH / Công tác đã duyệt'
+                              ? 'Làm từ xa / Công tác đã duyệt'
                               : ('Ngoại mạng (' + networkStatus()!.clientIp + ')')
                         }}
                       </span>
@@ -157,15 +162,15 @@ Chart.register(...registerables);
 
               <div class="flex items-center gap-3">
                 @if (!todayLog()) {
-                  <label class="inline-flex items-center gap-1.5 text-[12.5px] text-lark-subtext cursor-pointer select-none">
+                  <label class="inline-flex items-center gap-1.5 text-[12.5px] text-lark-subtext cursor-pointer select-none whitespace-nowrap">
                     <input type="checkbox" [(ngModel)]="isWfh" class="rounded border-lark-border text-lark-primary focus:ring-lark-primary" />
-                    WFH
+                    Làm từ xa
                   </label>
                   <button
                     type="button"
                     [disabled]="submitting()"
                     (click)="handleCheckIn()"
-                    class="h-[40px] px-5 rounded-full bg-lark-primary hover:bg-lark-hover disabled:opacity-50 text-white text-[13.5px] font-medium inline-flex items-center gap-2 transition-colors"
+                    class="h-[40px] px-5 shrink-0 whitespace-nowrap rounded-full bg-lark-primary hover:bg-lark-hover disabled:opacity-50 text-white text-[13.5px] font-medium inline-flex items-center gap-2 transition-colors"
                   >
                     <lucide-icon [img]="LogInIcon" class="w-4 h-4"></lucide-icon>
                     {{ submitting() ? 'Đang xử lý...' : 'Chấm công vào' }}
@@ -175,7 +180,7 @@ Chart.register(...registerables);
                     type="button"
                     [disabled]="submitting()"
                     (click)="handleCheckOut()"
-                    class="h-[40px] px-5 rounded-full bg-lark-warning hover:opacity-90 disabled:opacity-50 text-white text-[13.5px] font-medium inline-flex items-center gap-2 transition-colors"
+                    class="h-[40px] px-5 shrink-0 whitespace-nowrap rounded-full bg-lark-warning hover:opacity-90 disabled:opacity-50 text-white text-[13.5px] font-medium inline-flex items-center gap-2 transition-colors"
                   >
                     <lucide-icon [img]="LogOutIcon" class="w-4 h-4"></lucide-icon>
                     {{ submitting() ? 'Đang xử lý...' : 'Chấm công ra' }}
@@ -190,23 +195,23 @@ Chart.register(...registerables);
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mt-4">
               <div class="p-3.5 rounded-[6px] bg-lark-canvas border border-lark-border/70 flex items-center justify-between">
                 <div>
-                  <div class="text-[11.5px] text-lark-muted">Check-in</div>
+                  <div class="text-[11.5px] text-lark-muted">Giờ vào</div>
                   <div class="text-[16px] font-semibold text-lark-text mt-0.5 tabular-nums">
                     {{ todayLog()?.checkInTime ? (todayLog()!.checkInTime | date:'HH:mm:ss') : 'Chưa chấm công' }}
                   </div>
                   @if (todayLog()?.checkInSource) {
                     <div class="text-[11px] text-lark-subtext flex items-center gap-1 mt-1">
                       <lucide-icon [img]="MapPinIcon" class="w-3 h-3"></lucide-icon>
-                      {{ todayLog()!.checkInSource }}
+                      {{ todayLog()!.checkInSource | statusTranslate: 'SOURCE' }}
                       @if (todayLog()?.faceMatchScore) {
-                        <span class="text-lark-success font-medium">· Face {{ todayLog()!.faceMatchScore }}%</span>
+                        <span class="text-lark-success font-medium">· Khuôn mặt khớp {{ todayLog()!.faceMatchScore }}%</span>
                       }
                     </div>
                   }
                 </div>
                 @if (todayLog()) {
                   @if (todayLog()!.status === 'WFH') {
-                    <lark-badge variant="info">WFH</lark-badge>
+                    <lark-badge variant="info">Làm từ xa</lark-badge>
                   } @else if (todayLog()!.lateMinutes > 0) {
                     <lark-badge variant="warning">Đi muộn {{ todayLog()!.lateMinutes }}p</lark-badge>
                   } @else {
@@ -217,14 +222,14 @@ Chart.register(...registerables);
 
               <div class="p-3.5 rounded-[6px] bg-lark-canvas border border-lark-border/70 flex items-center justify-between">
                 <div>
-                  <div class="text-[11.5px] text-lark-muted">Check-out</div>
+                  <div class="text-[11.5px] text-lark-muted">Giờ ra</div>
                   <div class="text-[16px] font-semibold text-lark-text mt-0.5 tabular-nums">
                     {{ todayLog()?.checkOutTime ? (todayLog()!.checkOutTime | date:'HH:mm:ss') : 'Chưa chấm ra' }}
                   </div>
                   @if (todayLog()?.checkOutSource) {
                     <div class="text-[11px] text-lark-subtext flex items-center gap-1 mt-1">
                       <lucide-icon [img]="MapPinIcon" class="w-3 h-3"></lucide-icon>
-                      {{ todayLog()!.checkOutSource }}
+                      {{ todayLog()!.checkOutSource | statusTranslate: 'SOURCE' }}
                     </div>
                   }
                 </div>
@@ -259,7 +264,7 @@ Chart.register(...registerables);
                 <div class="w-9 h-9 rounded-[6px] bg-lark-warningBg text-lark-warning flex items-center justify-center mb-2.5">
                   <lucide-icon [img]="TimerIcon" class="w-4 h-4"></lucide-icon>
                 </div>
-                <div class="text-[13px] font-medium text-lark-text group-hover:text-lark-primary">Đăng ký OT</div>
+                <div class="text-[13px] font-medium text-lark-text group-hover:text-lark-primary">Đăng ký làm thêm giờ</div>
                 <div class="text-[11.5px] text-lark-muted mt-0.5">Làm thêm giờ</div>
               </button>
 
@@ -300,7 +305,7 @@ Chart.register(...registerables);
             } @else if (recentRequests().length === 0) {
               <lark-empty-state
                 title="Bạn chưa gửi đơn nào"
-                description="Sử dụng các phím tắt ở trên để tạo đơn nghỉ phép, OT hoặc giải trình công."
+                description="Sử dụng các phím tắt ở trên để tạo đơn nghỉ phép, làm thêm giờ hoặc giải trình công."
               ></lark-empty-state>
             } @else {
               <div class="overflow-x-auto">
@@ -338,7 +343,7 @@ Chart.register(...registerables);
         </div>
 
         <!-- CỘT PHẢI (4/12 ~ 33%) -->
-        <div class="lg:col-span-4 space-y-5">
+        <div class="lg:col-span-4 flex flex-col gap-5">
           <!-- Card Công việc sắp đến hạn -->
           <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
             <div class="px-5 py-3.5 border-b border-lark-border flex items-center justify-between">
@@ -448,8 +453,8 @@ Chart.register(...registerables);
             }
           </div>
 
-          <!-- Card Cần tôi xử lý (To-Do / Chờ duyệt) -->
-          <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
+          <!-- Card Cần tôi xử lý (To-Do / Chờ duyệt): đưa lên đầu khi có đơn chờ -->
+          <div data-testid="pending-approvals" [class.order-first]="pendingApprovals().length > 0" class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
             <div class="px-5 py-3.5 border-b border-lark-border flex items-center justify-between">
               <h2 class="text-[14px] font-semibold text-lark-text">Cần tôi xử lý</h2>
               @if (pendingApprovals().length > 0) {
@@ -495,33 +500,13 @@ Chart.register(...registerables);
             </div>
           </div>
 
-          <!-- Cảnh báo hợp đồng sắp hết hạn (HR / SuperAdmin) -->
-          @if (isHrOrAdmin() && expiringContracts().length > 0) {
-            <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4 space-y-3">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2 text-[13.5px] font-semibold text-lark-danger">
-                  <lucide-icon [img]="AlertIcon" class="w-4 h-4"></lucide-icon>
-                  Hợp đồng sắp hết hạn
-                </div>
-                <a routerLink="/contracts" class="text-[12px] text-lark-primary hover:underline">Xem</a>
-              </div>
-              <div class="space-y-2">
-                @for (c of expiringContracts().slice(0, 3); track c.id) {
-                  <div class="p-2.5 rounded-[6px] bg-lark-dangerBg/40 text-[12px] flex items-center justify-between">
-                    <span class="font-medium text-lark-text truncate">{{ c.employeeName }}</span>
-                    <lark-badge variant="danger">Còn {{ c.daysRemaining }} ngày</lark-badge>
-                  </div>
-                }
-              </div>
-            </div>
-          }
         </div>
       </div>
 
       <!-- HR Analytics Overview (Chart.js for HR/Manager/CB/Admin) -->
       @if (canViewAnalytics()) {
         <div class="pt-2 space-y-4">
-          <h2 class="text-[15px] font-semibold text-lark-text">Tổng quan phân tích nhân sự (HR Analytics)</h2>
+          <h2 class="text-[15px] font-semibold text-lark-text">Tổng quan phân tích nhân sự</h2>
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5">
               <h3 class="text-[13.5px] font-semibold text-lark-text mb-3">Cơ cấu nhân sự theo phòng ban</h3>
@@ -585,7 +570,7 @@ Chart.register(...registerables);
                 <input type="date" [(ngModel)]="quickForm.workDate" class="w-full px-3 border border-lark-border" />
               </div>
               <div>
-                <label class="block font-medium mb-1">Số giờ OT *</label>
+                <label class="block font-medium mb-1">Số giờ làm thêm *</label>
                 <input type="number" [(ngModel)]="quickForm.otHours" step="0.5" min="0.5" class="w-full px-3 border border-lark-border" />
               </div>
             </div>
@@ -634,7 +619,7 @@ Chart.register(...registerables);
                 IP: <strong>{{ networkStatus()!.clientIp }}</strong>
               </span>
               <lark-badge [variant]="networkStatus()!.isOfficeWifi || networkStatus()!.hasApprovedRemoteToday || isWfh ? 'success' : 'warning'">
-                {{ networkStatus()!.isOfficeWifi ? 'Wi-Fi Văn phòng hợp lệ' : (isWfh || networkStatus()!.hasApprovedRemoteToday ? 'WFH / Công tác' : 'Ngoại mạng') }}
+                {{ networkStatus()!.isOfficeWifi ? 'Wi-Fi Văn phòng hợp lệ' : (isWfh || networkStatus()!.hasApprovedRemoteToday ? 'Làm từ xa / Công tác' : 'Ngoại mạng') }}
               </lark-badge>
             </div>
           }
@@ -654,7 +639,7 @@ Chart.register(...registerables);
             <div class="absolute bottom-2 inset-x-0 text-center text-[11.5px] font-medium px-2">
               @if (!requireLivenessCheck() || livenessVerified()) {
                 <span class="px-2.5 py-1 rounded-full bg-emerald-600/90 text-white">
-                  {{ requireLivenessCheck() ? 'Đã xác thực người thật ✓ — Sẵn sàng chụp' : 'Đưa khuôn mặt vào chính giữa khung oval' }}
+                  {{ requireLivenessCheck() ? 'Đã xác thực người thật ✓ — Sẵn sàng chụp' : 'Đưa khuôn mặt vào chính giữa khung hình bầu dục' }}
                 </span>
               } @else {
                 <span class="px-2.5 py-1 rounded-full bg-amber-500/95 text-white animate-pulse">
@@ -753,7 +738,7 @@ Chart.register(...registerables);
           </div>
           <div>
             <label class="block font-medium mb-1">2. Khó khăn &amp; Đề xuất hỗ trợ</label>
-            <textarea rows="2" [(ngModel)]="selfProbationForm.challenges" class="w-full px-3 py-2 rounded-[6px] border border-[#DEE0E3]" placeholder="Những điểm cần cải thiện hoặc hỗ trợ từ team..."></textarea>
+            <textarea rows="2" [(ngModel)]="selfProbationForm.challenges" class="w-full px-3 py-2 rounded-[6px] border border-[#DEE0E3]" placeholder="Những điểm cần cải thiện hoặc hỗ trợ từ nhóm..."></textarea>
           </div>
           <div>
             <label class="block font-medium mb-1">3. Mục tiêu nếu lên nhân viên chính thức</label>
@@ -774,7 +759,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private readonly probationReviewService = inject(ProbationReviewService);
   private readonly attendanceService = inject(AttendanceLeaveService);
   private readonly approvalService = inject(ApprovalService);
-  private readonly coreHrService = inject(CoreHrService);
+  private readonly dashboardService = inject(DashboardService);
   private readonly analyticsService = inject(AnalyticsService);
   private readonly adminSettingsService = inject(AdminSettingsService);
   private readonly announcementService = inject(AnnouncementService);
@@ -787,7 +772,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly ClockIcon = Clock;
   readonly LogInIcon = LogIn;
   readonly MegaphoneIcon = Megaphone;
-  readonly PinIcon = Pin;
   readonly PlusIcon = Plus;
   readonly DownloadIcon = Download;
   readonly LogOutIcon = LogOut;
@@ -798,7 +782,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly WalletIcon = Wallet;
   readonly CheckIcon = Check;
   readonly XIcon = X;
-  readonly AlertIcon = AlertTriangle;
   readonly WifiIcon = Wifi;
   readonly CameraIcon = Camera;
 
@@ -823,13 +806,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly pendingApprovals = signal<ApprovalRequestItem[]>([]);
   readonly leaveBalances = signal<LeaveBalanceItem[]>([]);
   readonly leaveTypes = signal<LeaveTypeItem[]>([]);
-  readonly expiringContracts = signal<ContractItem[]>([]);
+  readonly overview = signal<DashboardOverview | null>(null);
 
   readonly drawerOpen = signal(false);
   readonly drawerSaving = signal(false);
   readonly drawerError = signal<string | null>(null);
 
-  readonly isHrOrAdmin = computed(() => this.authService.hasRole(['SuperAdmin', 'HR']));
+  readonly isHrOrAdmin = computed(() => this.authService.hasPermission('employees.manage'));
   readonly canViewAnalytics = computed(() => this.authService.hasPermission('analytics.view'));
 
   readonly annualLeave = computed(() =>
@@ -843,7 +826,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   drawerTitle(): string {
     switch (this.quickForm.requestType) {
-      case 'OT': return 'Đăng ký làm thêm giờ (OT)';
+      case 'OT': return 'Đăng ký làm thêm giờ';
       case 'AttendanceFix': return 'Giải trình quên chấm công';
       default: return 'Tạo đơn xin nghỉ phép';
     }
@@ -899,8 +882,11 @@ export class DashboardComponent implements OnInit, OnDestroy {
         this.requireLivenessCheck.set(r.data.requireLivenessCheck ?? true);
       }
     });
-    if (this.isHrOrAdmin()) {
-      this.coreHrService.getExpiringContracts(30).subscribe((r) => r.success && this.expiringContracts.set(r.data));
+    if (this.authService.hasRole(['Manager', 'Leader']) || this.authService.hasPermission('employees.manage') || this.authService.hasPermission('payroll.approve')) {
+      this.dashboardService.getOverview().subscribe({
+        next: (r) => { if (r.success) this.overview.set(r.data); },
+        error: () => {}
+      });
     }
     if (this.canViewAnalytics()) {
       this.analyticsService.getDashboard().subscribe((r) => {
@@ -1065,7 +1051,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   quickApprove(id: number): void {
-    this.approvalService.approve(id, 'Duyệt nhanh từ Workplace').subscribe({
+    this.approvalService.approve(id, 'Duyệt nhanh từ trang chủ').subscribe({
       next: (res) => {
         if (res.success) {
           this.toastService.show('Đã phê duyệt', res.message, 'success');
@@ -1077,7 +1063,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   quickReject(id: number): void {
-    this.approvalService.reject(id, 'Từ chối từ Workplace').subscribe({
+    this.approvalService.reject(id, 'Từ chối từ trang chủ').subscribe({
       next: (res) => {
         if (res.success) {
           this.toastService.show('Đã từ chối', res.message, 'warning');
@@ -1159,7 +1145,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
         }
       });
     } catch {
-      this.faceModalError.set('Không thể mở camera. Vui lòng cấp quyền camera hoặc thử lại.');
+      this.faceModalError.set('Không thể mở máy ảnh. Vui lòng cấp quyền máy ảnh hoặc thử lại.');
     }
   }
 
@@ -1284,7 +1270,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
             this.closeFaceModal();
             this.todayLog.set(res.data);
             const scoreMsg = res.data.faceMatchScore ? ` (Khớp ${res.data.faceMatchScore}%)` : '';
-            this.toastService.show('Check-in thành công', `Trạng thái: ${res.data.status}${scoreMsg}`, 'success');
+            this.toastService.show('Chấm công vào thành công', `Trạng thái: ${res.data.status}${scoreMsg}`, 'success');
           }
         },
         error: (err) => {
@@ -1292,7 +1278,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
           const msg = err?.error?.message || 'Không thể chấm công.';
           if (this.redirectToFaceRegistrationIfNeeded(msg)) return;
           this.faceModalError.set(msg);
-          this.toastService.show('Lỗi Check-in', msg, 'danger');
+          this.toastService.show('Lỗi chấm công vào', msg, 'danger');
         }
       });
     });
@@ -1312,7 +1298,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
           if (res.success) {
             this.closeFaceModal();
             this.todayLog.set(res.data);
-            this.toastService.show('Check-out thành công', `Tổng giờ công: ${res.data.workHours}h`, 'success');
+            this.toastService.show('Chấm công ra thành công', `Tổng giờ công: ${res.data.workHours}h`, 'success');
           }
         },
         error: (err) => {
@@ -1320,7 +1306,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
           const msg = err?.error?.message || 'Không thể chấm ra.';
           if (this.redirectToFaceRegistrationIfNeeded(msg)) return;
           this.faceModalError.set(msg);
-          this.toastService.show('Lỗi Check-out', msg, 'danger');
+          this.toastService.show('Lỗi chấm công ra', msg, 'danger');
         }
       });
     });

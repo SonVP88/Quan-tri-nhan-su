@@ -1,16 +1,16 @@
-import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, HostListener, Input, OnDestroy, Output } from '@angular/core';
 import { LucideAngularModule, X } from 'lucide-angular';
+import { isTopOverlay, trackOverlay } from '../utils/overlay-stack';
 
 @Component({
   selector: 'lark-modal',
   standalone: true,
-  imports: [CommonModule, LucideAngularModule],
+  imports: [LucideAngularModule],
   template: `
     @if (open) {
       <div class="fixed inset-0 bg-black/35 backdrop-blur-[1px] z-50 flex items-center justify-center p-4" (click)="closed.emit()">
         <div
-          class="bg-lark-surface border border-lark-border rounded-[8px] shadow-sm w-full overflow-hidden"
+          role="dialog" aria-modal="true" [attr.aria-label]="title" class="bg-lark-surface border border-lark-border rounded-[8px] shadow-sm w-full overflow-hidden"
           [style.max-width]="maxWidth"
           (click)="$event.stopPropagation()"
         >
@@ -32,11 +32,23 @@ import { LucideAngularModule, X } from 'lucide-angular';
     }
   `
 })
-export class LarkModalComponent {
+export class LarkModalComponent implements OnDestroy {
   readonly XIcon = X;
-  @Input() open = false;
+  open = false;
+  @Input('open') set openInput(value: boolean) {
+    this.open = value;
+    trackOverlay(this, value);
+  }
   @Input() title = '';
   @Input() maxWidth = '520px';
   @Output() closed = new EventEmitter<void>();
-}
 
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.open && isTopOverlay(this)) this.closed.emit();
+  }
+
+  ngOnDestroy(): void {
+    trackOverlay(this, false);
+  }
+}

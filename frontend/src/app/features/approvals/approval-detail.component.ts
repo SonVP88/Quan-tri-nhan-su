@@ -1,0 +1,761 @@
+import { CommonModule } from '@angular/common';
+import { Component, computed, inject, Input } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import {
+  Banknote,
+  CheckCircle2,
+  Copy,
+  Download,
+  FileText,
+  MessageSquare,
+  Paperclip,
+  Wallet,
+  XCircle,
+  LucideAngularModule
+} from 'lucide-angular';
+import { ExpenseLineItem } from '../../core/models/approval.model';
+import { ApprovalService } from '../../core/services/approval.service';
+import { AuthService } from '../../core/services/auth.service';
+import { ChatSignalRService } from '../../core/services/chat-signalr.service';
+import { ToastService } from '../../core/services/toast.service';
+import { LarkBadgeComponent, LarkEmptyStateComponent } from '../../shared/lark-ui';
+import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
+import type { ApprovalsComponent } from './approvals.component';
+
+/** Phê duyệt: nội dung đơn, tiến trình duyệt và các nút xử lý. Phần dùng chung với các phần khác nằm ở màn cha (`host`). */
+@Component({
+  selector: 'app-approval-detail',
+  standalone: true,
+  imports: [
+    StatusTranslatePipe,
+    CommonModule,
+    FormsModule,
+    LucideAngularModule,
+    LarkBadgeComponent,
+    LarkEmptyStateComponent
+  ],
+  host: { class: 'contents' },
+  template: `
+    <!-- 2. Right Column: Request Detail & Timeline -->
+    <div class="flex flex-col min-h-0 bg-white">
+      @if (!host.selectedRequest()) {
+        <div class="flex-1 flex items-center justify-center p-8">
+          <lark-empty-state
+            title="Chọn một đơn để xem chi tiết"
+            description="Bấm vào thẻ đơn ở danh sách bên trái để xem nội dung, chứng từ và tiến trình phê duyệt."
+          ></lark-empty-state>
+        </div>
+      } @else {
+        <div class="flex-1 overflow-y-auto p-6 space-y-6">
+          <!-- Detail Header -->
+          <div class="pb-4 border-b border-lark-border flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2 text-[12px] text-lark-muted font-medium">
+                <span>#{{ host.selectedRequest()!.requestCode }}</span>
+                <span>·</span>
+                <span class="px-2 py-0.5 rounded bg-lark-canvas text-lark-subtext">{{ host.categoryLabel(host.selectedRequest()!.category) }}</span>
+                <span>·</span>
+                <span>{{ host.typeLabel(host.selectedRequest()!.requestType) }}</span>
+              </div>
+              <h2 class="text-[18px] font-semibold text-lark-text mt-1">{{ host.selectedRequest()!.title }}</h2>
+              <div class="flex items-center gap-2.5 mt-2.5 text-[12.5px] text-lark-subtext flex-wrap">
+                <span class="w-6 h-6 rounded-full bg-lark-primary text-white text-[10px] font-semibold flex items-center justify-center">
+                  {{ host.getInitials(host.selectedRequest()!.requesterName) }}
+                </span>
+                <strong class="text-lark-text">{{ host.selectedRequest()!.requesterName }}</strong>
+                <span>· {{ host.selectedRequest()!.departmentName }}</span>
+                <span>· Gửi lúc {{ host.selectedRequest()!.submittedAt | date:'dd/MM/yyyy HH:mm' }}</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              @if (host.selectedRequest()!.totalAmount && host.selectedRequest()!.totalAmount! > 0) {
+                <div class="text-right mr-2">
+                  <div class="text-[11px] text-lark-muted">Tổng số tiền</div>
+                  <div class="text-[17px] font-bold text-lark-primary tabular-nums">{{ host.selectedRequest()!.totalAmount | number:'1.0-0' }} ₫</div>
+                </div>
+              }
+              @if (host.isOverdue(host.selectedRequest())) {
+                <lark-badge variant="danger">Quá hạn</lark-badge>
+              }
+              <lark-badge [variant]="host.statusVariant(host.selectedRequest()!.status)">
+                {{ host.statusLabel(host.selectedRequest()!.status) }}
+              </lark-badge>
+              <button
+                type="button"
+                (click)="messageRequester()"
+                class="h-[30px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-text inline-flex items-center gap-1"
+              >
+                <lucide-icon [img]="MessageSquareIcon" class="w-3.5 h-3.5 text-lark-primary"></lucide-icon>
+                Nhắn tin
+              </button>
+              <button
+                type="button"
+                (click)="exportSelectedPdf()"
+                class="h-[30px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-text inline-flex items-center gap-1"
+              >
+                <lucide-icon [img]="DownloadIcon" class="w-3.5 h-3.5"></lucide-icon>
+                Xuất PDF
+              </button>
+            </div>
+          </div>
+
+          <!-- Payment Confirmed Banner -->
+          @if (host.selectedRequest()!.paymentStatus === 'Paid') {
+            <div class="p-3.5 rounded-[8px] bg-lark-successBg border border-lark-success/30 flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2 text-[13px] text-lark-success font-medium">
+                <lucide-icon [img]="ApproveIcon" class="w-4 h-4 shrink-0"></lucide-icon>
+                <span>Khoản chi đã được xác nhận thanh toán lúc {{ host.selectedRequest()!.paidAt | date:'dd/MM/yyyy HH:mm' }}.</span>
+              </div>
+              @if (host.selectedRequest()!.paymentProofUrl) {
+                <button
+                  type="button"
+                  (click)="openPreviewFile(host.selectedRequest()!.paymentProofUrl!, 'Ủy nhiệm chi')"
+                  class="text-[12.5px] font-semibold text-lark-primary hover:underline shrink-0"
+                >
+                  Xem ảnh Ủy nhiệm chi
+                </button>
+              }
+            </div>
+          }
+
+          <!-- Content Block (Label - Value) -->
+          <div class="p-4 rounded-[8px] border border-lark-border bg-lark-canvas/40 space-y-2.5 text-[13px]">
+            <div class="text-[12px] font-semibold uppercase tracking-wider text-lark-muted mb-1">Nội dung đơn</div>
+            @for (entry of parsedPayloadEntries(); track entry.label) {
+              <div class="grid grid-cols-3 gap-3">
+                <span class="text-lark-subtext">{{ entry.label }}</span>
+                <span class="col-span-2 font-medium text-lark-text">{{ entry.value }}</span>
+              </div>
+            }
+            <div class="grid grid-cols-3 gap-3">
+              <span class="text-lark-subtext">Lý do / Mô tả</span>
+              <span class="col-span-2 text-lark-text">{{ host.selectedRequest()!.reason || '—' }}</span>
+            </div>
+
+            @if (host.selectedRequest()!.ccUsers && host.selectedRequest()!.ccUsers!.length > 0) {
+              <div class="grid grid-cols-3 gap-3 pt-2 border-t border-lark-border/60">
+                <span class="text-lark-subtext">Người theo dõi</span>
+                <div class="col-span-2 flex flex-wrap gap-1.5">
+                  @for (cc of host.selectedRequest()!.ccUsers!; track cc.userId) {
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-lark-border text-[12px] text-lark-text">
+                      {{ cc.fullName }}
+                      @if (cc.roleCode) {
+                        <span class="text-[10.5px] text-lark-muted">({{ cc.roleCode | statusTranslate: 'ROLE' }})</span>
+                      }
+                    </span>
+                  }
+                </div>
+              </div>
+            }
+          </div>
+
+          <!-- Bank Transfer Box (if bankAccountNo present) -->
+          @if (parsedBankInfo()) {
+            <div class="p-4 rounded-[8px] border border-lark-border bg-[#F8FAFF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="space-y-1 text-[13px]">
+                <div class="text-[12px] font-semibold uppercase tracking-wider text-lark-primary flex items-center gap-1.5">
+                  <lucide-icon [img]="BanknoteIcon" class="w-4 h-4"></lucide-icon>
+                  Thông tin tài khoản nhận tiền
+                </div>
+                <div class="text-lark-text">
+                  <strong>{{ parsedBankInfo()!.bankName || 'Ngân hàng' }}</strong> · STK:
+                  <span class="font-mono font-semibold text-lark-primary">{{ parsedBankInfo()!.bankAccountNo }}</span>
+                </div>
+                @if (parsedBankInfo()!.accountHolder) {
+                  <div class="text-[12px] text-lark-subtext">Chủ tài khoản: {{ parsedBankInfo()!.accountHolder }}</div>
+                }
+              </div>
+              <button
+                type="button"
+                (click)="copyBankAccount(parsedBankInfo()!.bankAccountNo)"
+                class="h-[32px] px-3 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-text inline-flex items-center gap-1.5 shrink-0"
+              >
+                <lucide-icon [img]="CopyIcon" class="w-3.5 h-3.5"></lucide-icon>
+                Sao chép số tài khoản
+              </button>
+            </div>
+          }
+
+          <!-- Expense Breakdown Table (for Reimbursement / Purchase) -->
+          @if (parsedExpenseItems().length > 0) {
+            <div class="border border-lark-border rounded-[8px] overflow-hidden">
+              <div class="px-4 py-2.5 bg-lark-canvas border-b border-lark-border text-[12.5px] font-semibold text-lark-text">
+                Bảng kê chi tiết chi phí / hạng mục
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-[13px]">
+                  <thead>
+                    <tr class="border-b border-lark-border bg-lark-canvas/50 text-[12px] text-lark-subtext">
+                      <th class="py-2 px-4">Hạng mục / Mô tả</th>
+                      <th class="py-2 px-3 text-right">SL</th>
+                      <th class="py-2 px-3 text-right">Đơn giá</th>
+                      <th class="py-2 px-4 text-right">Thành tiền</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-lark-border">
+                    @for (row of parsedExpenseItems(); track $index) {
+                      <tr>
+                        <td class="py-2.5 px-4 text-lark-text">{{ row.description }}</td>
+                        <td class="py-2.5 px-3 text-right tabular-nums">{{ row.quantity }}</td>
+                        <td class="py-2.5 px-3 text-right tabular-nums">{{ row.unitPrice | number:'1.0-0' }} ₫</td>
+                        <td class="py-2.5 px-4 text-right tabular-nums font-medium">{{ row.amount | number:'1.0-0' }} ₫</td>
+                      </tr>
+                    }
+                  </tbody>
+                  <tfoot>
+                    <tr class="border-t border-lark-border bg-lark-canvas/40 font-semibold">
+                      <td colspan="3" class="py-2.5 px-4 text-right text-lark-text">Tổng cộng</td>
+                      <td class="py-2.5 px-4 text-right tabular-nums text-lark-primary">
+                        {{ (host.selectedRequest()!.totalAmount ?? 0) | number:'1.0-0' }} ₫
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          }
+
+          <!-- Attachments Section -->
+          @if ((host.selectedRequest()!.attachments?.length ?? 0) > 0) {
+            <div class="space-y-2.5">
+              <div class="text-[13px] font-semibold text-lark-text flex items-center gap-1.5">
+                <lucide-icon [img]="PaperclipIcon" class="w-4 h-4 text-lark-subtext"></lucide-icon>
+                Tài liệu &amp; Chứng từ đính kèm ({{ host.selectedRequest()!.attachments!.length }})
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                @for (att of host.selectedRequest()!.attachments!; track att.fileUrl) {
+                  <div class="p-3 rounded-[8px] border border-lark-border bg-lark-canvas/30 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <lucide-icon [img]="FileTextIcon" class="w-4 h-4 text-lark-primary shrink-0"></lucide-icon>
+                      <div class="min-w-0">
+                        <div class="text-[12.5px] font-medium text-lark-text truncate">{{ att.fileName }}</div>
+                        <div class="text-[11px] text-lark-muted">{{ host.formatFileSize(att.fileSize) }}</div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      (click)="openPreviewFile(att.fileUrl, att.fileName, att.contentType)"
+                      class="h-[28px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[11.5px] font-medium text-lark-primary shrink-0"
+                    >
+                      {{ isImageFile(att.fileName, att.contentType) ? 'Xem ảnh' : 'Mở tệp' }}
+                    </button>
+                  </div>
+                }
+              </div>
+            </div>
+          }
+
+          <!-- Vertical Approval Timeline -->
+          <div>
+            <h3 class="text-[13.5px] font-semibold text-lark-text mb-4">Tiến trình phê duyệt</h3>
+            <div class="space-y-5 pl-2">
+              @for (step of host.selectedRequest()!.steps; track step.id) {
+                <div
+                  class="relative pl-6 border-l-2"
+                  [ngClass]="step.status === 'Approved' ? 'border-lark-success' : step.status === 'Rejected' ? 'border-lark-danger' : 'border-lark-border'"
+                >
+                  <span
+                    class="absolute -left-[9px] top-0.5 w-4 h-4 rounded-full border-2 border-white"
+                    [ngClass]="step.status === 'Approved' ? 'bg-lark-success' : step.status === 'Rejected' ? 'bg-lark-danger' : step.status === 'Pending' ? 'bg-lark-primary animate-pulse' : 'bg-lark-muted'"
+                  ></span>
+
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                      <span class="w-6 h-6 rounded-full bg-lark-canvas border border-lark-border text-[10px] font-semibold flex items-center justify-center text-lark-text">
+                        {{ host.getInitials(step.approverName) }}
+                      </span>
+                      <span class="text-[13px] font-semibold text-lark-text">{{ step.approverName }}</span>
+                      <span class="text-[12px] text-lark-muted">({{ step.stepRole | statusTranslate: 'ROLE' }})</span>
+                    </div>
+                    <lark-badge [variant]="step.status === 'Approved' ? 'success' : step.status === 'Rejected' ? 'danger' : step.status === 'Pending' ? 'info' : 'neutral'">
+                      {{ step.status | statusTranslate }}
+                    </lark-badge>
+                  </div>
+
+                  @if (step.actionAt) {
+                    <div class="text-[11.5px] text-lark-muted mt-1">{{ step.actionAt | date:'dd/MM/yyyy HH:mm' }}</div>
+                  }
+
+                  @if (step.comment) {
+                    <div class="mt-2 p-2.5 rounded-[6px] bg-lark-canvas border-l-2 border-lark-primary/50 text-[12.5px] text-lark-subtext italic">
+                      "{{ step.comment }}"
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        </div>
+
+        <!-- Sticky Action Footer -->
+        @if (canActOnSelected() || canRemindSelected() || canWithdrawSelected() || canCancelSelected() || canResubmitSelected() || canMarkPaidSelected()) {
+          <div class="p-4 border-t border-lark-border bg-lark-canvas/50 space-y-3 shrink-0">
+            @if (host.drawerError()) {
+              <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12px]">{{ host.drawerError() }}</div>
+            }
+            @if (canActOnSelected() || canWithdrawSelected() || canCancelSelected()) {
+              <input
+                type="text"
+                [(ngModel)]="host.actionComment"
+                placeholder="Nhập ghi chú phê duyệt / lý do..."
+                class="w-full px-3 bg-white border border-lark-border"
+              />
+            }
+            <div class="flex flex-wrap items-center gap-3">
+              @if (canActOnSelected()) {
+                <button
+                  type="button"
+                  [disabled]="host.acting() || host.actionComment.trim().length < 5"
+                  title="Nhập lý do từ chối tối thiểu 5 ký tự"
+                  (click)="host.showRejectConfirm.set(true)"
+                  class="flex-1 h-[38px] rounded-[6px] border border-lark-danger text-lark-danger hover:bg-lark-dangerBg/50 text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <lucide-icon [img]="RejectIcon" class="w-4 h-4"></lucide-icon>
+                  Từ chối
+                </button>
+                <button
+                  type="button"
+                  [disabled]="host.acting()"
+                  (click)="handleApprove()"
+                  class="flex-1 h-[38px] rounded-[6px] bg-[#00B42A] hover:opacity-90 text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5"
+                >
+                  <lucide-icon [img]="ApproveIcon" class="w-4 h-4"></lucide-icon>
+                  Phê duyệt
+                </button>
+              }
+              @if (canActOnSelected()) {
+                <div class="flex flex-wrap gap-2 w-full pt-1">
+                  <button
+                    type="button"
+                    [disabled]="host.acting()"
+                    (click)="openStepAction('transfer')"
+                    class="h-[32px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext"
+                  >
+                    Chuyển người duyệt
+                  </button>
+                  <button
+                    type="button"
+                    [disabled]="host.acting()"
+                    (click)="handleReturnStep()"
+                    class="h-[32px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext"
+                  >
+                    Trả lại bước trước
+                  </button>
+                  <button
+                    type="button"
+                    [disabled]="host.acting()"
+                    (click)="openStepAction('add')"
+                    class="h-[32px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext"
+                  >
+                    Thêm người duyệt
+                  </button>
+                  <button
+                    type="button"
+                    [disabled]="host.acting()"
+                    (click)="openStepAction('remove')"
+                    class="h-[32px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext"
+                  >
+                    Bỏ người duyệt
+                  </button>
+                </div>
+              }
+              @if (canWithdrawSelected()) {
+                <button
+                  type="button"
+                  [disabled]="host.acting()"
+                  (click)="handleWithdraw()"
+                  class="flex-1 h-[38px] rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-lark-subtext text-[13px] font-semibold"
+                >
+                  Thu hồi đơn
+                </button>
+              }
+              @if (canRemindSelected()) {
+                <button
+                  type="button"
+                  [disabled]="host.acting()"
+                  (click)="handleRemind()"
+                  class="flex-1 h-[38px] rounded-[6px] border border-lark-primary/50 bg-white hover:bg-lark-light text-lark-primary text-[13px] font-semibold"
+                >
+                  Nhắc người duyệt
+                </button>
+              }
+              @if (canCancelSelected()) {
+                <button
+                  type="button"
+                  [disabled]="host.acting()"
+                  (click)="handleCancel()"
+                  class="flex-1 h-[38px] rounded-[6px] border border-lark-danger/50 bg-white hover:bg-lark-dangerBg/40 text-lark-danger text-[13px] font-semibold"
+                >
+                  Hủy đơn đã duyệt
+                </button>
+              }
+              @if (canResubmitSelected()) {
+                <button
+                  type="button"
+                  (click)="resubmitSelected()"
+                  class="flex-1 h-[38px] rounded-[6px] bg-lark-primary hover:bg-lark-hover text-white text-[13px] font-semibold"
+                >
+                  Chỉnh sửa &amp; Gửi lại
+                </button>
+              }
+              @if (canMarkPaidSelected()) {
+                <button
+                  type="button"
+                  (click)="openMarkPaidModal()"
+                  class="flex-1 h-[38px] rounded-[6px] bg-lark-primary hover:bg-lark-hover text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5"
+                >
+                  <lucide-icon [img]="WalletIcon" class="w-4 h-4"></lucide-icon>
+                  Xác nhận đã chi tiền
+                </button>
+              }
+            </div>
+          </div>
+        }
+      }
+    </div>
+  `
+})
+export class ApprovalDetailComponent {
+  @Input({ required: true }) host!: ApprovalsComponent;
+
+  private readonly approvalService = inject(ApprovalService);
+  private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly chatSignalRService = inject(ChatSignalRService);
+  private readonly toastService = inject(ToastService);
+  readonly ApproveIcon = CheckCircle2;
+  readonly RejectIcon = XCircle;
+  readonly PaperclipIcon = Paperclip;
+  readonly FileTextIcon = FileText;
+  readonly BanknoteIcon = Banknote;
+  readonly CopyIcon = Copy;
+  readonly WalletIcon = Wallet;
+  readonly DownloadIcon = Download;
+  readonly MessageSquareIcon = MessageSquare;
+
+  messageRequester(): void {
+    const req = this.host.selectedRequest();
+    if (!req?.requesterId) return;
+    this.chatSignalRService.getOrCreateDirectRoomByEmployee(req.requesterId).subscribe({
+      next: (res) => {
+        if (res.success && res.data) {
+          this.router.navigate(['/messages'], { queryParams: { roomId: res.data.id } });
+        }
+      },
+      error: (err) => {
+        this.toastService.show('Lỗi', err?.error?.message || 'Không thể mở hộp thoại.', 'danger');
+      }
+    });
+  }
+
+  readonly canActOnSelected = computed(() => {
+    const req = this.host.selectedRequest();
+    const myEmpId = this.authService.currentUser()?.employeeId;
+    if (!req || req.status !== 'Pending' || !myEmpId) return false;
+    if (req.requesterId === myEmpId) return false;
+    return req.steps.some((s) => s.status === 'Pending' && (s.approverId === myEmpId || this.authService.userRole() === 'SuperAdmin'));
+  });
+
+  readonly canWithdrawSelected = computed(() => {
+    const req = this.host.selectedRequest();
+    const myEmpId = this.authService.currentUser()?.employeeId;
+    if (!req || !myEmpId) return false;
+    return req.requesterId === myEmpId && req.status === 'Pending';
+  });
+
+  readonly canRemindSelected = computed(() => {
+    const req = this.host.selectedRequest();
+    const myEmpId = this.authService.currentUser()?.employeeId;
+    if (!req || !myEmpId || req.status !== 'Pending') return false;
+    return req.requesterId === myEmpId || this.authService.userRole() === 'SuperAdmin';
+  });
+
+  readonly canCancelSelected = computed(() => {
+    const req = this.host.selectedRequest();
+    const myEmpId = this.authService.currentUser()?.employeeId;
+    if (!req || !myEmpId) return false;
+    return req.requesterId === myEmpId && req.status === 'Approved';
+  });
+
+  readonly canResubmitSelected = computed(() => {
+    const req = this.host.selectedRequest();
+    const myEmpId = this.authService.currentUser()?.employeeId;
+    if (!req || !myEmpId) return false;
+    return req.requesterId === myEmpId && req.status === 'Rejected';
+  });
+
+  readonly canMarkPaidSelected = computed(() => {
+    const req = this.host.selectedRequest();
+    if (!req || !this.host.isFinancePayer()) return false;
+    return req.category === 'Finance' && req.status === 'Approved' && req.paymentStatus === 'Unpaid';
+  });
+
+  readonly parsedPayloadEntries = computed(() => {
+    const req = this.host.selectedRequest();
+    if (!req) return [];
+    const labelMap: Record<string, string> = {
+      leaveTypeName: 'Loại phép',
+      startDate: 'Từ ngày',
+      endDate: 'Đến ngày',
+      session: 'Buổi nghỉ',
+      totalDays: 'Số ngày',
+      workDate: 'Ngày áp dụng',
+      startTime: 'Giờ bắt đầu',
+      endTime: 'Giờ kết thúc',
+      otHours: 'Số giờ làm thêm',
+      subType: 'Phân loại',
+      checkInTime: 'Giờ vào',
+      checkOutTime: 'Giờ ra',
+      minutes: 'Số phút',
+      destination: 'Địa điểm công tác',
+      vendorName: 'Nhà cung cấp',
+      invoiceNumber: 'Số hóa đơn',
+      dueDate: 'Hạn thanh toán',
+      expectedDate: 'Ngày dự kiến',
+      positionTitle: 'Vị trí tuyển dụng',
+      headcount: 'Số lượng',
+      expectedOnboardDate: 'Ngày dự kiến nhận việc',
+      lastWorkingDate: 'Ngày làm việc cuối',
+      handoverNote: 'Bàn giao công việc',
+      changes: 'Thay đổi hồ sơ',
+      details: 'Chi tiết'
+    };
+    try {
+      const obj = JSON.parse(req.payloadJson) as Record<string, unknown>;
+      const baseEntries = Object.entries(obj)
+        .filter(([k, val]) => labelMap[k] !== undefined && val !== '' && val !== null)
+        .map(([k, val]) => {
+          if (k === 'changes' && Array.isArray(val)) {
+            const text = (val as { label?: string; oldValue?: string | null; newValue?: string | null }[])
+              .map((c) => `${c.label ?? ''}: ${c.oldValue ?? '—'} → ${c.newValue ?? '—'}`)
+              .join('; ');
+            return { label: labelMap[k], value: text };
+          }
+          return { label: labelMap[k], value: String(val) };
+        });
+      const extraFields = obj['extraFields'];
+      const extraLabels = (obj['extraFieldLabels'] ?? {}) as Record<string, string>;
+      const extraEntries = extraFields && typeof extraFields === 'object'
+        ? Object.entries(extraFields as Record<string, unknown>)
+            .filter(([, val]) => val !== '' && val !== null && val !== undefined)
+            .map(([k, val]) => ({ label: extraLabels[k] || k, value: String(val) }))
+        : [];
+      return [...baseEntries, ...extraEntries];
+    } catch {
+      return [];
+    }
+  });
+
+  readonly parsedExpenseItems = computed<ExpenseLineItem[]>(() => {
+    const req = this.host.selectedRequest();
+    if (!req) return [];
+    try {
+      const obj = JSON.parse(req.payloadJson) as { items?: ExpenseLineItem[] };
+      return Array.isArray(obj.items) ? obj.items : [];
+    } catch {
+      return [];
+    }
+  });
+
+  readonly parsedBankInfo = computed<{ bankName?: string; bankAccountNo: string; accountHolder?: string } | null>(() => {
+    const req = this.host.selectedRequest();
+    if (!req) return null;
+    try {
+      const obj = JSON.parse(req.payloadJson) as { bankName?: string; bankAccountNo?: string; accountHolder?: string };
+      if (!obj.bankAccountNo) return null;
+      return { bankName: obj.bankName, bankAccountNo: obj.bankAccountNo, accountHolder: obj.accountHolder };
+    } catch {
+      return null;
+    }
+  });
+
+  handleApprove(): void {
+    const req = this.host.selectedRequest();
+    if (!req) return;
+    this.host.acting.set(true);
+    this.approvalService.approve(req.id, this.host.actionComment).subscribe({
+      next: (res) => {
+        this.host.acting.set(false);
+        if (res.success) {
+          this.host.selectedRequest.set(res.data);
+          this.toastService.show('Đã phê duyệt', res.message, 'success');
+          this.host.loadCenter();
+        }
+      },
+      error: (err) => {
+        this.host.acting.set(false);
+        this.host.drawerError.set(err?.error?.message || 'Không thể phê duyệt.');
+      }
+    });
+  }
+
+  handleRemind(): void {
+    const req = this.host.selectedRequest();
+    if (!req) return;
+    this.host.acting.set(true);
+    this.host.drawerError.set(null);
+    this.approvalService.remind(req.id).subscribe({
+      next: (res) => {
+        this.host.acting.set(false);
+        if (res.success) {
+          this.toastService.show('Đã nhắc người duyệt', res.message, 'success');
+        }
+      },
+      error: (err) => {
+        this.host.acting.set(false);
+        this.host.drawerError.set(err?.error?.message || 'Không thể gửi nhắc nhở.');
+      }
+    });
+  }
+
+  handleWithdraw(): void {
+    const req = this.host.selectedRequest();
+    if (!req) return;
+    this.host.acting.set(true);
+    this.host.drawerError.set(null);
+    this.approvalService.withdraw(req.id, this.host.actionComment).subscribe({
+      next: (res) => {
+        this.host.acting.set(false);
+        if (res.success) {
+          this.host.selectedRequest.set(res.data);
+          this.toastService.show('Đã thu hồi đơn', res.message, 'info');
+          this.host.loadCenter();
+        }
+      },
+      error: (err) => {
+        this.host.acting.set(false);
+        this.host.drawerError.set(err?.error?.message || 'Không thể thu hồi đơn.');
+      }
+    });
+  }
+
+  handleCancel(): void {
+    const req = this.host.selectedRequest();
+    if (!req) return;
+    this.host.acting.set(true);
+    this.host.drawerError.set(null);
+    this.approvalService.cancel(req.id, this.host.actionComment).subscribe({
+      next: (res) => {
+        this.host.acting.set(false);
+        if (res.success) {
+          this.host.selectedRequest.set(res.data);
+          this.toastService.show('Đã hủy đơn', res.message, 'info');
+          this.host.loadCenter();
+        }
+      },
+      error: (err) => {
+        this.host.acting.set(false);
+        this.host.drawerError.set(err?.error?.message || 'Không thể hủy đơn.');
+      }
+    });
+  }
+
+  openStepAction(mode: 'transfer' | 'add' | 'remove'): void {
+    this.host.stepActionMode.set(mode);
+    this.host.stepActionError.set(null);
+    this.host.stepActionTargetEmployeeId = null;
+    this.host.stepActionRemoveStepId = null;
+    this.host.stepActionComment = '';
+    if (mode !== 'remove' && this.host.approverCandidates().length === 0) {
+      this.approvalService.getApproverCandidates().subscribe({
+        next: (res) => {
+          if (res.success && res.data) this.host.approverCandidates.set(res.data);
+        },
+        error: (err) => this.host.stepActionError.set(err?.error?.message || 'Không tải được danh sách người duyệt.')
+      });
+    }
+  }
+
+  handleReturnStep(): void {
+    const req = this.host.selectedRequest();
+    if (!req) return;
+    this.host.acting.set(true);
+    this.host.drawerError.set(null);
+    this.approvalService.returnStep(req.id, undefined, this.host.actionComment).subscribe({
+      next: (res) => {
+        this.host.acting.set(false);
+        if (res.success) {
+          this.host.selectedRequest.set(res.data);
+          this.toastService.show('Đã trả lại bước trước', res.message, 'info');
+          this.host.loadCenter();
+        }
+      },
+      error: (err) => {
+        this.host.acting.set(false);
+        this.host.drawerError.set(err?.error?.message || 'Không thể trả lại bước duyệt.');
+      }
+    });
+  }
+
+  openMarkPaidModal(): void {
+    this.host.markPaidProofUrl.set(null);
+    this.host.markPaidNote = '';
+    this.host.showMarkPaidModal.set(true);
+  }
+
+  resubmitSelected(): void {
+    const req = this.host.selectedRequest();
+    if (!req) return;
+    this.host.openCreateDrawer(req.requestType);
+    this.host.form.title = req.title;
+    this.host.form.reason = req.reason ?? '';
+    this.host.form.totalAmount = req.totalAmount ?? 0;
+    this.host.form.attachments = [...(req.attachments ?? [])];
+    try {
+      const payload = JSON.parse(req.payloadJson) as Record<string, unknown>;
+      if (payload['leaveTypeId']) this.host.form.leaveTypeId = Number(payload['leaveTypeId']);
+      if (payload['startDate']) this.host.form.startDate = String(payload['startDate']);
+      if (payload['endDate']) this.host.form.endDate = String(payload['endDate']);
+      if (payload['session']) this.host.form.session = String(payload['session']);
+      if (payload['totalDays']) this.host.form.totalDays = Number(payload['totalDays']);
+      if (payload['workDate']) this.host.form.workDate = String(payload['workDate']);
+      if (payload['startTime']) this.host.form.startTime = String(payload['startTime']);
+      if (payload['endTime']) this.host.form.endTime = String(payload['endTime']);
+      if (payload['otHours']) this.host.form.otHours = Number(payload['otHours']);
+      if (payload['destination']) this.host.form.destination = String(payload['destination']);
+      if (payload['vendorName']) this.host.form.vendorName = String(payload['vendorName']);
+      if (payload['invoiceNumber']) this.host.form.invoiceNumber = String(payload['invoiceNumber']);
+      if (payload['bankName']) this.host.form.bankName = String(payload['bankName']);
+      if (payload['bankAccountNo']) this.host.form.bankAccountNo = String(payload['bankAccountNo']);
+      if (payload['accountHolder']) this.host.form.accountHolder = String(payload['accountHolder']);
+      if (Array.isArray(payload['items']) && payload['items'].length > 0) {
+        this.host.form.items = payload['items'] as ExpenseLineItem[];
+        this.host.recalculateExpenseTotal();
+      }
+    } catch { /* ignore malformed payload */ }
+    this.host.refreshPreviewFlow();
+  }
+
+  exportSelectedPdf(): void {
+    const req = this.host.selectedRequest();
+    if (!req) return;
+    this.approvalService.exportPdf(req.id).subscribe((blob) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `PhieuPheDuyet_${req.requestCode}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  }
+
+  copyBankAccount(accountNo: string): void {
+    navigator.clipboard?.writeText(accountNo);
+    this.toastService.show('Đã sao chép', `Đã sao chép số tài khoản ${accountNo}`, 'info');
+  }
+
+  isImageFile(fileName: string, contentType?: string): boolean {
+    if (contentType?.startsWith('image/')) return true;
+    return /\.(jpg|jpeg|png|webp|gif)$/i.test(fileName);
+  }
+
+  openPreviewFile(fileUrl: string, title: string, contentType?: string): void {
+    if (this.isImageFile(fileUrl, contentType) || this.isImageFile(title, contentType)) {
+      this.host.lightboxTitle.set(title);
+      this.host.lightboxUrl.set(fileUrl);
+    } else {
+      window.open(fileUrl, '_blank');
+    }
+  }
+}

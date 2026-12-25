@@ -18,6 +18,7 @@ public class QTNSHRMDbContext : DbContext
     public DbSet<WorkShift> WorkShifts => Set<WorkShift>();
     public DbSet<Employee> Employees => Set<Employee>();
     public DbSet<User> Users => Set<User>();
+    public DbSet<UserRole> UserRoles => Set<UserRole>();
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
@@ -229,6 +230,14 @@ public class QTNSHRMDbContext : DbContext
                 .WithMany(x => x.Users)
                 .HasForeignKey(x => x.RoleId)
                 .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<UserRole>(e =>
+        {
+            e.ToTable("UserRoles");
+            e.HasKey(x => new { x.UserId, x.RoleId });
+            e.HasOne(x => x.User).WithMany(x => x.ExtraRoles).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Role).WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.NoAction);
         });
 
         modelBuilder.Entity<Contract>(e =>
@@ -750,6 +759,7 @@ public class QTNSHRMDbContext : DbContext
             e.Property(x => x.EmploymentStatus).HasMaxLength(30).IsRequired();
             e.Property(x => x.BaseSalary).HasColumnType("decimal(18,2)");
             e.Property(x => x.InsuranceSalary).HasColumnType("decimal(18,2)");
+            e.Property(x => x.ProbationRate).HasColumnType("decimal(5,2)");
             e.Property(x => x.Reason).HasMaxLength(255);
             e.HasIndex(x => new { x.EmployeeId, x.EffectiveDate });
             e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);

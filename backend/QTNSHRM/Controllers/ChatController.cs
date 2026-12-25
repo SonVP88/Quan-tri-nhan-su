@@ -36,7 +36,7 @@ public class ChatController : ControllerBase
 
     [HttpPost("rooms/group")]
     public async Task<ActionResult<ApiResponse<ChatRoomDto>>> CreateGroup([FromBody] CreateGroupRoomRequest request, CancellationToken ct)
-        => Ok(ApiResponse<ChatRoomDto>.Ok(await _chatService.CreateGroupRoomAsync(request, ct), "Đã tạo nhóm chat mới."));
+        => Ok(ApiResponse<ChatRoomDto>.Ok(await _chatService.CreateGroupRoomAsync(request, ct), "Đã tạo nhóm trò chuyện mới."));
 
     [HttpPut("rooms/{roomId:int}")]
     public async Task<ActionResult<ApiResponse<ChatRoomDto>>> UpdateRoom(int roomId, [FromBody] UpdateGroupRoomRequest request, CancellationToken ct)
@@ -69,14 +69,14 @@ public class ChatController : ControllerBase
     public async Task<ActionResult<ApiResponse<object>>> LeaveRoom(int roomId, CancellationToken ct)
     {
         await _chatService.LeaveRoomAsync(roomId, ct);
-        return Ok(ApiResponse<object>.Ok(new { ok = true }, "Đã rời khỏi nhóm chat."));
+        return Ok(ApiResponse<object>.Ok(new { ok = true }, "Đã rời khỏi nhóm trò chuyện."));
     }
 
     [HttpDelete("rooms/{roomId:int}")]
     public async Task<ActionResult<ApiResponse<object>>> DissolveRoom(int roomId, CancellationToken ct)
     {
         await _chatService.DissolveRoomAsync(roomId, ct);
-        return Ok(ApiResponse<object>.Ok(new { ok = true }, "Đã giải tán nhóm chat."));
+        return Ok(ApiResponse<object>.Ok(new { ok = true }, "Đã giải tán nhóm trò chuyện."));
     }
 
     [HttpPost("rooms/{roomId:int}/pin/{messageId:int}")]

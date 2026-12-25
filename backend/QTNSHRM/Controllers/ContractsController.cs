@@ -36,6 +36,36 @@ public class ContractsController : ControllerBase
         return Ok(ApiResponse<IReadOnlyList<ContractDto>>.Ok(data));
     }
 
+    [HttpGet("export")]
+    [RequirePermission(Permissions.ContractsView)]
+    public async Task<IActionResult> Export(
+        [FromQuery] string? search = null,
+        [FromQuery] string? status = null,
+        [FromQuery] int? expiringDays = null,
+        CancellationToken cancellationToken = default)
+    {
+        var data = expiringDays.HasValue
+            ? await _contractService.GetExpiringAsync(expiringDays.Value, cancellationToken)
+            : await _contractService.GetAllAsync(null, status, cancellationToken);
+        var term = TextSearch.Normalize(search);
+        var rows = data.Where(c => term.Length == 0
+            || TextSearch.Normalize($"{c.ContractNumber} {c.EmployeeName} {c.EmployeeCode} {c.DepartmentName}").Contains(term));
+        var bytes = ExcelTable.Build("HopDong", "DANH SÁCH HỢP ĐỒNG LAO ĐỘNG",
+            ["Số hợp đồng", "Mã NV", "Họ tên", "Phòng ban", "Loại hợp đồng", "Ngày bắt đầu", "Ngày kết thúc", "Lương cơ bản", "Phụ cấp", "Trạng thái"],
+            rows.Select(c => new object?[]
+            {
+                c.ContractNumber, c.EmployeeCode, c.EmployeeName, c.DepartmentName,
+                c.ContractType switch { "Probation" => "Thử việc", "FixedTerm" => "Xác định thời hạn", "Indefinite" => "Không xác định thời hạn", _ => c.ContractType },
+                c.StartDate, c.EndDate is null ? "Không xác định" : (object)c.EndDate.Value, c.BaseSalary, c.AllowanceAmount,
+                c.Status switch
+                {
+                    "Expired" when c.HasSuccessor => "Đã gia hạn",
+                    "Active" => "Đang hiệu lực", "Expired" => "Hết hạn", "Terminated" => "Đã chấm dứt", "Draft" => "Nháp", _ => c.Status
+                }
+            }));
+        return File(bytes, ExcelTable.ContentType, "DanhSachHopDong.xlsx");
+    }
+
     [HttpGet("expiring")]
     [RequirePermission(Permissions.ContractsView)]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<ContractDto>>>> GetExpiring(
@@ -58,7 +88,7 @@ public class ContractsController : ControllerBase
     public async Task<IActionResult> DownloadMyContract(int id, CancellationToken cancellationToken)
     {
         var contract = await _contractService.GetByIdAsync(id, cancellationToken);
-        if (string.IsNullOrWhiteSpace(contract.FileUrl)) throw new NotFoundException("Hợp đồng chưa có file đính kèm.");
+        if (string.IsNullOrWhiteSpace(contract.FileUrl)) throw new NotFoundException("Hợp đồng chưa có tệp đính kèm.");
         if (contract.EmployeeId != _currentUser.EmployeeId)
         {
             if (!_currentUser.Permissions.Contains(Permissions.ContractsView, StringComparer.OrdinalIgnoreCase))
@@ -71,7 +101,7 @@ public class ContractsController : ControllerBase
             var safeName = Path.GetFileName(contract.FileUrl);
             path = Path.GetFullPath(Path.Combine(_env.ContentRootPath, "App_Data", "contracts", contract.EmployeeId.ToString(), safeName));
             var privateRoot = Path.GetFullPath(Path.Combine(_env.ContentRootPath, "App_Data", "contracts")) + Path.DirectorySeparatorChar;
-            if (!path.StartsWith(privateRoot, StringComparison.OrdinalIgnoreCase)) throw new ForbiddenException("Đường dẫn file không hợp lệ.");
+            if (!path.StartsWith(privateRoot, StringComparison.OrdinalIgnoreCase)) throw new ForbiddenException("Đường dẫn tệp không hợp lệ.");
         }
         else
         {
@@ -79,10 +109,10 @@ public class ContractsController : ControllerBase
             var relative = contract.FileUrl.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
             path = Path.GetFullPath(Path.Combine(root, relative));
             var fullRoot = Path.GetFullPath(root) + Path.DirectorySeparatorChar;
-            if (!path.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase)) throw new ForbiddenException("Đường dẫn file không hợp lệ.");
+            if (!path.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase)) throw new ForbiddenException("Đường dẫn tệp không hợp lệ.");
         }
         if (!System.IO.File.Exists(path))
-            throw new NotFoundException("Không tìm thấy file hợp đồng.");
+            throw new NotFoundException("Không tìm thấy tệp hợp đồng.");
         return PhysicalFile(path, "application/pdf", Path.GetFileName(path));
     }
 
@@ -107,6 +137,17 @@ public class ContractsController : ControllerBase
         return Ok(ApiResponse<ContractDto>.Ok(updated, "Cập nhật hợp đồng thành công."));
     }
 
+    [HttpPost("{id:int}/renew")]
+    [RequirePermission(Permissions.ContractsManage)]
+    public async Task<ActionResult<ApiResponse<ContractDto>>> Renew(
+        int id,
+        [FromBody] RenewContractRequest request,
+        CancellationToken cancellationToken)
+    {
+        var created = await _contractService.RenewAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<ContractDto>.Ok(created, "Đã gia hạn hợp đồng."));
+    }
+
     [HttpDelete("{id:int}")]
     [RequirePermission(Permissions.ContractsManage)]
     public async Task<ActionResult<ApiResponse<object>>> Delete(int id, CancellationToken cancellationToken)
@@ -124,11 +165,11 @@ public class ContractsController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (file is null || file.Length == 0)
-            throw new AppException("Vui lòng chọn file PDF để tải lên.");
+            throw new AppException("Vui lòng chọn tệp PDF để tải lên.");
 
         var ext = Path.GetExtension(file.FileName);
         if (!string.Equals(ext, ".pdf", StringComparison.OrdinalIgnoreCase))
-            throw new AppException("Chỉ chấp nhận file định dạng PDF (.pdf).");
+            throw new AppException("Chỉ chấp nhận tệp định dạng PDF (.pdf).");
 
         var contract = await _contractService.GetByIdAsync(id, cancellationToken);
         var uploadDir = Path.Combine(_env.ContentRootPath, "App_Data", "contracts", contract.EmployeeId.ToString());
@@ -144,6 +185,6 @@ public class ContractsController : ControllerBase
 
         var relativeUrl = $"/private/contracts/{contract.EmployeeId}/{fileName}";
         var updated = await _contractService.UpdateFileUrlAsync(id, relativeUrl, cancellationToken);
-        return Ok(ApiResponse<ContractDto>.Ok(updated, "Tải lên file hợp đồng PDF thành công."));
+        return Ok(ApiResponse<ContractDto>.Ok(updated, "Tải lên tệp hợp đồng PDF thành công."));
     }
 }

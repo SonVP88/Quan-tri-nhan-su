@@ -44,7 +44,6 @@ public class ChatPresenceTracker
         }
     }
 
-    public IReadOnlyCollection<int> GetOnlineUserIds() => _onlineUsers.Keys.ToList();
 
     public IReadOnlyList<string> GetConnectionIds(int userId)
     {

@@ -74,7 +74,7 @@ public class WorkTasksController : ControllerBase
 
     [HttpPost("tasks")]
     public async Task<ActionResult<ApiResponse<WorkTaskDto>>> CreateTask([FromBody] WorkTaskRequest r, CancellationToken ct)
-        => Ok(ApiResponse<WorkTaskDto>.Ok(await _service.CreateTaskAsync(r, ct), "Đã tạo task mới."));
+        => Ok(ApiResponse<WorkTaskDto>.Ok(await _service.CreateTaskAsync(r, ct), "Đã tạo công việc mới."));
 
     [HttpPut("tasks/{id:int}")]
     public async Task<ActionResult<ApiResponse<WorkTaskDto>>> UpdateTask(int id, [FromBody] WorkTaskRequest r, CancellationToken ct)
@@ -88,7 +88,7 @@ public class WorkTasksController : ControllerBase
     public async Task<ActionResult<ApiResponse<object>>> DeleteTask(int id, CancellationToken ct)
     {
         await _service.DeleteTaskAsync(id, ct);
-        return Ok(ApiResponse<object>.Ok(new { ok = true }, "Đã xoá task."));
+        return Ok(ApiResponse<object>.Ok(new { ok = true }, "Đã xoá công việc."));
     }
 
     // =========================================================================

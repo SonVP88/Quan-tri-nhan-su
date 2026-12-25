@@ -8,7 +8,7 @@ namespace QTNSHRM.Controllers;
 
 [ApiController]
 [Route("api/admin/ai-keys")]
-[Authorize(Roles = "SuperAdmin")]
+[RequirePermission(Permissions.SystemRolesManage)]
 public class AdminAiKeysController : ControllerBase
 {
     private readonly ILlmClientFactory _llmClientFactory;
@@ -31,7 +31,7 @@ public class AdminAiKeysController : ControllerBase
         CancellationToken cancellationToken)
     {
         var created = await _llmClientFactory.AddProviderAsync(request, cancellationToken);
-        return Ok(ApiResponse<AiProviderDto>.Ok(created, "Đã thêm API Key AI mới."));
+        return Ok(ApiResponse<AiProviderDto>.Ok(created, "Đã thêm khóa API AI mới."));
     }
 
     [HttpPut("{id:guid}")]
@@ -41,14 +41,14 @@ public class AdminAiKeysController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _llmClientFactory.UpdateProviderAsync(id, request, cancellationToken);
-        return Ok(ApiResponse<AiProviderDto>.Ok(updated, "Đã cập nhật cấu hình API Key AI."));
+        return Ok(ApiResponse<AiProviderDto>.Ok(updated, "Đã cập nhật cấu hình khóa API AI."));
     }
 
     [HttpDelete("{id:guid}")]
     public async Task<ActionResult<ApiResponse<object>>> Delete(Guid id, CancellationToken cancellationToken)
     {
         await _llmClientFactory.DeleteProviderAsync(id, cancellationToken);
-        return Ok(ApiResponse<object>.Ok(new { }, "Đã xóa API Key AI."));
+        return Ok(ApiResponse<object>.Ok(new { }, "Đã xóa khóa API AI."));
     }
 
     [HttpPost("{id:guid}/test")]
@@ -64,7 +64,7 @@ public class AdminAiKeysController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _llmClientFactory.UpdateGeneralSettingsAsync(request, cancellationToken);
-        return Ok(ApiResponse<AiGeneralSettingsDto>.Ok(updated, "Đã cập nhật cài đặt AI Agent."));
+        return Ok(ApiResponse<AiGeneralSettingsDto>.Ok(updated, "Đã cập nhật cài đặt Trợ lý AI."));
     }
 }
 

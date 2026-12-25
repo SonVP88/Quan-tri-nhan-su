@@ -20,7 +20,8 @@ public record TaxPolicySnapshot(
     decimal SocialInsuranceCap,
     decimal UnemploymentInsuranceCap,
     EmployeeInsuranceRates EmployeeRates,
-    EmployerInsuranceRates EmployerRates
+    EmployerInsuranceRates EmployerRates,
+    bool OvertimeFullyExempt = false
 );
 
 public record TaxEngineInput(
@@ -91,9 +92,20 @@ public static class TaxCalculationEngine
             policy.SocialInsuranceCap,
             policy.UnemploymentInsuranceCap,
             empRates,
-            erRates
+            erRates,
+            policy.OvertimeFullyExempt
         );
     }
+
+    /// <summary>Biểu thuế lũy tiến 5 bậc theo Luật Thuế TNCN 109/2025/QH15, áp dụng từ kỳ tính thuế 2026.</summary>
+    public static List<TaxBracketItem> Brackets2026() =>
+    [
+        new(0m, 10_000_000m, 0.05m, 0m),
+        new(10_000_000m, 30_000_000m, 0.10m, 500_000m),
+        new(30_000_000m, 60_000_000m, 0.20m, 3_500_000m),
+        new(60_000_000m, 100_000_000m, 0.30m, 9_500_000m),
+        new(100_000_000m, null, 0.35m, 14_500_000m)
+    ];
 
     public static List<TaxBracketItem> DefaultBrackets() =>
     [
@@ -118,7 +130,9 @@ public static class TaxCalculationEngine
 
     private static TaxEngineResult CalculateForward(TaxEngineInput input, decimal grossProratedBase, TaxPolicySnapshot policy)
     {
-        decimal otExempt = Math.Max(0m, Math.Round(input.OvertimePayTotal - input.OvertimePay100Percent, 0));
+        decimal otExempt = policy.OvertimeFullyExempt
+            ? Math.Max(0m, input.OvertimePayTotal)
+            : Math.Max(0m, Math.Round(input.OvertimePayTotal - input.OvertimePay100Percent, 0));
         decimal lunchExempt = Math.Min(Math.Max(0m, input.LunchAllowance), policy.LunchAllowanceTaxFreeCap);
         decimal phoneExempt = Math.Min(Math.Max(0m, input.PhoneAllowance), policy.PhoneAllowanceTaxFreeCap);
         decimal totalTaxExempt = Math.Round(otExempt + lunchExempt + phoneExempt + Math.Max(0m, input.NonTaxableAdjustments), 0);

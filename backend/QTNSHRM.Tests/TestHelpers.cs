@@ -16,9 +16,17 @@ public class FakeCurrentUserProvider : ICurrentUserProvider
     public string? DataScope { get; set; } = "All";
     public string? IpAddress { get; set; } = "127.0.0.1";
     public string? UserAgent { get; set; } = "xUnit";
-    public IReadOnlyList<string> Permissions { get; set; } = [];
+    public IReadOnlyList<string>? ExtraRoles { get; set; }
+    public IReadOnlyList<string> Roles => [Role ?? "Employee", .. ExtraRoles ?? []];
+    private IReadOnlyList<string>? _permissions;
+    /// <summary>Không đặt thì dùng quyền mặc định của các vai trò.</summary>
+    public IReadOnlyList<string> Permissions
+    {
+        get => _permissions ?? Roles.SelectMany(QTNSHRM.Common.Permissions.GetByRole).Distinct().ToList();
+        set => _permissions = value;
+    }
 
-    public void SetScopeOverride(int userId, int? employeeId, string role, IReadOnlyList<string> permissions, string? dataScope = null)
+    public void SetScopeOverride(int userId, int? employeeId, string role, IReadOnlyList<string> permissions, string? dataScope = null, IReadOnlyList<string>? roles = null)
     {
         UserId = userId;
         EmployeeId = employeeId;
@@ -140,6 +148,8 @@ public sealed class FakeSystemSettingService : ISystemSettingService
 {
     public AttendanceRulesSettings AttendanceRules { get; set; } = new();
     public PayrollRulesSettings PayrollRules { get; set; } = new();
+    public AutomationRulesSettings AutomationRules { get; set; } = new();
+    public ApprovalWorkflowRulesSettings WorkflowRules { get; set; } = new();
 
     public Task<T> GetAsync<T>(string key, CancellationToken cancellationToken = default) where T : class, new()
     {
@@ -147,6 +157,10 @@ public sealed class FakeSystemSettingService : ISystemSettingService
             return Task.FromResult((T)(object)AttendanceRules);
         if (typeof(T) == typeof(PayrollRulesSettings))
             return Task.FromResult((T)(object)PayrollRules);
+        if (typeof(T) == typeof(AutomationRulesSettings))
+            return Task.FromResult((T)(object)AutomationRules);
+        if (typeof(T) == typeof(ApprovalWorkflowRulesSettings))
+            return Task.FromResult((T)(object)WorkflowRules);
         return Task.FromResult(new T());
     }
 

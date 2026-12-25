@@ -97,6 +97,20 @@ public class ChatHub : Hub
             await Groups.AddToGroupAsync(Context.ConnectionId, $"room_{roomId}");
     }
 
+    /// <summary>Tin dành cho AI Agent: có nhắc tên bằng @, hoặc trả lời thẳng vào tin của AI Agent (trừ tin nhắc việc tự động).</summary>
+    private async Task<bool> IsForBotAsync(int roomId, string content, int? replyToMessageId)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var ai = await scope.ServiceProvider.GetRequiredService<ISystemSettingService>().GetAsync<AiSettingsData>(SettingKeys.AiSettings);
+        if (AiBot.IsMentioned(content, ai.BotName)) return true;
+        if (!replyToMessageId.HasValue) return false;
+        var replied = await _dbContext.ChatMessages.AsNoTracking()
+            .Where(m => m.Id == replyToMessageId && m.RoomId == roomId && m.IsBotMessage && !m.IsRecalled)
+            .Select(m => m.Content).FirstOrDefaultAsync();
+        // So sánh ở đây vì SQL Server bỏ qua biểu tượng khi so khớp chữ.
+        return replied is not null && !replied.StartsWith("⏰", StringComparison.Ordinal);
+    }
+
     public async Task SendMessage(
         int roomId,
         string content,
@@ -109,9 +123,7 @@ public class ChatHub : Hub
         if (!userId.HasValue) return;
 
         var trimmed = content?.Trim() ?? string.Empty;
-        var hasBotTag = mentionBot
-            || trimmed.Contains("@Bot", StringComparison.OrdinalIgnoreCase)
-            || trimmed.Contains("@LarkAI", StringComparison.OrdinalIgnoreCase);
+        var hasBotTag = mentionBot || await IsForBotAsync(roomId, trimmed, replyToMessageId);
 
         var msgType = !string.IsNullOrWhiteSpace(attachmentsJson) ? "File" : "Text";
         try

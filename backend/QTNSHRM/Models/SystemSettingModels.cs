@@ -43,7 +43,12 @@ public class AttendanceRulesSettings
     public bool AllowWfhBypassWifi { get; set; } = true;
     public decimal StandardHoursPerDay { get; set; } = 8m;
     public int AnnualLeaveSeniorityYears { get; set; } = 5;
+    /// <summary>All: chuyển hết phép dư (gộp tối đa 3 năm) | Limited: tối đa MaxLeaveCarryOverDays | None: không chuyển.</summary>
+    public string LeaveCarryOverMode { get; set; } = "All";
+    /// <summary>Chỉ dùng khi LeaveCarryOverMode là Limited.</summary>
     public decimal MaxLeaveCarryOverDays { get; set; } = 5m;
+    /// <summary>Never: không có hạn dùng | Date: dùng đến hết CarryOverExpireMonthDay của năm mới.</summary>
+    public string CarryOverExpiry { get; set; } = "Never";
     public string CarryOverExpireMonthDay { get; set; } = "03-31";
     public decimal OtMaxHoursPerDay { get; set; } = 4m;
     public decimal OtMaxHoursPerMonth { get; set; } = 40m;
@@ -109,6 +114,8 @@ public class ApprovalWorkflowRulesSettings
         new() { MaxAmount = 20_000_000m, Roles = new() { "DirectManager", "CB", "HR" } },
         new() { MaxAmount = null, Roles = new() { "DirectManager", "CB", "SuperAdmin" } }
     };
+    /// <summary>Số ngày làm việc chờ duyệt trước khi chuyển lên cấp trên. 0 là tắt.</summary>
+    public int EscalateAfterDays { get; set; } = 3;
     public bool AllowDelegation { get; set; } = true;
     public bool AutoMergeDuplicateApprover { get; set; } = true;
 
@@ -155,6 +162,8 @@ public class PayrollRulesSettings
     public decimal PersonalDeduction { get; set; } = 11_000_000m;
     public decimal DependentDeduction { get; set; } = 4_400_000m;
     public decimal ProbationDefaultRate { get; set; } = 85m;
+    public decimal InsuranceMinWorkDays { get; set; } = 14m;
+    public decimal NetVarianceWarningPercent { get; set; } = 25m;
     public bool RequireLockedAttendance { get; set; } = true;
     public decimal FlatTaxThreshold { get; set; } = 2_000_000m;
     public decimal FlatTaxRate { get; set; } = 10m;
@@ -182,6 +191,48 @@ public class AutomationRulesSettings
     public int DailyJobHour { get; set; } = 8;
     public bool AutoDisableAccountOnResign { get; set; } = true;
     public bool ForceChangePasswordFirstLogin { get; set; } = true;
+    public bool AutoOnboardingChecklist { get; set; } = true;
+    public bool AutoOffboardingOnResign { get; set; } = true;
+    public bool AutoExpireContracts { get; set; } = true;
+    public int ProbationDays { get; set; } = 60;
+    public List<PositionProbationRule> ProbationDaysByPosition { get; set; } = new();
+    public List<LifecycleTemplateItem> LifecycleTemplates { get; set; } = LifecycleTemplateItem.Defaults();
+
+    public int GetProbationDays(int positionId) =>
+        ProbationDaysByPosition.FirstOrDefault(r => r.PositionId == positionId)?.Days ?? ProbationDays;
+}
+
+public class PositionProbationRule
+{
+    public int PositionId { get; set; }
+    public int Days { get; set; }
+}
+
+/// <summary>Một việc mẫu trong quy trình nhận việc hoặc nghỉ việc.</summary>
+public class LifecycleTemplateItem
+{
+    public static readonly string[] WorkflowTypes = { "Onboarding", "Offboarding" };
+    public static readonly string[] AssigneeRoles = { "Employee", "Manager", "HR", "IT", "CB" };
+
+    public string WorkflowType { get; set; } = "Onboarding";
+    public string Title { get; set; } = string.Empty;
+    /// <summary>Employee | Manager | HR | IT | CB</summary>
+    public string AssigneeRole { get; set; } = "HR";
+    /// <summary>Số ngày so với ngày nhận việc hoặc ngày làm việc cuối. Số âm nghĩa là trước ngày đó.</summary>
+    public int DueDays { get; set; }
+
+    public static List<LifecycleTemplateItem> Defaults() => new()
+    {
+        new() { WorkflowType = "Onboarding", Title = "Cấp máy tính xách tay và tài khoản email", AssigneeRole = "IT", DueDays = 0 },
+        new() { WorkflowType = "Onboarding", Title = "Hoàn thiện hồ sơ nhân sự và hợp đồng", AssigneeRole = "HR", DueDays = 3 },
+        new() { WorkflowType = "Onboarding", Title = "Học nội quy và văn hóa công ty", AssigneeRole = "Employee", DueDays = 5 },
+        new() { WorkflowType = "Onboarding", Title = "Đặt mục tiêu thử việc", AssigneeRole = "Manager", DueDays = 7 },
+        new() { WorkflowType = "Offboarding", Title = "Bàn giao công việc và tài liệu", AssigneeRole = "Employee", DueDays = -1 },
+        new() { WorkflowType = "Offboarding", Title = "Nhận bàn giao và phân công lại công việc", AssigneeRole = "Manager", DueDays = 0 },
+        new() { WorkflowType = "Offboarding", Title = "Phỏng vấn nghỉ việc", AssigneeRole = "HR", DueDays = -1 },
+        new() { WorkflowType = "Offboarding", Title = "Thu hồi thiết bị, thẻ từ và quyền truy cập", AssigneeRole = "IT", DueDays = 0 },
+        new() { WorkflowType = "Offboarding", Title = "Chốt công, phép còn lại và lương cuối", AssigneeRole = "CB", DueDays = 7 }
+    };
 }
 
 public record SystemSettingItemDto(
@@ -198,7 +249,8 @@ public record PublicSystemSettingsDto(
     bool RequireLivenessCheck,
     decimal FaceMatchThreshold,
     IReadOnlyList<ApprovalTemplateRuleItem> ApprovalTemplates,
-    IReadOnlyList<string>? EnabledAiSkills = null
+    IReadOnlyList<string>? EnabledAiSkills = null,
+    string? BotName = null
 );
 
 public record TestSmtpRequest(string ToEmail);
@@ -239,6 +291,6 @@ public class UpsertRoleRequestValidator : AbstractValidator<UpsertRoleRequest>
         RuleFor(x => x.RoleName).NotEmpty().MaximumLength(100).WithMessage("Tên vai trò không hợp lệ.");
         RuleFor(x => x.DataScope)
             .Must(s => s is "All" or "DepartmentSubtree" or "Self")
-            .WithMessage("DataScope chỉ chấp nhận All, DepartmentSubtree hoặc Self.");
+            .WithMessage("Phạm vi dữ liệu chỉ nhận: toàn công ty, phòng ban và nhánh con, hoặc chỉ bản thân.");
     }
 }

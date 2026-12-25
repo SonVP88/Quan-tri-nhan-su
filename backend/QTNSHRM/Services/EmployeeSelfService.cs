@@ -131,7 +131,7 @@ public sealed class EmployeeSelfService : IEmployeeSelfService
             .FirstOrDefaultAsync(d => d.Id == documentId && d.EmployeeId == employeeId, ct)
             ?? throw new NotFoundException("Không tìm thấy tài liệu.");
         if (!string.Equals(document.Status, "Pending", StringComparison.OrdinalIgnoreCase))
-            throw new AppException("Chỉ có thể rút tài liệu đang chờ HR duyệt.");
+            throw new AppException("Chỉ có thể rút tài liệu đang chờ Nhân sự duyệt.");
         var path = BuildDocumentPath(document);
         _db.EmployeeDocuments.Remove(document);
         await _db.SaveChangesAsync(ct);
@@ -154,7 +154,7 @@ public sealed class EmployeeSelfService : IEmployeeSelfService
                 : ext.Equals(".png", StringComparison.OrdinalIgnoreCase)
                     ? read == 8 && header.SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A })
                     : read >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF;
-            if (!valid) throw new AppException("Nội dung tệp không khớp với định dạng file được khai báo.");
+            if (!valid) throw new AppException("Nội dung tệp không khớp với định dạng tệp được khai báo.");
         }
         var normalizedType = (documentType ?? "Other").Trim();
         if (normalizedType.Length is < 2 or > 50) throw new AppException("Loại giấy tờ không hợp lệ.");
@@ -242,7 +242,7 @@ public sealed class EmployeeSelfService : IEmployeeSelfService
             {
                 UserId = userId,
                 Title = approved ? "Tài liệu đã được duyệt" : "Tài liệu bị từ chối",
-                Message = $"Tài liệu \"{document.FileName}\" {(approved ? "đã được HR duyệt" : "đã bị HR từ chối")}.{noteSuffix}",
+                Message = $"Tài liệu \"{document.FileName}\" {(approved ? "đã được Nhân sự duyệt" : "đã bị Nhân sự từ chối")}.{noteSuffix}",
                 Type = "DocumentReview",
                 ReferenceId = document.Id,
                 ActionUrl = "/profile?tab=documents",
@@ -361,9 +361,9 @@ public sealed class EmployeeSelfService : IEmployeeSelfService
         if (!_currentUser.Permissions.Contains(Permissions.EmployeesManage, StringComparer.OrdinalIgnoreCase)
             && !string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
             throw new ForbiddenException("Bạn không có quyền xem hàng đợi duyệt tài liệu.");
-        if (_currentUser.Role is not ("SuperAdmin" or "HR")
+        if (!_currentUser.IsSuperAdmin()
             && !string.Equals(_currentUser.DataScope, "All", StringComparison.OrdinalIgnoreCase))
-            throw new ForbiddenException("Hàng đợi duyệt tài liệu chỉ dành cho HR/Admin.");
+            throw new ForbiddenException("Hàng đợi duyệt tài liệu chỉ dành cho bộ phận Nhân sự hoặc Quản trị hệ thống.");
     }
 
     private int RequireEmployeeId() => _currentUser.EmployeeId ?? throw new ForbiddenException("Tài khoản chưa liên kết với hồ sơ nhân viên.");

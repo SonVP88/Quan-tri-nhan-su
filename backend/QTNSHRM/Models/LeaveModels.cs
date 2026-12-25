@@ -44,7 +44,8 @@ public record LeaveBalanceDto(
     decimal PendingDays,
     decimal RemainingDays,
     decimal CarriedOverDays = 0m,
-    DateOnly? CarriedOverExpireDate = null
+    DateOnly? CarriedOverExpireDate = null,
+    decimal AnnualQuotaDays = 0m
 );
 
 public record AdjustLeaveBalanceRequest(
@@ -69,10 +70,32 @@ public record ValidateLeaveBalanceResponse(
 public record LeaveRolloverResultDto(
     int FromYear,
     int ToYear,
-    decimal MaxCarryOverDays,
-    DateOnly ExpireDate,
+    string CarryMode,
+    decimal? MaxCarryOverDays,
+    DateOnly? ExpireDate,
     int ProcessedEmployees,
     decimal TotalDaysCarriedOver
+);
+
+public record LeaveRolloverRowDto(
+    int EmployeeId,
+    string EmployeeCode,
+    string EmployeeName,
+    string DepartmentName,
+    decimal UnusedDays,
+    decimal CarryDays,
+    decimal LostDays,
+    decimal NewQuotaDays,
+    bool AlreadyOpened
+);
+
+public record LeaveRolloverPreviewDto(
+    int FromYear,
+    int ToYear,
+    string CarryMode,
+    decimal? MaxCarryOverDays,
+    DateOnly? ExpireDate,
+    IReadOnlyList<LeaveRolloverRowDto> Rows
 );
 
 public record LeavePolicyDto(
@@ -125,3 +148,13 @@ public record LeaveLedgerDto(
 
 public record HolidayCalendarItemDto(string Date, string Name);
 
+public record LeaveCalendarItemDto(
+    int EmployeeId,
+    string EmployeeName,
+    string DepartmentName,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    string Session,
+    string? LeaveTypeName,
+    bool IsPending
+);

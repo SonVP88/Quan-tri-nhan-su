@@ -15,6 +15,18 @@ public class Role
     public ICollection<User> Users { get; set; } = new List<User>();
 }
 
+/// <summary>Vai trò gán thêm ngoài vai trò chính (Users.RoleId).</summary>
+public class UserRole
+{
+    public int UserId { get; set; }
+    public int RoleId { get; set; }
+    public int? AssignedByUserId { get; set; }
+    public DateTime AssignedAt { get; set; } = DateTime.UtcNow;
+
+    public User User { get; set; } = null!;
+    public Role Role { get; set; } = null!;
+}
+
 public class Department
 {
     public int Id { get; set; }
@@ -195,6 +207,7 @@ public class User
 
     public Employee? Employee { get; set; }
     public Role Role { get; set; } = null!;
+    public ICollection<UserRole> ExtraRoles { get; set; } = new List<UserRole>();
     public ICollection<Notification> Notifications { get; set; } = new List<Notification>();
     public ICollection<AuditLog> AuditLogs { get; set; } = new List<AuditLog>();
     public ICollection<PayrollPeriod> ClosedPayrollPeriods { get; set; } = new List<PayrollPeriod>();

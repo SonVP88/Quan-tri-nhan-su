@@ -1,5 +1,5 @@
 import { ApplicationConfig, importProvidersFrom, provideZoneChangeDetection } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { NavigationError, PreloadAllModules, provideRouter, withNavigationErrorHandler, withPreloading } from '@angular/router';
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { TranslateLoader, TranslateModule } from '@ngx-translate/core';
 import { TranslateHttpLoader } from '@ngx-translate/http-loader';
@@ -12,10 +12,19 @@ export function HttpLoaderFactory(http: HttpClient): TranslateHttpLoader {
   return new TranslateHttpLoader(http, '/assets/i18n/', '.json');
 }
 
+/** Vừa cài bản mới thì tệp của bản cũ không còn, tải lại trang một lần để lấy bản mới. */
+function reloadWhenOutdated(event: NavigationError): void {
+  if (!/dynamically imported module|Loading chunk|importing a module/i.test(String(event.error?.message))) return;
+  const last = Number(sessionStorage.getItem('reload-at') ?? 0);
+  if (Date.now() - last < 10_000) return;
+  sessionStorage.setItem('reload-at', String(Date.now()));
+  window.location.assign(event.url);
+}
+
 export const appConfig: ApplicationConfig = {
   providers: [
     provideZoneChangeDetection({ eventCoalescing: true }),
-    provideRouter(routes),
+    provideRouter(routes, withPreloading(PreloadAllModules), withNavigationErrorHandler(reloadWhenOutdated)),
     provideHttpClient(withInterceptors([authInterceptor, languageInterceptor, errorInterceptor])),
     importProvidersFrom(
       TranslateModule.forRoot({

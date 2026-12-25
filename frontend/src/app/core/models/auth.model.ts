@@ -14,6 +14,9 @@ export interface UserProfile {
   avatarUrl?: string;
   role: 'SuperAdmin' | 'HR' | 'CB' | 'Manager' | 'Employee' | string;
   roleName: string;
+  /** Mọi vai trò có hiệu lực, gồm cả Quản lý tự nhận theo sơ đồ tổ chức. */
+  roles?: string[];
+  isManager?: boolean;
   departmentName?: string;
   positionName?: string;
   mustChangePassword?: boolean;

@@ -1,5 +1,3 @@
-using System.Data;
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using QTNSHRM.Common;
@@ -73,8 +71,6 @@ public class WorkTaskService : IWorkTaskService
 
     public async Task EnsureSchemaAsync(CancellationToken ct = default)
     {
-        await EnsureBaseHrmSchemaAsync(ct);
-
         var statements = new List<string>
         {
             // 1. Create tables if missing
@@ -252,7 +248,7 @@ public class WorkTaskService : IWorkTaskService
                     CreatedAt DATETIME2 NOT NULL DEFAULT GETUTCDATE()
                 );
                 INSERT INTO dbo.WorkTaskAutomations (Name, TriggerEvent, ConditionStatus, ActionType, IsActive)
-                VALUES (N'Tự thông báo khi công việc chuyển sang Review', N'StatusChanged', N'Review', N'NotifyCreator', 1);
+                VALUES (N'Tự thông báo khi công việc chuyển sang Chờ duyệt', N'StatusChanged', N'Review', N'NotifyCreator', 1);
             END
             """,
             """
@@ -263,7 +259,7 @@ public class WorkTaskService : IWorkTaskService
             IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_WorkTasks_SourceMessageId' AND object_id = OBJECT_ID('dbo.WorkTasks'))
             CREATE NONCLUSTERED INDEX IX_WorkTasks_SourceMessageId ON dbo.WorkTasks(SourceMessageId) WHERE SourceMessageId IS NOT NULL;
             """,
-            """
+            SeedHistory.OnceSql("SampleTasks", """
             IF NOT EXISTS (SELECT 1 FROM dbo.WorkTasks)
                AND EXISTS (SELECT 1 FROM dbo.Users WHERE Id = 1)
             BEGIN
@@ -274,7 +270,7 @@ public class WorkTaskService : IWorkTaskService
                 (N'Rà soát hồ sơ thử việc tháng 12', N'Kiểm tra đánh giá thử việc cho nhân viên mới', @empUid, 1, N'InProgress', N'Medium', DATEADD(DAY, 2, GETUTCDATE()), DATEADD(DAY, 2, CAST(GETUTCDATE() AS DATE)), N'Internal', GETUTCDATE(), GETUTCDATE()),
                 (N'Cập nhật nội quy làm việc từ xa', N'Ban hành quy chế WFH mới trên cổng nội bộ', 1, 1, N'Done', N'Low', DATEADD(DAY, -1, GETUTCDATE()), DATEADD(DAY, -1, CAST(GETUTCDATE() AS DATE)), N'Internal', DATEADD(DAY, -3, GETUTCDATE()), GETUTCDATE());
             END
-            """,
+            """),
 
             EnsureColumnSql("WorkTaskAssignees", "Kind", "NVARCHAR(10) NOT NULL DEFAULT 'Co'"),
 
@@ -304,6 +300,22 @@ public class WorkTaskService : IWorkTaskService
                 CREATE NONCLUSTERED INDEX IX_ApprovalSteps_Request_Order ON dbo.ApprovalSteps(ApprovalRequestId, StepOrder);
             IF COL_LENGTH('dbo.Users', 'TokenVersion') IS NULL
                 ALTER TABLE dbo.Users ADD TokenVersion INT NOT NULL CONSTRAINT DF_Users_TokenVersion DEFAULT (0);
+            """,
+
+            // 2b. Vai trò mặc định, chỉ bổ sung một lần cho mỗi database
+            SeedHistory.OnceSql("DefaultRoles", """
+            IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = N'Director')
+            INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
+            VALUES (N'Director', N'Giám đốc', N'Phê duyệt đơn từ, xem phân tích và phê duyệt bảng lương', N'All', 1, SYSUTCDATETIME());
+            IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = N'Accountant')
+            INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
+            VALUES (N'Accountant', N'Kế toán trưởng', N'Quản lý và phê duyệt bảng lương, chấm công, xác nhận chi tiền', N'All', 1, SYSUTCDATETIME());
+            IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = N'Leader')
+            INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
+            VALUES (N'Leader', N'Trưởng nhóm', N'Duyệt đơn từ, quản lý công việc nhóm', N'DepartmentSubtree', 1, SYSUTCDATETIME());
+            IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = N'ITAdmin')
+            INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
+            VALUES (N'ITAdmin', N'IT / Quản trị hệ thống', N'Cấu hình hệ thống, phân quyền và nhật ký', N'All', 1, SYSUTCDATETIME());
             UPDATE dbo.Roles
             SET DataScope = CASE RoleCode
                 WHEN N'SuperAdmin' THEN N'All'
@@ -319,29 +331,7 @@ public class WorkTaskService : IWorkTaskService
             END
             WHERE PermissionsJson IS NULL AND DataScope = N'Self'
               AND RoleCode IN (N'SuperAdmin', N'HR', N'CB', N'Manager', N'Employee', N'Director', N'Accountant', N'Leader', N'ITAdmin');
-            """,
-
-            // 2b. Ensure additional default roles exist (custom roles can be added in Admin Console)
-            """
-            IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = N'Director')
-            INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
-            VALUES (N'Director', N'Giám đốc', N'Phê duyệt đơn từ, xem phân tích và phê duyệt bảng lương', N'All', 1, SYSUTCDATETIME());
-            """,
-            """
-            IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = N'Accountant')
-            INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
-            VALUES (N'Accountant', N'Kế toán trưởng', N'Quản lý và phê duyệt bảng lương, chấm công, xác nhận chi tiền', N'All', 1, SYSUTCDATETIME());
-            """,
-            """
-            IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = N'Leader')
-            INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
-            VALUES (N'Leader', N'Trưởng nhóm', N'Duyệt đơn từ, quản lý công việc nhóm', N'DepartmentSubtree', 1, SYSUTCDATETIME());
-            """,
-            """
-            IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = N'ITAdmin')
-            INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
-            VALUES (N'ITAdmin', N'IT / Quản trị hệ thống', N'Cấu hình hệ thống, phân quyền và nhật ký', N'All', 1, SYSUTCDATETIME());
-            """,
+            """),
 
             // 3. Auto-create missing indexes
             EnsureIndexSql("WorkTasks", "IX_WorkTasks_ProjectId", "ProjectId"),
@@ -353,64 +343,6 @@ public class WorkTaskService : IWorkTaskService
         foreach (var sql in statements)
         {
             await _db.Database.ExecuteSqlRawAsync(sql, ct);
-        }
-    }
-
-    private async Task EnsureBaseHrmSchemaAsync(CancellationToken ct)
-    {
-        var conn = _db.Database.GetDbConnection();
-        var shouldClose = conn.State != ConnectionState.Open;
-        if (shouldClose) await conn.OpenAsync(ct);
-
-        try
-        {
-            await using (var checkCmd = conn.CreateCommand())
-            {
-                checkCmd.CommandText = "SELECT CASE WHEN OBJECT_ID('dbo.Users', 'U') IS NULL THEN 0 ELSE 1 END";
-                var exists = Convert.ToInt32(await checkCmd.ExecuteScalarAsync(ct)) == 1;
-                if (exists) return;
-            }
-
-            var candidates = new[]
-            {
-                Path.Combine(AppContext.BaseDirectory, "database", "init_lark_hrm.sql"),
-                Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "database", "init_lark_hrm.sql")),
-                Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "database", "init_lark_hrm.sql"))
-            };
-            var scriptPath = candidates.FirstOrDefault(File.Exists)
-                ?? throw new FileNotFoundException("Không tìm thấy file database/init_lark_hrm.sql để khởi tạo database.");
-
-            var sql = await File.ReadAllTextAsync(scriptPath, ct);
-
-            // Strip USE master / CREATE DATABASE LarkHRM / USE LarkHRM so it executes in the configured DB (e.g. QLNS)
-            var markerIdx = sql.IndexOf("SET NOCOUNT ON;", StringComparison.OrdinalIgnoreCase);
-            if (markerIdx > 0)
-                sql = sql[markerIdx..];
-
-            // Ensure default seed password hash matches 'Admin@123'
-            var adminHash = BCrypt.Net.BCrypt.HashPassword("Admin@123", workFactor: 11);
-            sql = Regex.Replace(
-                sql,
-                @"DECLARE\s+@DefaultPasswordHash\s+NVARCHAR\(255\)\s*=\s*N'[^']*';",
-                $"DECLARE @DefaultPasswordHash NVARCHAR(255) = N'{adminHash}';",
-                RegexOptions.IgnoreCase);
-
-            var batches = Regex.Split(sql, @"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
-            foreach (var batch in batches)
-            {
-                var trimmed = batch.Trim();
-                if (string.IsNullOrWhiteSpace(trimmed)) continue;
-
-                await using var cmd = conn.CreateCommand();
-                cmd.CommandText = trimmed;
-                cmd.CommandTimeout = 120;
-                await cmd.ExecuteNonQueryAsync(ct);
-            }
-        }
-        finally
-        {
-            if (shouldClose && conn.State == ConnectionState.Open)
-                await conn.CloseAsync();
         }
     }
 
@@ -480,7 +412,7 @@ public class WorkTaskService : IWorkTaskService
     {
         var userId = RequireUserId();
         if (!CanManage())
-            throw new ForbiddenException("Chỉ Quản lý, HR hoặc Admin mới được tạo dự án.");
+            throw new ForbiddenException("Chỉ Quản lý, Nhân sự hoặc Quản trị hệ thống mới được tạo dự án.");
 
         var code = (r.ProjectCode ?? "").Trim().ToUpperInvariant();
         var name = (r.Name ?? "").Trim(); 
@@ -613,7 +545,7 @@ public class WorkTaskService : IWorkTaskService
     {
         RequireUserId();
         if (!CanManage())
-            throw new ForbiddenException("Chỉ Quản lý, HR hoặc Admin mới được xoá dự án.");
+            throw new ForbiddenException("Chỉ Quản lý, Nhân sự hoặc Quản trị hệ thống mới được xoá dự án.");
 
         var project = await _db.WorkProjects.FirstOrDefaultAsync(p => p.Id == id, ct)
             ?? throw new NotFoundException("Không tìm thấy dự án.");
@@ -717,7 +649,7 @@ public class WorkTaskService : IWorkTaskService
 
         var hasTasks = await _db.WorkTasks.AnyAsync(t => t.PhaseId == phaseId, ct);
         if (hasTasks)
-            throw new AppException("Giai đoạn đang có task, hãy chuyển task sang giai đoạn khác trước khi xoá.");
+            throw new AppException("Giai đoạn đang có công việc, hãy chuyển công việc sang giai đoạn khác trước khi xoá.");
 
         _db.WorkProjectPhases.Remove(phase);
         await _db.SaveChangesAsync(ct);
@@ -788,7 +720,7 @@ public class WorkTaskService : IWorkTaskService
             .Include(t => t.ChecklistItems)
             .Include(t => t.Histories)
             .FirstOrDefaultAsync(t => t.Id == id, ct)
-            ?? throw new NotFoundException("Không tìm thấy task.");
+            ?? throw new NotFoundException("Không tìm thấy công việc.");
 
         var userMap = (await LoadUserDtosAsync(ct)).ToDictionary(u => u.Id);
         var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
@@ -836,15 +768,15 @@ public class WorkTaskService : IWorkTaskService
         var canManage = CanManage();
 
         if (string.IsNullOrWhiteSpace(r.Title))
-            throw new AppException("Vui lòng nhập tiêu đề task.");
+            throw new AppException("Vui lòng nhập tiêu đề công việc.");
 
         var taskType = WorkTaskConst.NormalizeType(r.TaskType);
         if (!WorkTaskConst.TaskTypes.Contains(taskType))
-            throw new AppException("Loại task không hợp lệ.");
+            throw new AppException("Loại công việc không hợp lệ.");
 
         var status = string.IsNullOrWhiteSpace(r.Status) ? "Todo" : r.Status.Trim();
         if (!WorkTaskConst.StatusesFor(taskType).Contains(status))
-            throw new AppException("Trạng thái này không dùng cho loại task đã chọn.");
+            throw new AppException("Trạng thái này không dùng cho loại công việc đã chọn.");
 
         var priority = string.IsNullOrWhiteSpace(r.Priority) ? "Medium" : r.Priority.Trim();
         if (!WorkTaskConst.Priorities.Contains(priority))
@@ -859,11 +791,11 @@ public class WorkTaskService : IWorkTaskService
         if (r.ParentTaskId.HasValue)
         {
             var parent = await _db.WorkTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == r.ParentTaskId.Value, ct)
-                ?? throw new AppException("Task cha không tồn tại.");
+                ?? throw new AppException("Công việc cha không tồn tại.");
 
             var depth = await GetTaskDepthAsync(parent.Id, ct) + 1;
             if (depth > 3)
-                throw new AppException("Chỉ được phân cấp tối đa 3 cấp con dưới task gốc.");
+                throw new AppException("Chỉ được phân cấp tối đa 3 cấp con dưới công việc gốc.");
 
             // Subtask inherits parent project & phase
             projectId = parent.ProjectId;
@@ -957,7 +889,7 @@ public class WorkTaskService : IWorkTaskService
         {
             Action = "created",
             OldValue = "",
-            NewValue = "Tạo task mới",
+            NewValue = "Tạo công việc mới",
             ChangedBy = userId,
             CreatedAt = now
         });
@@ -976,7 +908,7 @@ public class WorkTaskService : IWorkTaskService
             {
                 UserId = primaryAssigneeId.Value,
                 Title = "Bạn được giao công việc mới",
-                Message = $"{creatorName} giao cho bạn task \"{task.Title}\"" + (task.Deadline.HasValue ? $" (hạn {task.Deadline:dd/MM/yyyy})" : ""),
+                Message = $"{creatorName} giao cho bạn công việc \"{task.Title}\"" + (task.Deadline.HasValue ? $" (hạn {task.Deadline:dd/MM/yyyy})" : ""),
                 Type = "Task",
                 ReferenceId = task.Id,
                 ActionUrl = "/work-hub",
@@ -990,7 +922,7 @@ public class WorkTaskService : IWorkTaskService
             {
                 UserId = uid,
                 Title = "Đồng phụ trách công việc",
-                Message = $"{creatorName} thêm bạn làm đồng phụ trách task \"{task.Title}\".",
+                Message = $"{creatorName} thêm bạn làm đồng phụ trách công việc \"{task.Title}\".",
                 Type = "Task",
                 ReferenceId = task.Id,
                 ActionUrl = "/work-hub",
@@ -1003,8 +935,8 @@ public class WorkTaskService : IWorkTaskService
             createdNotifs.Add(new Notification
             {
                 UserId = uid,
-                Title = "CC công việc",
-                Message = $"{creatorName} CC bạn vào task \"{task.Title}\".",
+                Title = "Theo dõi công việc",
+                Message = $"{creatorName} Thêm bạn theo dõi công việc \"{task.Title}\".",
                 Type = "Task",
                 ReferenceId = task.Id,
                 ActionUrl = "/work-hub",
@@ -1038,22 +970,22 @@ public class WorkTaskService : IWorkTaskService
         var task = await _db.WorkTasks
             .Include(t => t.TaskAssignees)
             .FirstOrDefaultAsync(t => t.Id == id, ct)
-            ?? throw new NotFoundException("Không tìm thấy task.");
+            ?? throw new NotFoundException("Không tìm thấy công việc.");
 
         var isCoAssignee = task.TaskAssignees.Any(a => a.UserId == userId && a.Kind == "Co");
         if (!canManage && task.AssigneeId != userId && task.CreatedBy != userId && !isCoAssignee)
-            throw new ForbiddenException("Bạn không có quyền sửa task này.");
+            throw new ForbiddenException("Bạn không có quyền sửa công việc này.");
 
         if (string.IsNullOrWhiteSpace(r.Title))
-            throw new AppException("Vui lòng nhập tiêu đề task.");
+            throw new AppException("Vui lòng nhập tiêu đề công việc.");
 
         var taskType = string.IsNullOrWhiteSpace(r.TaskType) ? task.TaskType : WorkTaskConst.NormalizeType(r.TaskType);
         if (!WorkTaskConst.TaskTypes.Contains(taskType))
-            throw new AppException("Loại task không hợp lệ.");
+            throw new AppException("Loại công việc không hợp lệ.");
 
         var status = string.IsNullOrWhiteSpace(r.Status) ? task.Status : r.Status.Trim();
         if (!WorkTaskConst.StatusesFor(taskType).Contains(status))
-            throw new AppException("Trạng thái này không dùng cho loại task đã chọn.");
+            throw new AppException("Trạng thái này không dùng cho loại công việc đã chọn.");
 
         var priority = string.IsNullOrWhiteSpace(r.Priority) ? task.Priority : r.Priority.Trim();
         if (!WorkTaskConst.Priorities.Contains(priority))
@@ -1150,14 +1082,14 @@ public class WorkTaskService : IWorkTaskService
         var task = await _db.WorkTasks
             .Include(t => t.TaskAssignees)
             .FirstOrDefaultAsync(t => t.Id == id, ct)
-            ?? throw new NotFoundException("Không tìm thấy task.");
+            ?? throw new NotFoundException("Không tìm thấy công việc.");
 
         if (!await CanViewTaskAsync(userId, task, ct))
-            throw new ForbiddenException("Bạn không có quyền đổi trạng thái task này.");
+            throw new ForbiddenException("Bạn không có quyền đổi trạng thái công việc này.");
 
         var nextStatus = (r.Status ?? "").Trim();
         if (!WorkTaskConst.StatusesFor(task.TaskType).Contains(nextStatus))
-            throw new AppException($"Trạng thái \"{nextStatus}\" không hợp lệ cho loại task {task.TaskType}.");
+            throw new AppException($"Trạng thái \"{nextStatus}\" không hợp lệ cho loại công việc {task.TaskType}.");
 
         var prev = task.Status;
         if (prev != nextStatus)
@@ -1205,10 +1137,10 @@ public class WorkTaskService : IWorkTaskService
     {
         var userId = RequireUserId();
         var task = await _db.WorkTasks.FirstOrDefaultAsync(t => t.Id == id, ct)
-            ?? throw new NotFoundException("Không tìm thấy task.");
+            ?? throw new NotFoundException("Không tìm thấy công việc.");
 
         if (!CanManage() && task.CreatedBy != userId)
-            throw new ForbiddenException("Chỉ Quản lý hoặc người tạo mới được xoá task này.");
+            throw new ForbiddenException("Chỉ Quản lý hoặc người tạo mới được xoá công việc này.");
 
         // Delete subtree safely: detach ParentTaskId first to avoid SQL Server self-FK violation
         var toDelete = await CollectSubtreeIdsAsync(id, ct);
@@ -1229,7 +1161,7 @@ public class WorkTaskService : IWorkTaskService
     {
         var userId = RequireUserId();
         var task = await _db.WorkTasks.Include(t => t.TaskAssignees).FirstOrDefaultAsync(t => t.Id == taskId, ct)
-            ?? throw new NotFoundException("Không tìm thấy task.");
+            ?? throw new NotFoundException("Không tìm thấy công việc.");
 
         var content = (r.Content ?? "").Trim();
         if (string.IsNullOrWhiteSpace(content))
@@ -1266,7 +1198,7 @@ public class WorkTaskService : IWorkTaskService
             {
                 UserId = uid,
                 Title = "Bạn được nhắc đến trong bình luận",
-                Message = $"{commenterName} đã nhắc đến bạn trong task \"{task.Title}\".",
+                Message = $"{commenterName} đã nhắc đến bạn trong công việc \"{task.Title}\".",
                 Type = "Task",
                 ReferenceId = task.Id,
                 ActionUrl = "/work-hub",
@@ -1280,7 +1212,7 @@ public class WorkTaskService : IWorkTaskService
             {
                 UserId = uid,
                 Title = "Bình luận mới trong công việc của bạn",
-                Message = $"{commenterName} đã bình luận trong task \"{task.Title}\".",
+                Message = $"{commenterName} đã bình luận trong công việc \"{task.Title}\".",
                 Type = "Task",
                 ReferenceId = task.Id,
                 ActionUrl = "/work-hub",
@@ -1330,14 +1262,14 @@ public class WorkTaskService : IWorkTaskService
     {
         var userId = RequireUserId();
         var task = await _db.WorkTasks.Include(t => t.TaskAssignees).FirstOrDefaultAsync(t => t.Id == taskId, ct)
-            ?? throw new NotFoundException("Không tìm thấy task.");
+            ?? throw new NotFoundException("Không tìm thấy công việc.");
 
         if (!await CanViewTaskAsync(userId, task, ct))
-            throw new ForbiddenException("Bạn không có quyền chỉnh sửa checklist.");
+            throw new ForbiddenException("Bạn không có quyền chỉnh sửa danh sách việc cần làm.");
 
         var title = (r.Title ?? "").Trim();
         if (string.IsNullOrWhiteSpace(title))
-            throw new AppException("Vui lòng nhập nội dung mục checklist.");
+            throw new AppException("Vui lòng nhập nội dung việc cần làm.");
 
         var maxOrder = await _db.WorkTaskChecklistItems.Where(i => i.TaskId == taskId).Select(i => (int?)i.SortOrder).MaxAsync(ct) ?? 0;
         var item = new WorkTaskChecklistItem
@@ -1367,13 +1299,13 @@ public class WorkTaskService : IWorkTaskService
     {
         var userId = RequireUserId();
         var task = await _db.WorkTasks.Include(t => t.TaskAssignees).FirstOrDefaultAsync(t => t.Id == taskId, ct)
-            ?? throw new NotFoundException("Không tìm thấy task.");
+            ?? throw new NotFoundException("Không tìm thấy công việc.");
 
         if (!await CanViewTaskAsync(userId, task, ct))
-            throw new ForbiddenException("Bạn không có quyền chỉnh sửa checklist.");
+            throw new ForbiddenException("Bạn không có quyền chỉnh sửa danh sách việc cần làm.");
 
         var item = await _db.WorkTaskChecklistItems.FirstOrDefaultAsync(i => i.Id == itemId && i.TaskId == taskId, ct)
-            ?? throw new NotFoundException("Không tìm thấy mục checklist.");
+            ?? throw new NotFoundException("Không tìm thấy việc cần làm.");
 
         if (!string.IsNullOrWhiteSpace(r.Title)) item.Title = r.Title.Trim();
         if (r.IsDone.HasValue) item.IsDone = r.IsDone.Value;
@@ -1394,13 +1326,13 @@ public class WorkTaskService : IWorkTaskService
     {
         var userId = RequireUserId();
         var task = await _db.WorkTasks.Include(t => t.TaskAssignees).FirstOrDefaultAsync(t => t.Id == taskId, ct)
-            ?? throw new NotFoundException("Không tìm thấy task.");
+            ?? throw new NotFoundException("Không tìm thấy công việc.");
 
         if (!await CanViewTaskAsync(userId, task, ct))
-            throw new ForbiddenException("Bạn không có quyền chỉnh sửa checklist.");
+            throw new ForbiddenException("Bạn không có quyền chỉnh sửa danh sách việc cần làm.");
 
         var item = await _db.WorkTaskChecklistItems.FirstOrDefaultAsync(i => i.Id == itemId && i.TaskId == taskId, ct)
-            ?? throw new NotFoundException("Không tìm thấy mục checklist.");
+            ?? throw new NotFoundException("Không tìm thấy việc cần làm.");
 
         _db.WorkTaskChecklistItems.Remove(item);
         await _db.SaveChangesAsync(ct);
@@ -1454,17 +1386,17 @@ public class WorkTaskService : IWorkTaskService
             ?? throw new AppException("Dự án không tồn tại.");
 
         if (!p.Active)
-            throw new AppException("Dự án đã ngừng sử dụng — không thể thêm task.");
+            throw new AppException("Dự án đã ngừng sử dụng — không thể thêm công việc.");
         if (string.Equals(p.Status, "On Hold", StringComparison.OrdinalIgnoreCase))
-            throw new AppException("Dự án đang tạm dừng — hãy kích hoạt lại trước khi thêm task.");
+            throw new AppException("Dự án đang tạm dừng — hãy kích hoạt lại trước khi thêm công việc.");
         if (string.Equals(p.Status, "Completed", StringComparison.OrdinalIgnoreCase))
-            throw new AppException("Dự án đã hoàn thành — không thể thêm task mới.");
+            throw new AppException("Dự án đã hoàn thành — không thể thêm công việc mới.");
 
         if (p.Members.Count > 0)
         {
             var memberIds = p.Members.Select(m => m.UserId).ToHashSet();
             if (!canManage && !memberIds.Contains(currentUserId))
-                throw new ForbiddenException("Bạn chưa là thành viên dự án này nên không thể tạo task trong dự án.");
+                throw new ForbiddenException("Bạn chưa là thành viên dự án này nên không thể tạo công việc trong dự án.");
 
             var nonMember = assigneeIds.FirstOrDefault(uid => !memberIds.Contains(uid));
             if (nonMember > 0)
@@ -1478,7 +1410,7 @@ public class WorkTaskService : IWorkTaskService
         if (phases.Count == 0) return null;
         if (!phaseId.HasValue)
         {
-            if (required) throw new AppException("Dự án này đã có chu trình. Vui lòng chọn giai đoạn cho task.");
+            if (required) throw new AppException("Dự án này đã có chu trình. Vui lòng chọn giai đoạn cho công việc.");
             return null;
         }
         if (phases.All(p => p.Id != phaseId.Value))
@@ -1695,7 +1627,7 @@ public class WorkTaskService : IWorkTaskService
     {
         var userId = RequireUserId();
         var task = await _db.WorkTasks.FirstOrDefaultAsync(t => t.Id == id, ct)
-            ?? throw new NotFoundException("Không tìm thấy task.");
+            ?? throw new NotFoundException("Không tìm thấy công việc.");
         if (string.IsNullOrWhiteSpace(task.RecurrenceRule) || task.RecurrenceRule == "None")
             throw new AppException("Công việc này chưa cấu hình chu kỳ lặp lại.");
 

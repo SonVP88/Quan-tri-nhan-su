@@ -28,7 +28,10 @@ public record UserProfileDto(
     string? PositionName,
     bool MustChangePassword,
     IReadOnlyList<string> Permissions,
-    string PreferredLanguage = "vi"
+    string PreferredLanguage = "vi",
+    IReadOnlyList<string>? Roles = null,
+    string? DataScope = null,
+    bool IsManager = false
 );
 
 public record UpdateLanguageRequest(string Language);

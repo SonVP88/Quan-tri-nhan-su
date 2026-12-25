@@ -28,10 +28,34 @@ public class EmployeesController : ControllerBase
         [FromQuery] string? search = null,
         [FromQuery] int? departmentId = null,
         [FromQuery] string? status = null,
+        [FromQuery] string? sortBy = null,
+        [FromQuery] bool sortDesc = false,
         CancellationToken cancellationToken = default)
     {
-        var data = await _employeeService.GetPagedAsync(page, pageSize, search, departmentId, status, cancellationToken);
+        var data = await _employeeService.GetPagedAsync(page, pageSize, search, departmentId, status, cancellationToken, sortBy, sortDesc);
         return Ok(ApiResponse<PagedResult<EmployeeListDto>>.Ok(data));
+    }
+
+    [HttpGet("export")]
+    [RequirePermission(Permissions.EmployeesView)]
+    public async Task<IActionResult> Export(
+        [FromQuery] string? search = null,
+        [FromQuery] int? departmentId = null,
+        [FromQuery] string? status = null,
+        [FromQuery] string? sortBy = null,
+        [FromQuery] bool sortDesc = false,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await _employeeService.GetAllForExportAsync(search, departmentId, status, sortBy, sortDesc, cancellationToken);
+        var bytes = ExcelTable.Build("NhanVien", "DANH SÁCH NHÂN VIÊN",
+            ["Mã NV", "Họ tên", "Email", "Điện thoại", "Phòng ban", "Chức danh", "Quản lý trực tiếp", "Ngày vào làm", "Trạng thái", "Lương cơ bản"],
+            rows.Select(e => new object?[]
+            {
+                e.EmployeeCode, e.FullName, e.Email, e.PhoneNumber, e.DepartmentName, e.PositionName, e.ManagerName, e.HireDate,
+                e.Status switch { "Official" => "Chính thức", "Probation" => "Thử việc", "Resigned" => "Đã nghỉ", _ => e.Status },
+                e.BaseSalary
+            }));
+        return File(bytes, ExcelTable.ContentType, "DanhSachNhanVien.xlsx");
     }
 
     [HttpGet("{id:int}")]
@@ -116,7 +140,7 @@ public class EmployeesController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _employeeService.UpdateChecklistAsync(id, request, cancellationToken);
-        return Ok(ApiResponse<Employee360Dto>.Ok(updated, "Đã cập nhật checklist."));
+        return Ok(ApiResponse<Employee360Dto>.Ok(updated, "Đã cập nhật danh sách việc cần làm."));
     }
 
     [HttpGet("import-template")]
@@ -132,11 +156,11 @@ public class EmployeesController : ControllerBase
     public async Task<ActionResult<ApiResponse<EmployeeImportResultDto>>> ImportExcel(IFormFile file, CancellationToken cancellationToken)
     {
         if (file is null || file.Length == 0)
-            throw new AppException("Vui lòng chọn file Excel (.xlsx) để import.");
+            throw new AppException("Vui lòng chọn tệp Excel (.xlsx) để nhập.");
 
         await using var stream = file.OpenReadStream();
         var result = await _excelPdfService.ImportEmployeesAsync(stream, cancellationToken);
-        return Ok(ApiResponse<EmployeeImportResultDto>.Ok(result, $"Đã import {result.ImportedCount} nhân viên, lỗi {result.FailedCount} dòng."));
+        return Ok(ApiResponse<EmployeeImportResultDto>.Ok(result, $"Đã nhập {result.ImportedCount} nhân viên, lỗi {result.FailedCount} dòng."));
     }
 
     [HttpGet("{id:int}/assets")]

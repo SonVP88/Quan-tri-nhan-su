@@ -67,7 +67,7 @@ public partial class AttendanceService : IAttendanceService
         var today = DateOnly.FromDateTime(nowLocal);
 
         if (await _dbContext.AttendancePeriods.AsNoTracking().AnyAsync(ap => ap.Year == today.Year && ap.Month == today.Month && ap.Status == "Locked", cancellationToken))
-            throw new AppException($"Bảng công tháng {today.Month:00}/{today.Year} đã chốt (Locked), không thể chấm công vào kỳ này.", 400);
+            throw new AppException($"Bảng công tháng {today.Month:00}/{today.Year} đã chốt, không thể chấm công vào kỳ này.", 400);
 
         var lockedPeriod = await _dbContext.PayrollPeriods
             .AsNoTracking()
@@ -85,7 +85,7 @@ public partial class AttendanceService : IAttendanceService
             .FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == today, cancellationToken);
 
         if (existing is not null)
-            throw new BusinessValidationException("workDate", $"Bạn đã check-in hôm nay lúc {existing.CheckInTime:HH:mm}.");
+            throw new BusinessValidationException("workDate", $"Bạn đã chấm công vào hôm nay lúc {existing.CheckInTime:HH:mm}.");
 
         var (clientIp, matchedOffice, hasRemoteApproval) = await ValidateOfficeWifiAndGetMatchAsync(
             empId, today, request.IsWfh, cancellationToken, null, request.WifiBssid, request.Latitude, request.Longitude);
@@ -159,7 +159,7 @@ public partial class AttendanceService : IAttendanceService
         var today = DateOnly.FromDateTime(nowLocal);
 
         if (await _dbContext.AttendancePeriods.AsNoTracking().AnyAsync(ap => ap.Year == today.Year && ap.Month == today.Month && ap.Status == "Locked", cancellationToken))
-            throw new AppException($"Bảng công tháng {today.Month:00}/{today.Year} đã chốt (Locked), không thể check-out trong kỳ này.", 400);
+            throw new AppException($"Bảng công tháng {today.Month:00}/{today.Year} đã chốt, không thể chấm công ra trong kỳ này.", 400);
 
         var lockedPeriod = await _dbContext.PayrollPeriods
             .AsNoTracking()
@@ -178,13 +178,13 @@ public partial class AttendanceService : IAttendanceService
             .Include(a => a.WorkShift)
             .Include(a => a.OfficeLocation)
             .FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == today, cancellationToken)
-            ?? throw new BusinessValidationException("checkOutTime", "Bạn chưa check-in hôm nay nên không thể check-out.");
+            ?? throw new BusinessValidationException("checkOutTime", "Bạn chưa chấm công vào hôm nay nên không thể chấm công ra.");
 
         if (log.CheckOutTime.HasValue)
-            throw new BusinessValidationException("checkOutTime", $"Bạn đã check-out hôm nay lúc {log.CheckOutTime:HH:mm}.");
+            throw new BusinessValidationException("checkOutTime", $"Bạn đã chấm công ra hôm nay lúc {log.CheckOutTime:HH:mm}.");
 
         if (log.CheckInTime.HasValue && nowLocal <= log.CheckInTime.Value)
-            throw new BusinessValidationException("checkOutTime", "Giờ check-out phải lớn hơn giờ check-in.");
+            throw new BusinessValidationException("checkOutTime", "Giờ ra phải lớn hơn giờ vào.");
 
         await ValidateOfficeWifiAndGetMatchAsync(
             empId, today, log.Status == "WFH", cancellationToken, null, request.WifiBssid, request.Latitude, request.Longitude);
@@ -519,14 +519,14 @@ public partial class AttendanceService : IAttendanceService
     public async Task<AttendanceLogDto> UpsertManualLogAsync(ManualAttendanceLogRequest request, CancellationToken cancellationToken = default)
     {
         if (await _dbContext.AttendancePeriods.AsNoTracking().AnyAsync(ap => ap.Year == request.WorkDate.Year && ap.Month == request.WorkDate.Month && ap.Status == "Locked", cancellationToken))
-            throw new AppException($"Bảng công tháng {request.WorkDate.Month:00}/{request.WorkDate.Year} đã chốt (Locked), không thể sửa log công.", 400);
+            throw new AppException($"Bảng công tháng {request.WorkDate.Month:00}/{request.WorkDate.Year} đã chốt, không thể sửa bản ghi chấm công.", 400);
         var lockedPeriod = await _dbContext.PayrollPeriods
             .AsNoTracking()
             .FirstOrDefaultAsync(p =>
                 (p.Status == "Closed" || p.Status == "Locked" || p.Status == "Paid") &&
                 p.StartDate <= request.WorkDate && request.WorkDate <= p.EndDate, cancellationToken);
         if (lockedPeriod is not null)
-            throw new AppException($"Kỳ lương tháng {lockedPeriod.Month:00}/{lockedPeriod.Year} đã chốt/phát hành, không thể sửa log công.", 400);
+            throw new AppException($"Kỳ lương tháng {lockedPeriod.Month:00}/{lockedPeriod.Year} đã chốt/phát hành, không thể sửa bản ghi chấm công.", 400);
 
         var emp = await _dbContext.Employees
             .Include(e => e.DefaultShift)
@@ -690,7 +690,7 @@ public partial class AttendanceService : IAttendanceService
     public async Task<OfficeLocationDto> UpdateOfficeLocationAsync(int id, UpsertOfficeLocationRequest request, CancellationToken cancellationToken = default)
     {
         var entity = await _dbContext.OfficeLocations.FirstOrDefaultAsync(o => o.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy văn phòng Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy văn phòng mã {id}.");
 
         entity.Name = request.Name.Trim();
         entity.AllowedIpsJson = JsonSerializer.Serialize(request.AllowedIps ?? Array.Empty<string>());
@@ -711,7 +711,7 @@ public partial class AttendanceService : IAttendanceService
     public async Task DeleteOfficeLocationAsync(int id, CancellationToken cancellationToken = default)
     {
         var entity = await _dbContext.OfficeLocations.FirstOrDefaultAsync(o => o.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy văn phòng Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy văn phòng mã {id}.");
         _dbContext.OfficeLocations.Remove(entity);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -760,7 +760,7 @@ public partial class AttendanceService : IAttendanceService
         if (requireOfficeNetwork && offices.Count > 0 && matched is null && !hasRemote && !(allowWfhBypass && isWfhRequest))
         {
             throw new AppException(
-                $"IP hiện tại ({clientIp}) không thuộc mạng Wi-Fi văn phòng được phép chấm công. Vui lòng kết nối Wi-Fi công ty hoặc gửi đơn WFH/Công tác.",
+                $"IP hiện tại ({clientIp}) không thuộc mạng Wi-Fi văn phòng được phép chấm công. Vui lòng kết nối Wi-Fi công ty hoặc gửi đơn Làm từ xa/Công tác.",
                 400);
         }
 
@@ -793,7 +793,7 @@ public partial class AttendanceService : IAttendanceService
             }
 
             if (liveDescriptor is null || liveDescriptor.Length != 128)
-                throw new AppException("Vui lòng bật camera và chụp khuôn mặt để xác thực chấm công.", 400);
+                throw new AppException("Vui lòng bật máy ảnh và chụp khuôn mặt để xác thực chấm công.", 400);
 
             score = CalculateFaceMatchScore(liveDescriptor, employee.FaceDescriptorJson);
             if (score < threshold)

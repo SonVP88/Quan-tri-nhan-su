@@ -27,7 +27,6 @@ import { ToastService } from '../../core/services/toast.service';
 import { SelfServiceService } from '../../core/services/self-service.service';
 import { EmployeeDocumentItem } from '../../core/models/self-service.model';
 import { Department, Employee360, EmployeeAssetItem, PositionLookup } from '../../core/models/core-hr.model';
-import { environment } from '../../../environments/environment';
 import {
   LarkBadgeComponent,
   LarkButtonComponent,
@@ -36,6 +35,9 @@ import {
   LarkModalComponent,
   LarkSkeletonComponent
 } from '../../shared/lark-ui';
+import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
+import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
+import { saveBlob } from '../../shared/utils/download';
 
 type TabKey = 'general' | 'contracts' | 'documents' | 'leaveAttendance' | 'histories' | 'checklist' | 'assets' | 'tax';
 
@@ -50,6 +52,8 @@ interface ChecklistRow {
   selector: 'app-employee-detail',
   standalone: true,
   imports: [
+    StatusTranslatePipe,
+    VnDatePipe,
     CommonModule,
     FormsModule,
     RouterLink,
@@ -106,13 +110,13 @@ interface ChecklistRow {
                 Nhắn tin
               </lark-button>
             }
+            @if (employee()!.userId && (canManage() || canAssignAccounts())) {
+              <lark-button variant="secondary" (click)="resetUserPassword()">
+                <lucide-icon [img]="KeyIcon" class="w-4 h-4"></lucide-icon>
+                Cấp lại mật khẩu
+              </lark-button>
+            }
             @if (canManage()) {
-              @if (employee()!.userId) {
-                <lark-button variant="secondary" (click)="resetUserPassword()">
-                  <lucide-icon [img]="KeyIcon" class="w-4 h-4"></lucide-icon>
-                  Cấp lại mật khẩu
-                </lark-button>
-              }
               <lark-button variant="secondary" (click)="openFaceCapture()">
                 <lucide-icon [img]="CameraIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
                 {{ employee()!.hasRegisteredFace ? 'Cập nhật khuôn mặt' : 'Đăng ký khuôn mặt' }}
@@ -155,10 +159,10 @@ interface ChecklistRow {
                 <div class="p-5 rounded-[8px] border border-lark-border bg-lark-canvas/30 space-y-3">
                   <h3 class="text-[14px] font-semibold text-lark-text pb-2 border-b border-lark-border">Thông tin cá nhân</h3>
                   <div class="grid grid-cols-2 gap-3.5">
-                    <div><div class="text-lark-muted text-[12px]">Ngày sinh</div><div class="font-medium mt-0.5">{{ employee()!.dateOfBirth || '—' }}</div></div>
+                    <div><div class="text-lark-muted text-[12px]">Ngày sinh</div><div class="font-medium mt-0.5">{{ (employee()!.dateOfBirth || '—') | vnDate }}</div></div>
                     <div><div class="text-lark-muted text-[12px]">Giới tính</div><div class="font-medium mt-0.5">{{ employee()!.gender || '—' }}</div></div>
                     <div><div class="text-lark-muted text-[12px]">Số CCCD/CMND</div><div class="font-medium mt-0.5">{{ employee()!.identityNumber || employee()!.identityCardNumber || '—' }}</div></div>
-                    <div><div class="text-lark-muted text-[12px]">Ngày cấp / Nơi cấp</div><div class="font-medium mt-0.5">{{ employee()!.identityIssueDate || '—' }} · {{ employee()!.identityIssuePlace || '—' }}</div></div>
+                    <div><div class="text-lark-muted text-[12px]">Ngày cấp / Nơi cấp</div><div class="font-medium mt-0.5">{{ (employee()!.identityIssueDate || '—') | vnDate }} · {{ employee()!.identityIssuePlace || '—' }}</div></div>
                     <div><div class="text-lark-muted text-[12px]">Người phụ thuộc</div><div class="font-medium mt-0.5">{{ employee()!.dependentCount }} người</div></div>
                     <div><div class="text-lark-muted text-[12px]">Khuôn mặt chấm công</div><div class="font-medium mt-0.5">{{ employee()!.hasRegisteredFace ? 'Đã đăng ký' : 'Chưa đăng ký' }}</div></div>
                   </div>
@@ -182,8 +186,8 @@ interface ChecklistRow {
                     <div><div class="text-lark-muted text-[12px]">Chức danh</div><div class="font-medium mt-0.5">{{ employee()!.positionName }}</div></div>
                     <div><div class="text-lark-muted text-[12px]">Quản lý trực tiếp</div><div class="font-medium mt-0.5">{{ employee()!.managerName || 'Ban Giám đốc' }}</div></div>
                     <div><div class="text-lark-muted text-[12px]">Ca mặc định</div><div class="font-medium mt-0.5">{{ employee()!.defaultShiftName || '—' }}</div></div>
-                    <div><div class="text-lark-muted text-[12px]">Ngày vào làm</div><div class="font-medium mt-0.5">{{ employee()!.hireDate }}</div></div>
-                    <div><div class="text-lark-muted text-[12px]">Ngày chính thức</div><div class="font-medium mt-0.5">{{ employee()!.officialDate || 'Đang thử việc' }}</div></div>
+                    <div><div class="text-lark-muted text-[12px]">Ngày vào làm</div><div class="font-medium mt-0.5">{{ employee()!.hireDate | vnDate }}</div></div>
+                    <div><div class="text-lark-muted text-[12px]">Ngày chính thức</div><div class="font-medium mt-0.5">{{ (employee()!.officialDate || 'Đang thử việc') | vnDate }}</div></div>
                   </div>
                 </div>
 
@@ -193,7 +197,7 @@ interface ChecklistRow {
                   <div class="grid grid-cols-2 gap-3.5">
                     <div><div class="text-lark-muted text-[12px]">Mã số thuế TNCN</div><div class="font-medium mt-0.5">{{ employee()!.taxCode || '—' }}</div></div>
                     <div><div class="text-lark-muted text-[12px]">Số sổ BHXH</div><div class="font-medium mt-0.5">{{ employee()!.socialInsuranceNo || '—' }}</div></div>
-                    @if (!isManagerRole()) {
+                    @if (!hideSalary()) {
                       <div>
                         <div class="text-lark-muted text-[12px]">Lương cơ bản</div>
                         <div class="font-semibold text-lark-primary mt-0.5">
@@ -203,7 +207,7 @@ interface ChecklistRow {
                       <div><div class="text-lark-muted text-[12px]">Tài khoản NH</div><div class="font-medium mt-0.5">{{ employee()!.bankAccountNo || '—' }} ({{ employee()!.bankName || '—' }})</div></div>
                     } @else {
                       <div class="col-span-2 text-[12px] text-lark-muted italic">
-                        Thông tin lương cơ bản được ẩn theo phân quyền Manager.
+                        Thông tin lương cơ bản được ẩn theo phân quyền.
                       </div>
                     }
                   </div>
@@ -225,15 +229,15 @@ interface ChecklistRow {
                       <div class="space-y-1">
                         <div class="flex items-center gap-2 flex-wrap">
                           <span class="font-semibold text-[14px] text-lark-text">{{ c.contractNumber }}</span>
-                          <lark-badge variant="info">{{ c.contractType }}</lark-badge>
-                          <lark-badge [variant]="c.status === 'Active' ? 'success' : 'neutral'">{{ c.status }}</lark-badge>
+                          <lark-badge variant="info">{{ c.contractType | statusTranslate:'CONTRACT_TYPE' }}</lark-badge>
+                          <lark-badge [variant]="c.status === 'Active' ? 'success' : 'neutral'">{{ c.status | statusTranslate:'CONTRACT_STATUS' }}</lark-badge>
                           @if (isExpiringSoon(c.endDate) && c.status === 'Active') {
                             <lark-badge variant="warning">Sắp hết hạn (&lt; 30 ngày)</lark-badge>
                           }
                         </div>
                         <div class="text-[12.5px] text-lark-subtext">
-                          Thời hạn: <strong>{{ c.startDate }}</strong> → <strong>{{ c.endDate || 'Không xác định' }}</strong>
-                          @if (!isManagerRole() && c.baseSalary != null) {
+                          Thời hạn: <strong>{{ c.startDate | vnDate }}</strong> → <strong>{{ (c.endDate || 'Không xác định') | vnDate }}</strong>
+                          @if (!hideSalary() && c.baseSalary != null) {
                             · Lương HĐ: <strong class="text-lark-text">{{ c.baseSalary | number:'1.0-0' }} ₫</strong>
                           }
                         </div>
@@ -253,7 +257,7 @@ interface ChecklistRow {
                         @if (canManage()) {
                           <label class="h-[34px] px-3 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[12.5px] font-medium text-lark-text inline-flex items-center gap-1.5 cursor-pointer">
                             <lucide-icon [img]="UploadIcon" class="w-3.5 h-3.5"></lucide-icon>
-                            Upload PDF
+                            Tải lên PDF
                             <input type="file" accept=".pdf" class="hidden" (change)="uploadContractPdf(c.id, $event)" />
                           </label>
                         }
@@ -270,7 +274,7 @@ interface ChecklistRow {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="text-[14px] font-semibold text-lark-text">Tài liệu &amp; chứng từ nhân viên</div>
-              <div class="text-[12px] text-lark-subtext">PDF, JPG, PNG · tối đa 10 MB mỗi tệp · tệp lưu ngoài web root và tải qua API có kiểm tra quyền.</div>
+              <div class="text-[12px] text-lark-subtext">PDF, JPG, PNG · tối đa 10 MB mỗi tệp · chỉ người có quyền mới xem và tải được.</div>
             </div>
             @if (canManage()) {
               <select [(ngModel)]="employeeDocumentType" class="h-[32px] px-2 text-[12px] border border-lark-border rounded-[5px] bg-white">
@@ -295,7 +299,7 @@ interface ChecklistRow {
                 <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-[6px] border border-lark-border">
                   <div class="min-w-0">
                     <div class="text-[13px] font-medium text-lark-text truncate">{{ doc.fileName }}</div>
-                    <div class="text-[12px] text-lark-muted">{{ doc.documentType }} · {{ doc.fileSize / 1024 | number:'1.0-0' }} KB · tải lên {{ doc.uploadedAt | date:'dd/MM/yyyy HH:mm' }}</div>
+                    <div class="text-[12px] text-lark-muted">{{ doc.documentType | statusTranslate: 'DOC_TYPE' }} · {{ doc.fileSize / 1024 | number:'1.0-0' }} KB · tải lên {{ doc.uploadedAt | date:'dd/MM/yyyy HH:mm' }}</div>
                     @if (doc.reviewNote) { <div class="text-[12px] text-lark-subtext">Ghi chú: {{ doc.reviewNote }}</div> }
                   </div>
                   <div class="flex items-center gap-2">
@@ -345,7 +349,7 @@ interface ChecklistRow {
                       <span class="absolute -left-[7px] top-1 w-3 h-3 rounded-full bg-lark-primary border-2 border-white"></span>
                       <div class="flex items-center justify-between gap-2">
                         <span class="text-[13.5px] font-semibold text-lark-text">{{ historyLabel(h.eventType) }}</span>
-                        <span class="text-[12px] text-lark-muted">{{ h.effectiveDate }}</span>
+                        <span class="text-[12px] text-lark-muted">{{ h.effectiveDate | vnDate }}</span>
                       </div>
                       @if (h.note) {
                         <div class="text-[12.5px] text-lark-subtext mt-0.5">{{ h.note }}</div>
@@ -405,7 +409,7 @@ interface ChecklistRow {
                         <tr>
                           <th class="px-3.5 py-2.5">Mã TS</th>
                           <th class="px-3.5 py-2.5">Tên thiết bị</th>
-                          <th class="px-3.5 py-2.5">Loại / Serial</th>
+                          <th class="px-3.5 py-2.5">Loại / Số máy</th>
                           <th class="px-3.5 py-2.5">Ngày cấp</th>
                           <th class="px-3.5 py-2.5">Trạng thái</th>
                           @if (canManage()) { <th class="px-3.5 py-2.5 text-right">Thao tác</th> }
@@ -417,7 +421,7 @@ interface ChecklistRow {
                             <td class="px-3.5 py-2.5 font-mono text-[12px]">{{ a.assetCode }}</td>
                             <td class="px-3.5 py-2.5 font-medium text-lark-text">{{ a.assetName }}</td>
                             <td class="px-3.5 py-2.5 text-lark-subtext">{{ a.category }} · {{ a.serialNumber || '—' }}</td>
-                            <td class="px-3.5 py-2.5 text-lark-subtext">{{ a.assignedDate }}</td>
+                            <td class="px-3.5 py-2.5 text-lark-subtext">{{ a.assignedDate | vnDate }}</td>
                             <td class="px-3.5 py-2.5">
                               <lark-badge [variant]="a.status === 'Returned' ? 'success' : (a.status === 'Lost' ? 'danger' : 'warning')">
                                 {{ a.status === 'Assigned' ? 'Đang giữ' : (a.status === 'Returned' ? 'Đã thu hồi' : 'Báo mất') }}
@@ -466,8 +470,21 @@ interface ChecklistRow {
                       <input type="number" [(ngModel)]="taxProfileForm.commitment08Year" [disabled]="!canEditTax()" class="w-full px-3 border border-lark-border" />
                     </div>
                     <div>
-                      <label class="block text-[12px] font-medium mb-1">Tệp Cam kết 08 (URL)</label>
-                      <input [(ngModel)]="taxProfileForm.commitment08DocUrl" [disabled]="!canEditTax()" placeholder="/uploads/ck08.pdf" class="w-full px-3 border border-lark-border" />
+                      <div class="text-[12px] font-medium mb-1">Tệp Cam kết 08</div>
+                      <div class="flex flex-wrap items-center gap-2 min-h-[36px]">
+                        @if (taxProfileForm.commitment08DocUrl) {
+                          <button type="button" (click)="openCommitment08()" class="text-[13px] font-medium text-lark-primary hover:underline">Xem tệp</button>
+                        } @else {
+                          <span class="text-[13px] text-lark-muted">Chưa có tệp</span>
+                        }
+                        @if (canUploadCommitment08()) {
+                          <input #ck08 type="file" accept=".pdf,.png,.jpg,.jpeg" class="hidden" (change)="onCommitment08Selected($event)" />
+                          <button type="button" [disabled]="uploadingCommitment08()" (click)="ck08.click()" class="h-[34px] px-3 rounded-[6px] border border-lark-border bg-lark-surface hover:bg-lark-rowHover text-[13px] font-medium disabled:opacity-50">
+                            {{ uploadingCommitment08() ? 'Đang tải lên...' : taxProfileForm.commitment08DocUrl ? 'Đổi tệp' : 'Chọn tệp' }}
+                          </button>
+                        }
+                      </div>
+                      <p class="text-[12px] text-lark-muted">PDF, PNG hoặc JPG, tối đa 10 MB.</p>
                     </div>
                     <div class="flex items-end pb-1">
                       <label class="inline-flex items-center gap-2 cursor-pointer">
@@ -488,11 +505,11 @@ interface ChecklistRow {
                   <div class="font-semibold text-[14px] text-lark-text">Người phụ thuộc (Giảm trừ gia cảnh)</div>
                   @if (canEditTax()) {
                     <div class="grid grid-cols-1 md:grid-cols-6 gap-2 p-3 rounded-[6px] bg-lark-canvas/50 border border-lark-border">
-                      <input [(ngModel)]="depForm.fullName" placeholder="Họ tên NPT *" class="px-2.5 border border-lark-border md:col-span-2" />
+                      <input [(ngModel)]="depForm.fullName" placeholder="Họ tên người phụ thuộc *" class="px-2.5 border border-lark-border md:col-span-2" />
                       <input [(ngModel)]="depForm.relationship" placeholder="Quan hệ (Con/Mẹ...)" class="px-2.5 border border-lark-border" />
                       <input [(ngModel)]="depForm.identityNumber" placeholder="CCCD / Khai sinh" class="px-2.5 border border-lark-border" />
                       <input type="date" [(ngModel)]="depForm.effectiveFrom" class="px-2.5 border border-lark-border" />
-                      <lark-button variant="primary" size="sm" (click)="addDependent()">+ Thêm NPT</lark-button>
+                      <lark-button variant="primary" size="sm" (click)="addDependent()">+ Thêm người phụ thuộc</lark-button>
                     </div>
                   }
                   @if (dependents().length === 0) {
@@ -518,7 +535,7 @@ interface ChecklistRow {
                               <td class="py-2 px-3 font-medium">{{ d.fullName }}</td>
                               <td class="py-2 px-3">{{ d.relationship }}</td>
                               <td class="py-2 px-3">{{ d.identityNumber || '—' }}</td>
-                              <td class="py-2 px-3">{{ d.effectiveFrom }} {{ d.effectiveTo ? ('→ ' + d.effectiveTo) : '' }}</td>
+                              <td class="py-2 px-3">{{ d.effectiveFrom | vnDate }} {{ d.effectiveTo ? ('→ ' + d.effectiveTo) : '' }}</td>
                               <td class="py-2 px-3">
                                 <lark-badge [variant]="d.verificationStatus === 'Verified' ? 'success' : (d.verificationStatus === 'Rejected' ? 'danger' : 'warning')">
                                   {{ d.verificationStatus === 'Verified' ? 'Đã xác minh ✅' : (d.verificationStatus === 'Rejected' ? 'Từ chối' : 'Chờ xác minh') }}
@@ -554,7 +571,7 @@ interface ChecklistRow {
             <div>
               <label class="block text-[12px] font-medium mb-1">Loại thiết bị</label>
               <select [(ngModel)]="assetForm.category" class="w-full px-3 border border-lark-border">
-                <option value="Laptop">Laptop</option>
+                <option value="Laptop">Máy tính xách tay</option>
                 <option value="Monitor">Màn hình</option>
                 <option value="Phone">Điện thoại</option>
                 <option value="AccessCard">Thẻ từ</option>
@@ -568,7 +585,7 @@ interface ChecklistRow {
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class="block text-[12px] font-medium mb-1">Số Serial</label>
+              <label class="block text-[12px] font-medium mb-1">Số máy (serial)</label>
               <input [(ngModel)]="assetForm.serialNumber" class="w-full px-3 border border-lark-border" />
             </div>
             <div>
@@ -625,7 +642,7 @@ interface ChecklistRow {
             </div>
           </div>
           <p class="text-center text-[12px] text-lark-subtext">
-            Chụp trực tiếp qua camera, không hỗ trợ tải ảnh lên. Giữ 1 khuôn mặt chính giữa khung hình.
+            Chụp trực tiếp qua máy ảnh, không hỗ trợ tải ảnh lên. Giữ 1 khuôn mặt chính giữa khung hình.
           </p>
         </div>
         <div modal-footer class="px-5 py-3 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
@@ -686,8 +703,8 @@ interface ChecklistRow {
             <div>
               <label class="block font-medium mb-1">Hình thức lương</label>
               <select [(ngModel)]="editForm.salaryType" class="w-full px-3 border border-lark-border">
-                <option value="Gross">Lương Gross</option>
-                <option value="Net">Lương Net</option>
+                <option value="Gross">Lương gộp (chưa trừ bảo hiểm, thuế)</option>
+                <option value="Net">Lương thực nhận</option>
               </select>
             </div>
             <div>
@@ -697,10 +714,10 @@ interface ChecklistRow {
             <div>
               <label class="block font-medium mb-1">Loại hình nhân sự</label>
               <select [(ngModel)]="editForm.employmentType" class="w-full px-3 border border-lark-border">
-                <option value="Official">Chính thức (Official)</option>
-                <option value="Probation">Thử việc (Probation)</option>
-                <option value="PartTime">Bán thời gian (Part-time)</option>
-                <option value="Intern">Thực tập sinh (Intern)</option>
+                <option value="Official">Chính thức</option>
+                <option value="Probation">Thử việc</option>
+                <option value="PartTime">Bán thời gian</option>
+                <option value="Intern">Thực tập sinh</option>
               </select>
             </div>
             <div>
@@ -784,7 +801,6 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
   readonly CameraIcon = Camera;
   readonly KeyIcon = KeyRound;
   readonly MessageSquareIcon = MessageSquare;
-  readonly backendOrigin = environment.apiUrl.replace(/\/api$/, '');
 
   readonly employee = signal<Employee360 | null>(null);
   readonly employeeDocuments = signal<EmployeeDocumentItem[]>([]);
@@ -805,11 +821,12 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
   readonly showEditDrawer = signal(false);
   readonly showContractDrawer = signal(false);
 
-  readonly isManagerRole = computed(() => this.authService.userRole() === 'Manager');
-  readonly canManage = computed(() => this.authService.hasPermission('employees.manage'));
   readonly currentUser = this.authService.currentUser;
-  readonly canVerifyTax = computed(() => ['SuperAdmin', 'Accountant', 'CB'].includes(this.authService.userRole() ?? ''));
-  readonly canEditTax = computed(() => this.canVerifyTax() || this.authService.userRole() === 'HR' || this.currentUser()?.employeeId === this.employee()?.id);
+  readonly hideSalary = computed(() => { this.currentUser(); return !this.authService.canSeeSalaries(); });
+  readonly canAssignAccounts = computed(() => this.authService.hasPermission('system.roles_manage'));
+  readonly canManage = computed(() => this.authService.hasPermission('employees.manage'));
+  readonly canVerifyTax = computed(() => this.authService.hasPermission('payroll.manage') || this.authService.hasPermission('payroll.pay'));
+  readonly canEditTax = computed(() => this.canVerifyTax() || this.canManage() || this.currentUser()?.employeeId === this.employee()?.id);
 
   readonly taxProfile = signal<EmployeeTaxProfileItem | null>(null);
   readonly dependents = signal<EmployeeDependentItem[]>([]);
@@ -860,7 +877,7 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
     { key: 'documents', label: 'Tài liệu & chứng từ', icon: FileText },
     { key: 'leaveAttendance', label: 'Quỹ phép & Chấm công', icon: CalendarClock },
     { key: 'histories', label: 'Quá trình công tác', icon: History },
-    { key: 'checklist', label: 'Onboarding / Offboarding', icon: CheckSquare },
+    { key: 'checklist', label: 'Nhận việc / Nghỉ việc', icon: CheckSquare },
     { key: 'assets', label: 'Tài sản cấp phát', icon: Laptop },
     { key: 'tax', label: 'Thuế & Giảm trừ', icon: FileText }
   ];
@@ -1058,7 +1075,7 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
         }
       });
     } catch {
-      this.faceCaptureError.set('Không thể mở camera. Vui lòng cấp quyền camera cho trình duyệt.');
+      this.faceCaptureError.set('Không thể mở máy ảnh. Vui lòng cấp quyền máy ảnh cho trình duyệt.');
     }
   }
 
@@ -1125,6 +1142,9 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
       case 'Transferred': return 'Điều chuyển phòng ban';
       case 'SalaryChanged': return 'Điều chỉnh mức lương';
       case 'Resigned': return 'Nghỉ việc';
+      case 'ResignationApproved': return 'Đã duyệt đơn nghỉ việc';
+      case 'ResignationCancelled': return 'Hủy đơn nghỉ việc';
+      case 'ProfileUpdated': return 'Cập nhật hồ sơ';
       default: return eventType;
     }
   }
@@ -1219,7 +1239,7 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
     this.coreHrService.uploadContractPdf(contractId, file).subscribe({
       next: (res) => {
         if (res.success) {
-          this.toastService.show('Thành công', 'Đã tải lên file PDF hợp đồng.', 'success');
+          this.toastService.show('Thành công', 'Đã tải lên tệp PDF hợp đồng.', 'success');
           this.loadEmployee(this.employee()!.id);
         }
       }
@@ -1275,6 +1295,49 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
         this.toastService.show('Lỗi', err?.error?.message || 'Không thể lưu hồ sơ thuế.', 'danger');
       }
     });
+  }
+
+  readonly uploadingCommitment08 = signal(false);
+  readonly canUploadCommitment08 = computed(() => this.canManage() || this.currentUser()?.employeeId === this.employee()?.id);
+
+  /** Tệp lưu trong hồ sơ tài liệu của nhân viên nên chỉ người có quyền mới mở được. */
+  onCommitment08Selected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    const empId = this.employee()?.id;
+    input.value = '';
+    if (!file || !empId) return;
+    this.uploadingCommitment08.set(true);
+    const upload = this.canManage()
+      ? this.selfService.uploadEmployeeDocument(empId, file, 'TaxCommitment08')
+      : this.selfService.uploadDocument(file, 'TaxCommitment08');
+    upload.subscribe({
+      next: (res) => {
+        this.uploadingCommitment08.set(false);
+        this.taxProfileForm.commitment08DocUrl = `/api/self-service/documents/${res.data.id}/download`;
+        this.toastService.show('Đã tải tệp lên', 'Bấm "Lưu hồ sơ thuế" để hoàn tất.', 'success');
+        this.loadEmployeeDocuments(empId);
+      },
+      error: (err) => {
+        this.uploadingCommitment08.set(false);
+        this.toastService.show('Lỗi', err?.error?.message || 'Không thể tải tệp lên.', 'danger');
+      }
+    });
+  }
+
+  openCommitment08(): void {
+    const url = this.taxProfileForm.commitment08DocUrl;
+    const id = Number(/\/documents\/(\d+)\/download$/.exec(url)?.[1]);
+    if (id) {
+      this.selfService.downloadDocument(id).subscribe({
+        next: (blob) => saveBlob(blob, `Cam-ket-08-${this.employee()?.employeeCode ?? ''}.${blob.type === 'application/pdf' ? 'pdf' : blob.type === 'image/png' ? 'png' : 'jpg'}`),
+        error: () => this.toastService.show('Lỗi', 'Không mở được tệp Cam kết 08.', 'danger')
+      });
+    } else if (/^(https?:\/\/|\/uploads\/)/i.test(url)) {
+      window.open(url, '_blank', 'noopener');
+    } else {
+      this.toastService.show('Không mở được tệp', 'Đường dẫn cũ không hợp lệ, hãy chọn lại tệp.', 'warning');
+    }
   }
 
   verifyTaxProfile(status: 'Verified' | 'Rejected'): void {

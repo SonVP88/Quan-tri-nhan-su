@@ -114,7 +114,7 @@ public class PayrollService : IPayrollService
     {
         var periodExists = await _dbContext.PayrollPeriods.AnyAsync(p => p.Id == periodId, cancellationToken);
         if (!periodExists)
-            throw new NotFoundException($"Không tìm thấy kỳ lương Id = {periodId}.");
+            throw new NotFoundException($"Không tìm thấy kỳ lương mã {periodId}.");
 
         var list = await _dbContext.Payslips
             .AsNoTracking()
@@ -140,9 +140,9 @@ public class PayrollService : IPayrollService
             .Include(p => p.Employee)
                 .ThenInclude(e => e.Position)
             .FirstOrDefaultAsync(p => p.Id == payslipId, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy phiếu lương Id = {payslipId}.");
+            ?? throw new NotFoundException($"Không tìm thấy phiếu lương mã {payslipId}.");
 
-        var isPayrollAdmin = HasPerm(Permissions.PayrollManage) || HasPerm(Permissions.PayrollApprove);
+        var isPayrollAdmin = HasPerm(Permissions.PayrollManage) || HasPerm(Permissions.PayrollApprove) || HasPerm(Permissions.PayrollPay);
         if (!isPayrollAdmin && payslip.EmployeeId != _currentUser.EmployeeId)
             throw new ForbiddenException("Bạn không có quyền xem phiếu lương của nhân viên khác.");
 
@@ -156,7 +156,7 @@ public class PayrollService : IPayrollService
     {
         var period = await _dbContext.PayrollPeriods
             .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy kỳ lương Id = {periodId}.");
+            ?? throw new NotFoundException($"Không tìm thấy kỳ lương mã {periodId}.");
 
         if (period.Status is "PendingApproval" or "Approved" or "Closed" or "Locked" or "Paid")
             throw new BusinessValidationException("periodId", "Kỳ lương đang chờ duyệt, đã duyệt hoặc đã chốt/phát hành, không thể tính lại.");
@@ -174,13 +174,13 @@ public class PayrollService : IPayrollService
             if (!isAttendanceLocked)
                 throw new AppException(
                     _localizer?.Get("Payroll.AttendanceNotLocked", period.Month, period.Year)
-                    ?? $"Bảng công tháng {period.Month:00}/{period.Year} chưa được chốt (Locked). Vui lòng hoàn tất đối soát & chốt công trước khi tính lương.");
+                    ?? $"Bảng công tháng {period.Month:00}/{period.Year} chưa được chốt. Vui lòng hoàn tất đối soát & chốt công trước khi tính lương.");
         }
 
         // Include employees who worked during the period, including those who resigned mid-period.
         // Future hires and employees who left before the period starts are excluded.
         var employees = await _dbContext.Employees
-            .Include(e => e.Contracts.Where(c => c.Status == "Active"))
+            .Include(e => e.Contracts.Where(c => c.Status != "Draft"))
             .Where(e => e.HireDate <= period.EndDate &&
                         ((e.TerminationDate.HasValue && e.TerminationDate.Value >= period.StartDate) ||
                          (!e.TerminationDate.HasValue && e.Status != "Resigned")))
@@ -207,7 +207,7 @@ public class PayrollService : IPayrollService
 
         foreach (var emp in employees)
         {
-            var activeContract = emp.Contracts.OrderByDescending(c => c.StartDate).FirstOrDefault();
+            var activeContract = SelectContractForPeriod(emp.Contracts, period.StartDate, period.EndDate);
             var defaultAllowance = activeContract?.AllowanceAmount ?? 0m;
 
             if (!existingPayslips.TryGetValue(emp.Id, out var payslip))
@@ -253,7 +253,7 @@ public class PayrollService : IPayrollService
             .Include(p => p.Employee)
                 .ThenInclude(e => e.Position)
             .FirstOrDefaultAsync(p => p.Id == payslipId, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy phiếu lương Id = {payslipId}.");
+            ?? throw new NotFoundException($"Không tìm thấy phiếu lương mã {payslipId}.");
 
         if (payslip.PayrollPeriod.Status is "PendingApproval" or "Approved" or "Closed" or "Locked" or "Paid")
             throw new BusinessValidationException("payslipId", "Kỳ lương đang chờ duyệt hoặc đã chốt, không thể chỉnh sửa phiếu lương.");
@@ -287,9 +287,9 @@ public class PayrollService : IPayrollService
         ApplyPayslipCalculation(payslip, payslip.Employee, data);
 
         if (payslip.NetSalary < 0m)
-            throw new BusinessValidationException("otherDeductions", "Điều chỉnh không được làm lương thực lĩnh (NetSalary) nhỏ hơn 0.");
+            throw new BusinessValidationException("otherDeductions", "Điều chỉnh không được làm lương thực lĩnh nhỏ hơn 0.");
         if (request.NetSalaryOverride.HasValue && request.NetSalaryOverride.Value > payslip.GrossSalary)
-            throw new BusinessValidationException("netSalaryOverride", "Thực nhận điều chỉnh không được lớn hơn lương Gross.");
+            throw new BusinessValidationException("netSalaryOverride", "Thực nhận điều chỉnh không được lớn hơn tổng thu nhập.");
 
         payslip.UpdatedAt = DateTime.UtcNow;
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -307,10 +307,10 @@ public class PayrollService : IPayrollService
         var period = await _dbContext.PayrollPeriods
             .Include(p => p.Payslips)
             .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy kỳ lương Id = {periodId}.");
+            ?? throw new NotFoundException($"Không tìm thấy kỳ lương mã {periodId}.");
 
         if (period.Status != "Calculated")
-            throw new AppException("Kỳ lương phải ở trạng thái Đã tính (Calculated) mới có thể trình duyệt.");
+            throw new AppException("Kỳ lương phải ở trạng thái Đã tính mới có thể trình duyệt.");
 
         if (period.Payslips.Count == 0)
             throw new AppException("Chưa có phiếu lương nào trong kỳ để trình duyệt.");
@@ -348,14 +348,17 @@ public class PayrollService : IPayrollService
         var period = await _dbContext.PayrollPeriods
             .Include(p => p.Payslips)
             .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy kỳ lương Id = {periodId}.");
+            ?? throw new NotFoundException($"Không tìm thấy kỳ lương mã {periodId}.");
 
         if (period.Status != "PendingApproval")
-            throw new AppException("Kỳ lương phải ở trạng thái Chờ duyệt (PendingApproval) mới có thể phê duyệt.");
+            throw new AppException("Kỳ lương phải ở trạng thái Chờ duyệt mới có thể phê duyệt.");
 
-        bool isSelfCalculated = period.CalculatedByUserId.HasValue && period.CalculatedByUserId == _currentUser.UserId;
-        if (isSelfCalculated && (string.IsNullOrWhiteSpace(comment) || comment.Trim().Length < 10))
-            throw new BusinessValidationException("overrideReason", "Kỳ lương do chính người phê duyệt tính bắt buộc phải nhập lý do tối thiểu 10 ký tự.");
+        var me = _currentUser.UserId;
+        var prepared = me.HasValue && (period.CalculatedByUserId == me || period.SubmittedBy == me
+            || period.Payslips.Any(p => p.NetSalaryOverrideByUserId == me)
+            || await _dbContext.PayrollAdjustments.AnyAsync(a => a.PayrollPeriodId == period.Id && a.CreatedByUserId == me, cancellationToken));
+        if (prepared)
+            throw new ForbiddenException("Bạn đã tính, điều chỉnh hoặc trình kỳ lương này nên không được tự duyệt. Cần một người khác có quyền duyệt lương.");
 
         period.Status = "Approved";
         period.ApprovedBy = _currentUser.UserId;
@@ -364,28 +367,12 @@ public class PayrollService : IPayrollService
         period.ApprovalComment = comment?.Trim();
         period.UpdatedAt = DateTime.UtcNow;
 
-        if (isSelfCalculated)
-        {
-            _dbContext.AuditLogs.Add(new AuditLog
-            {
-                UserId = _currentUser.UserId,
-                Action = "PayrollSelfApproveOverride",
-                EntityName = "PayrollPeriods",
-                EntityId = period.Id.ToString(),
-                NewValues = JsonSerializer.Serialize(new { period.Status, OverrideReason = comment!.Trim() }),
-                IsAdminOverride = true,
-                IpAddress = _currentUser.IpAddress,
-                UserAgent = _currentUser.UserAgent,
-                CreatedAt = DateTime.UtcNow
-            });
-        }
-
         if (period.SubmittedBy.HasValue)
         {
             await NotifyUsersAsync(
-                new[] { period.SubmittedBy.Value },
+                (await GetUserIdsWithPermissionAsync(Permissions.PayrollPay, cancellationToken)).Append(period.SubmittedBy.Value).Distinct().ToArray(),
                 $"Bảng lương tháng {period.Month:00}/{period.Year} đã được phê duyệt",
-                $"Kỳ lương {period.PeriodCode} đã được phê duyệt. Bạn có thể xác nhận đã chi trả và phát hành phiếu lương.",
+                $"Kỳ lương {period.PeriodCode} đã được phê duyệt. Kế toán có thể chi trả và phát hành phiếu lương.",
                 "Payroll",
                 period.Id,
                 $"/payroll/periods/{period.Id}",
@@ -411,10 +398,10 @@ public class PayrollService : IPayrollService
         var period = await _dbContext.PayrollPeriods
             .Include(p => p.Payslips)
             .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy kỳ lương Id = {periodId}.");
+            ?? throw new NotFoundException($"Không tìm thấy kỳ lương mã {periodId}.");
 
         if (period.Status != "PendingApproval")
-            throw new AppException("Chỉ có thể trả lại kỳ lương đang chờ duyệt (PendingApproval).");
+            throw new AppException("Chỉ có thể trả lại kỳ lương đang chờ duyệt.");
 
         period.Status = "Calculated";
         period.ApprovedBy = null;
@@ -449,10 +436,10 @@ public class PayrollService : IPayrollService
         var period = await _dbContext.PayrollPeriods
             .Include(p => p.Payslips)
             .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy kỳ lương Id = {periodId}.");
+            ?? throw new NotFoundException($"Không tìm thấy kỳ lương mã {periodId}.");
 
         if (period.Status != "Approved")
-            throw new AppException("Kỳ lương phải được phê duyệt (Approved) trước khi chốt khóa.");
+            throw new AppException("Kỳ lương phải được phê duyệt trước khi chốt khóa.");
 
         period.Status = "Locked";
         period.ClosedBy = _currentUser.UserId;
@@ -479,10 +466,10 @@ public class PayrollService : IPayrollService
             .Include(p => p.Payslips)
                 .ThenInclude(ps => ps.Employee)
             .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy kỳ lương Id = {periodId}.");
+            ?? throw new NotFoundException($"Không tìm thấy kỳ lương mã {periodId}.");
 
         if (period.Status is not ("Approved" or "Locked"))
-            throw new AppException("Kỳ lương phải được phê duyệt (Approved) hoặc chốt khóa (Locked) trước khi phát hành phiếu lương.");
+            throw new AppException("Kỳ lương phải được phê duyệt hoặc chốt khóa trước khi phát hành phiếu lương.");
 
         if (period.Payslips.Count == 0)
             throw new AppException("Chưa có phiếu lương nào trong kỳ để phát hành. Vui lòng tính lương trước.");
@@ -515,7 +502,7 @@ public class PayrollService : IPayrollService
                 var title = _localizer?.GetForCulture(targetLang, "Notification.PayslipPublished.Title", period.Month, period.Year)
                     ?? $"Phiếu lương tháng {period.Month:00}/{period.Year} đã phát hành";
                 var msg = _localizer?.GetForCulture(targetLang, "Notification.PayslipPublished.Body", period.Month, period.Year)
-                    ?? $"Thu nhập thực lĩnh (Net): {ps.NetSalary:N0} VNĐ. Vui lòng kiểm tra tại mục Phiếu lương của tôi.";
+                    ?? $"Thu nhập thực lĩnh: {ps.NetSalary:N0} VNĐ. Vui lòng kiểm tra tại mục Phiếu lương của tôi.";
 
                 var notification = new Notification
                 {
@@ -549,7 +536,7 @@ public class PayrollService : IPayrollService
                     await _outbox.EnqueueEmailAsync(
                         ps.Employee.Email,
                         $"[QTNSHRM] Phiếu lương tháng {period.Month:00}/{period.Year}",
-                        $"<p>Xin chào <b>{ps.Employee.FullName}</b>,</p><p>Phiếu lương tháng <b>{period.Month:00}/{period.Year}</b> của bạn đã được phát hành.</p><p>Thực lĩnh (Net Salary): <b>{ps.NetSalary:N0} VNĐ</b>.</p>",
+                        $"<p>Xin chào <b>{ps.Employee.FullName}</b>,</p><p>Phiếu lương tháng <b>{period.Month:00}/{period.Year}</b> của bạn đã được phát hành.</p><p>Thực lĩnh: <b>{ps.NetSalary:N0} VNĐ</b>.</p>",
                         cancellationToken);
                 }
             }
@@ -571,7 +558,7 @@ public class PayrollService : IPayrollService
                 await _emailService.SendEmailAsync(
                     ps.Employee.Email,
                     $"[QTNSHRM] Phiếu lương tháng {period.Month:00}/{period.Year}",
-                    $"<p>Xin chào <b>{ps.Employee.FullName}</b>,</p><p>Phiếu lương tháng <b>{period.Month:00}/{period.Year}</b> của bạn đã được phát hành.</p><p>Thực lĩnh (Net Salary): <b>{ps.NetSalary:N0} VNĐ</b>.</p>",
+                    $"<p>Xin chào <b>{ps.Employee.FullName}</b>,</p><p>Phiếu lương tháng <b>{period.Month:00}/{period.Year}</b> của bạn đã được phát hành.</p><p>Thực lĩnh: <b>{ps.NetSalary:N0} VNĐ</b>.</p>",
                     cancellationToken);
             }
         }
@@ -643,11 +630,13 @@ public class PayrollService : IPayrollService
         DateOnly Seg1To,
         string Seg1Status,
         decimal Seg1BaseSalary,
+        decimal Seg1SalaryRate,
         decimal Seg1WorkedDays,
         DateOnly Seg2From,
         DateOnly Seg2To,
         string Seg2Status,
         decimal Seg2BaseSalary,
+        decimal Seg2SalaryRate,
         decimal Seg2InsuranceSalary,
         decimal Seg2WorkedDays
     );
@@ -897,8 +886,18 @@ public class PayrollService : IPayrollService
         decimal? probationDaysOverride = null;
         decimal? officialDaysOverride = null;
         SplitSegmentInput? splitSegment = null;
+
+        // Khi đã chuyển chính thức, hồ sơ nhân viên có ProbationRate = 100 nên tỷ lệ thử việc cũ phải lấy từ lịch sử lương.
+        decimal SegmentSalaryRate(string status, decimal? historyRate)
+        {
+            if (!IsProbationStatus(status)) return 100m;
+            if (historyRate is > 0m) return historyRate.Value;
+            return IsProbationStatus(emp.Status) ? probationRate : rules.ProbationDefaultRate;
+        }
+
         var midTransition = empSalaryHistories
-            .Where(h => h.EffectiveDate > period.StartDate && h.EffectiveDate <= period.EndDate)
+            // Dòng lịch sử ghi lúc nhận việc (hiệu lực = ngày vào làm) không phải là một lần đổi lương giữa kỳ.
+            .Where(h => h.EffectiveDate > period.StartDate && h.EffectiveDate <= period.EndDate && h.EffectiveDate > emp.HireDate)
             .OrderByDescending(h => h.EffectiveDate)
             .ThenByDescending(h => h.Id)
             .FirstOrDefault();
@@ -925,15 +924,17 @@ public class PayrollService : IPayrollService
             }
 
             splitSegment = new SplitSegmentInput(
-                Seg1From: period.StartDate,
+                Seg1From: emp.HireDate > period.StartDate ? emp.HireDate : period.StartDate,
                 Seg1To: midTransition.EffectiveDate.AddDays(-1),
                 Seg1Status: preHistory?.EmploymentStatus ?? "Probation",
                 Seg1BaseSalary: preHistory?.BaseSalary ?? emp.BaseSalary,
+                Seg1SalaryRate: SegmentSalaryRate(preHistory?.EmploymentStatus ?? "Probation", preHistory?.ProbationRate),
                 Seg1WorkedDays: seg1Days,
                 Seg2From: midTransition.EffectiveDate,
                 Seg2To: period.EndDate,
                 Seg2Status: midTransition.EmploymentStatus,
                 Seg2BaseSalary: midTransition.BaseSalary,
+                Seg2SalaryRate: SegmentSalaryRate(midTransition.EmploymentStatus, midTransition.ProbationRate),
                 Seg2InsuranceSalary: midTransition.InsuranceSalary,
                 Seg2WorkedDays: seg2Days
             );
@@ -969,10 +970,12 @@ public class PayrollService : IPayrollService
 
         if (splitSegment is not null)
         {
-            decimal seg1Amount = Math.Round((splitSegment.Seg1BaseSalary / stdDays) * splitSegment.Seg1WorkedDays, 0);
-            decimal seg2Amount = Math.Round((splitSegment.Seg2BaseSalary / stdDays) * splitSegment.Seg2WorkedDays, 0);
+            decimal seg1Base = splitSegment.Seg1BaseSalary * (splitSegment.Seg1SalaryRate / 100m);
+            decimal seg2Base = splitSegment.Seg2BaseSalary * (splitSegment.Seg2SalaryRate / 100m);
+            decimal seg1Amount = Math.Round(seg1Base / stdDays * splitSegment.Seg1WorkedDays, 0);
+            decimal seg2Amount = Math.Round(seg2Base / stdDays * splitSegment.Seg2WorkedDays, 0);
             proratedBase = seg1Amount + seg2Amount;
-            otHourlyRate = splitSegment.Seg2BaseSalary / (stdDays * hoursPerDay);
+            otHourlyRate = seg2Base / (stdDays * hoursPerDay);
             splitPayload = new List<object>
             {
                 new
@@ -982,6 +985,7 @@ public class PayrollService : IPayrollService
                     toDate = splitSegment.Seg1To.ToString("dd/MM/yyyy"),
                     status = splitSegment.Seg1Status,
                     baseSalary = splitSegment.Seg1BaseSalary,
+                    salaryRate = splitSegment.Seg1SalaryRate,
                     workedDays = splitSegment.Seg1WorkedDays,
                     amount = seg1Amount
                 },
@@ -992,12 +996,13 @@ public class PayrollService : IPayrollService
                     toDate = splitSegment.Seg2To.ToString("dd/MM/yyyy"),
                     status = splitSegment.Seg2Status,
                     baseSalary = splitSegment.Seg2BaseSalary,
+                    salaryRate = splitSegment.Seg2SalaryRate,
                     workedDays = splitSegment.Seg2WorkedDays,
                     amount = seg2Amount
                 }
             };
-            breakdown.Add(new { label = $"Đoạn 1: {splitSegment.Seg1Status} ({splitSegment.Seg1From:dd/MM}-{splitSegment.Seg1To:dd/MM})", formula = $"{splitSegment.Seg1BaseSalary:N0} × ({splitSegment.Seg1WorkedDays:0.##}/{stdDays:0.##})", amount = seg1Amount });
-            breakdown.Add(new { label = $"Đoạn 2: {splitSegment.Seg2Status} ({splitSegment.Seg2From:dd/MM}-{splitSegment.Seg2To:dd/MM})", formula = $"{splitSegment.Seg2BaseSalary:N0} × ({splitSegment.Seg2WorkedDays:0.##}/{stdDays:0.##})", amount = seg2Amount });
+            breakdown.Add(new { label = $"Đoạn 1: {splitSegment.Seg1Status} ({splitSegment.Seg1From:dd/MM}-{splitSegment.Seg1To:dd/MM})", formula = $"{SegmentBaseText(splitSegment.Seg1BaseSalary, splitSegment.Seg1SalaryRate)} × ({splitSegment.Seg1WorkedDays:0.##}/{stdDays:0.##})", amount = seg1Amount });
+            breakdown.Add(new { label = $"Đoạn 2: {splitSegment.Seg2Status} ({splitSegment.Seg2From:dd/MM}-{splitSegment.Seg2To:dd/MM})", formula = $"{SegmentBaseText(splitSegment.Seg2BaseSalary, splitSegment.Seg2SalaryRate)} × ({splitSegment.Seg2WorkedDays:0.##}/{stdDays:0.##})", amount = seg2Amount });
         }
         else if (empType is "PartTime" or "Intern")
         {
@@ -1051,12 +1056,25 @@ public class PayrollService : IPayrollService
         var otherAllowances = payslip.Allowances + payslip.Bonus;
 
         var engineEmploymentType = splitSegment is not null
-            ? "SplitMonth"
+            ? IsProbationStatus(splitSegment.Seg1Status) && IsProbationStatus(splitSegment.Seg2Status) ? "Probation" : "SplitMonth"
             : probationDaysOverride.HasValue ? "Official" : empType;
-        var insuranceEligible = splitSegment is not null
-            ? !(splitSegment.Seg2Status.Equals("Official", StringComparison.OrdinalIgnoreCase) &&
-                splitSegment.Seg2WorkedDays < 14m)
-            : probationDaysOverride.HasValue || empType is not ("Probation" or "PartTime" or "Intern");
+        bool insuranceEligible;
+        if (splitSegment is not null)
+        {
+            var isOfficialSegment = splitSegment.Seg2Status.Equals("Official", StringComparison.OrdinalIgnoreCase);
+            insuranceEligible = splitSegment.Seg2Status is not ("Probation" or "PartTime" or "Intern") &&
+                !(isOfficialSegment && splitSegment.Seg2WorkedDays < rules.InsuranceMinWorkDays);
+        }
+        else if (probationDaysOverride.HasValue)
+        {
+            insuranceEligible = true;
+        }
+        else
+        {
+            var hiredMidPeriod = emp.HireDate > period.StartDate && emp.HireDate <= period.EndDate;
+            insuranceEligible = empType is not ("Probation" or "PartTime" or "Intern") &&
+                !(hiredMidPeriod && effectiveWorkDays < rules.InsuranceMinWorkDays);
+        }
         var rawInsuranceBase = splitSegment?.Seg2InsuranceSalary ?? emp.InsuranceSalary ?? payslip.BaseSalary;
         var baseOrTarget = string.Equals(salaryType, "Net", StringComparison.OrdinalIgnoreCase)
             ? proratedBase + otherAllowances + otPay
@@ -1117,7 +1135,7 @@ public class PayrollService : IPayrollService
         if (otPay > 0m)
             breakdown.Add(new
             {
-                label = "Tiền tăng ca (OT)",
+                label = "Tiền tăng ca",
                 formula = $"Ngày thường {otWeekdayHours:0.##}h × {rules.OtWeekdayRate:0}% · Ngày nghỉ {otWeekendHours:0.##}h × {rules.OtWeekendRate:0}% · Ngày lễ {otHolidayHours:0.##}h × {rules.OtHolidayRate:0}%",
                 amount = otPay
             });
@@ -1126,7 +1144,7 @@ public class PayrollService : IPayrollService
         if (payslip.Bonus > 0m)
             breakdown.Add(new { label = "Thưởng", formula = "Điều chỉnh kỳ lương", amount = payslip.Bonus });
         if (result.TaxExemptIncome > 0m)
-            breakdown.Add(new { label = "Thu nhập miễn thuế", formula = "Phần tăng ca vượt mức 100% và phụ cấp miễn thuế theo chính sách", amount = result.TaxExemptIncome });
+            breakdown.Add(new { label = "Thu nhập miễn thuế", formula = data.Policy.OvertimeFullyExempt ? "Toàn bộ tiền tăng ca và phụ cấp miễn thuế theo chính sách" : "Phần tăng ca vượt mức 100% và phụ cấp miễn thuế theo chính sách", amount = result.TaxExemptIncome });
         var employeeInsurance = result.BhxhEmployee + result.BhytEmployee + result.BhtnEmployee;
         if (employeeInsurance > 0m)
             breakdown.Add(new { label = "BHXH / BHYT / BHTN (NLĐ)", formula = $"Trên nền {rawInsuranceBase:N0} đ", amount = -employeeInsurance });
@@ -1155,8 +1173,8 @@ public class PayrollService : IPayrollService
         }
         breakdown.Add(new
         {
-            label = "Thực lĩnh (Net)",
-            formula = payslip.NetSalaryOverride.HasValue ? "Theo điều chỉnh của kế toán" : "Tổng thu nhập sau BH & Thuế",
+            label = "Thực lĩnh",
+            formula = payslip.NetSalaryOverride.HasValue ? "Theo điều chỉnh của kế toán" : "Tổng thu nhập sau bảo hiểm & thuế",
             amount = payslip.NetSalary
         });
 
@@ -1164,6 +1182,12 @@ public class PayrollService : IPayrollService
             ? JsonSerializer.Serialize(new { isSplitMonth = true, segments = splitPayload, items = breakdown })
             : JsonSerializer.Serialize(breakdown);
     }
+
+    private static bool IsProbationStatus(string? status)
+        => string.Equals(status, "Probation", StringComparison.OrdinalIgnoreCase);
+
+    private static string SegmentBaseText(decimal baseSalary, decimal rate)
+        => rate == 100m ? $"{baseSalary:N0}" : $"{baseSalary:N0} × {rate:0.##}%";
 
     private static decimal GetEmployeeStandardWorkDays(PayrollPeriod period, IReadOnlyDictionary<int, bool>? schedule, IReadOnlySet<DateOnly> holidays)
     {
@@ -1173,6 +1197,19 @@ public class PayrollService : IPayrollService
             if (scheduledDays > 0) return scheduledDays;
         }
         return period.StandardWorkDays > 0m ? period.StandardWorkDays : 22m;
+    }
+
+    /// <summary>
+    /// Hợp đồng áp dụng cho kỳ lương: ưu tiên bản có hiệu lực trong kỳ. Nếu hợp đồng đã hết hạn mà chưa ký lại,
+    /// dùng bản gần nhất để nhân viên đang làm không mất phụ cấp.
+    /// </summary>
+    public static Contract? SelectContractForPeriod(IEnumerable<Contract> contracts, DateOnly start, DateOnly end)
+    {
+        var started = contracts.Where(c => c.Status != "Draft" && c.StartDate <= end)
+            .OrderByDescending(c => c.StartDate).ToList();
+        return started.FirstOrDefault(c => c.EndDate is null || c.EndDate >= start)
+            ?? started.FirstOrDefault(c => c.Status != "Terminated")
+            ?? contracts.Where(c => c.Status == "Active").OrderBy(c => c.StartDate).FirstOrDefault();
     }
 
     private static decimal GetFallbackWorkDays(
@@ -1445,7 +1482,7 @@ public class PayrollService : IPayrollService
             {
                 await NotifyUsersAsync(
                     new[] { payslip.Employee.User.Id },
-                    request.Resolve ? "Thắc mắc phiếu lương đã được giải quyết" : "C&B đã phản hồi thắc mắc phiếu lương",
+                    request.Resolve ? "Thắc mắc phiếu lương đã được giải quyết" : "Bộ phận Lương & Phúc lợi đã phản hồi thắc mắc phiếu lương",
                     $"{senderName}: {msgText}",
                     "Payroll",
                     payslip.Id,
@@ -1477,16 +1514,16 @@ public class PayrollService : IPayrollService
 
     private async Task<List<int>> GetUserIdsWithPermissionAsync(string permission, CancellationToken cancellationToken)
     {
-        var users = await _dbContext.Users
-            .AsNoTracking()
+        var roles = await _dbContext.Roles.AsNoTracking().Where(r => r.IsActive).ToListAsync(cancellationToken);
+        var codes = roles
+            .Where(r => r.RoleCode == UserAccessResolver.SuperAdmin
+                || Permissions.Resolve(r.RoleCode, r.PermissionsJson).Contains(permission, StringComparer.OrdinalIgnoreCase))
+            .Select(r => r.RoleCode)
+            .ToArray();
+        return await _dbContext.Users.AsNoTracking()
             .Where(u => u.IsActive)
-            .Select(u => new { u.Id, RoleCode = u.Role.RoleCode, u.Role.PermissionsJson })
-            .ToListAsync(cancellationToken);
-
-        return users
-            .Where(u => string.Equals(u.RoleCode, "SuperAdmin", StringComparison.OrdinalIgnoreCase)
-                || Permissions.Resolve(u.RoleCode, u.PermissionsJson).Contains(permission, StringComparer.OrdinalIgnoreCase))
+            .InRole(codes)
             .Select(u => u.Id)
-            .ToList();
+            .ToListAsync(cancellationToken);
     }
 }

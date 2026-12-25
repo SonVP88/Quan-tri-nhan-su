@@ -25,6 +25,7 @@ public class TaxInsurancePolicy
     public decimal LunchAllowanceTaxFreeCap { get; set; } = 730_000m;
     [Column(TypeName = "decimal(18,2)")]
     public decimal PhoneAllowanceTaxFreeCap { get; set; } = 500_000m;
+    public bool OvertimeFullyExempt { get; set; }
     [Column(TypeName = "decimal(18,2)")]
     public decimal SocialInsuranceCap { get; set; } = 46_800_000m;
     [Column(TypeName = "decimal(18,2)")]

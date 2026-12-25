@@ -146,7 +146,7 @@ END
 ", ct);
         }
 
-        await SeedDefaultLeaveTypesAsync(ct);
+        await SeedHistory.RunOnceAsync(_db, "LeaveTypeConfigs", () => SeedDefaultLeaveTypesAsync(ct), ct);
     }
 
     public async Task SeedDefaultLeaveTypesAsync(CancellationToken ct = default)
@@ -159,7 +159,7 @@ END
             new() { Code = "Annual", NameVi = "Nghỉ phép năm", NameEn = "Annual Leave", MinUnit = "HalfDay", CountMethod = "WorkingDays", IsPaid = true, DeductsLeaveBalance = true, BalanceType = "Annual", AllowProbation = false, GenderRestriction = "All", RequireDocThresholdDays = null, DisplayOrder = 1 },
             new() { Code = "Personal", NameVi = "Nghỉ việc riêng không lương", NameEn = "Personal Leave", MinUnit = "Hour", CountMethod = "WorkingDays", IsPaid = false, DeductsLeaveBalance = false, BalanceType = "None", AllowProbation = true, GenderRestriction = "All", RequireDocThresholdDays = null, DisplayOrder = 2 },
             new() { Code = "Sick", NameVi = "Nghỉ ốm", NameEn = "Sick Leave", MinUnit = "Hour", CountMethod = "WorkingDays", IsPaid = true, DeductsLeaveBalance = false, BalanceType = "None", AllowProbation = true, GenderRestriction = "All", RequireDocThresholdDays = 1.0m, DisplayOrder = 3 },
-            new() { Code = "Compensatory", NameVi = "Nghỉ bù OT", NameEn = "Compensatory Leave", MinUnit = "Hour", CountMethod = "WorkingDays", IsPaid = true, DeductsLeaveBalance = true, BalanceType = "Compensatory", AllowProbation = true, GenderRestriction = "All", RequireDocThresholdDays = null, DisplayOrder = 4 },
+            new() { Code = "Compensatory", NameVi = "Nghỉ bù làm thêm giờ", NameEn = "Compensatory Leave", MinUnit = "Hour", CountMethod = "WorkingDays", IsPaid = true, DeductsLeaveBalance = true, BalanceType = "Compensatory", AllowProbation = true, GenderRestriction = "All", RequireDocThresholdDays = null, DisplayOrder = 4 },
             new() { Code = "Marriage", NameVi = "Nghỉ kết hôn", NameEn = "Marriage Leave", MinUnit = "Day", CountMethod = "WorkingDays", IsPaid = true, DeductsLeaveBalance = false, BalanceType = "None", AllowProbation = true, GenderRestriction = "All", MaxDaysPerRequest = 3m, RequireDocThresholdDays = 0m, DisplayOrder = 5 },
             new() { Code = "Maternity", NameVi = "Nghỉ thai sản", NameEn = "Maternity Leave", MinUnit = "Day", CountMethod = "CalendarDays", IsPaid = true, DeductsLeaveBalance = false, BalanceType = "None", AllowProbation = true, GenderRestriction = "Female", MaxDaysPerRequest = 180m, RequireDocThresholdDays = 0m, DisplayOrder = 6 },
             new() { Code = "Paternity", NameVi = "Nghỉ chăm vợ sinh", NameEn = "Paternity Leave", MinUnit = "Day", CountMethod = "WorkingDays", IsPaid = true, DeductsLeaveBalance = false, BalanceType = "None", AllowProbation = true, GenderRestriction = "Male", MaxDaysPerRequest = 14m, RequireDocThresholdDays = 0m, DisplayOrder = 7 },
@@ -272,6 +272,8 @@ END
             .Where(b => b.EmployeeId == empId && b.Year == date.Year)
             .ToListAsync(ct);
 
+        var counted = await LeaveMath.CountedCarryAsync(_db, balances, date, ct);
+
         var items = filtered.Select(c =>
         {
             decimal? avail = null;
@@ -280,7 +282,10 @@ END
                 var bal = balances.FirstOrDefault(b =>
                     (c.BalanceType == "Annual" && b.LeaveType.LeaveTypeCode.Equals("ANNUAL", StringComparison.OrdinalIgnoreCase)) ||
                     (c.BalanceType == "Compensatory" && b.LeaveType.LeaveTypeCode.Equals("COMP_OFF", StringComparison.OrdinalIgnoreCase)));
-                avail = bal is not null ? Math.Max(0m, bal.RemainingDays - bal.PendingDays) : 0m;
+                var quota = bal is null ? 0m
+                    : c.BalanceType == "Annual" ? LeaveMath.Accrued(bal.TotalDays, emp.HireDate, date.Year, date.Month)
+                    : bal.TotalDays;
+                avail = bal is null ? 0m : Math.Max(0m, quota + counted[bal.Id] - bal.UsedDays - bal.PendingDays);
             }
             return new AvailableLeaveTypeDto(
                 c.Id, c.Code, c.NameVi, c.NameEn, c.MinUnit, c.CountMethod,

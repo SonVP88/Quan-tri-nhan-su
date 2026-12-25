@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using QTNSHRM.Common;
 using QTNSHRM.Services;
 
 namespace QTNSHRM.Controllers;
@@ -30,6 +31,7 @@ public class OnboardingOkrController : ControllerBase
     }
 
     [HttpPost("lifecycle-tasks/trigger")]
+    [RequirePermission(Permissions.EmployeesManage)]
     public async Task<IActionResult> TriggerLifecycle([FromBody] TriggerLifecycleRequest req)
     {
         var res = await _service.TriggerLifecycleWorkflowAsync(req.EmployeeId, req.WorkflowType, GetCurrentUserId());

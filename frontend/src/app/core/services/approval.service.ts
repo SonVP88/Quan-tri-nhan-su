@@ -5,7 +5,7 @@ import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/auth.model';
 import {
   ApprovalCenterResponse,
-  ApprovalDelegationItem,
+  ApprovalDelegation,
   ApprovalRequestItem,
   ApproverCandidateItem,
   AttachmentItem,
@@ -67,18 +67,6 @@ export class ApprovalService {
     return this.http.get(`${this.baseUrl}/approvals/${id}/export-pdf`, { responseType: 'blob' });
   }
 
-  getDelegations(): Observable<ApiResponse<ApprovalDelegationItem[]>> {
-    return this.http.get<ApiResponse<ApprovalDelegationItem[]>>(`${this.baseUrl}/approvals/delegations`);
-  }
-
-  createDelegation(payload: { toUserId: number; startDate: string; endDate: string }): Observable<ApiResponse<ApprovalDelegationItem>> {
-    return this.http.post<ApiResponse<ApprovalDelegationItem>>(`${this.baseUrl}/approvals/delegations`, payload);
-  }
-
-  deleteDelegation(id: number): Observable<ApiResponse<unknown>> {
-    return this.http.delete<ApiResponse<unknown>>(`${this.baseUrl}/approvals/delegations/${id}`);
-  }
-
   getNotifications(): Observable<ApiResponse<NotificationItem[]>> {
     return this.http.get<ApiResponse<NotificationItem[]>>(`${this.baseUrl}/notifications`);
   }
@@ -124,6 +112,18 @@ export class ApprovalService {
 
   getApproverCandidates(): Observable<ApiResponse<ApproverCandidateItem[]>> {
     return this.http.get<ApiResponse<ApproverCandidateItem[]>>(`${this.baseUrl}/approvals/approver-candidates`);
+  }
+
+  getDelegations(): Observable<ApiResponse<ApprovalDelegation[]>> {
+    return this.http.get<ApiResponse<ApprovalDelegation[]>>(`${this.baseUrl}/approvals/delegations`);
+  }
+
+  createDelegation(payload: { toUserId: number; startDate: string; endDate: string }): Observable<ApiResponse<ApprovalDelegation>> {
+    return this.http.post<ApiResponse<ApprovalDelegation>>(`${this.baseUrl}/approvals/delegations`, payload);
+  }
+
+  deleteDelegation(id: number): Observable<ApiResponse<unknown>> {
+    return this.http.delete<ApiResponse<unknown>>(`${this.baseUrl}/approvals/delegations/${id}`);
   }
 
   handoverApprovals(fromEmployeeId: number, toEmployeeId: number): Observable<ApiResponse<{ transferredSteps: number; affectedRequests: number }>> {

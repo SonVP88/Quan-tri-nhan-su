@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { TranslateModule } from '@ngx-translate/core';
 import { Calendar, Clock, Download, LucideAngularModule } from 'lucide-angular';
 import { ApprovalService } from '../../core/services/approval.service';
 import { AuthService } from '../../core/services/auth.service';
@@ -9,17 +9,19 @@ import { CoreHrService } from '../../core/services/core-hr.service';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
 import { Department } from '../../core/models/core-hr.model';
 import { AttendanceSummaryResponse, MyTimesheetResponse } from '../../core/models/attendance-leave.model';
+import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
+import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 
 @Component({
   selector: 'app-attendance',
   standalone: true,
-  imports: [CommonModule, FormsModule, TranslateModule, LucideAngularModule],
+  imports: [StatusTranslatePipe, VnDatePipe, CommonModule, FormsModule, TranslateModule, LucideAngularModule],
   template: `
     <div class="space-y-5">
       <!-- Header -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 class="text-lg font-semibold text-lark-text">Bảng chấm công (Lark Attendance)</h1>
+          <h1 class="text-lg font-semibold text-lark-text">Bảng chấm công</h1>
           <p class="text-xs text-lark-subtext mt-0.5">
             Theo dõi công cá nhân và ma trận chấm công tổng hợp theo tháng (ngày 1–31)
           </p>
@@ -96,7 +98,7 @@ import { AttendanceSummaryResponse, MyTimesheetResponse } from '../../core/model
               <div class="text-xl font-semibold text-lark-warning mt-1">{{ myTimesheet()!.lateDays }}</div>
             </div>
             <div class="bg-lark-surface border border-lark-border rounded-xl p-4">
-              <div class="text-[11px] text-lark-muted">Ngày WFH</div>
+              <div class="text-[11px] text-lark-muted">Ngày Làm từ xa</div>
               <div class="text-xl font-semibold text-lark-primary mt-1">{{ myTimesheet()!.wfhDays }}</div>
             </div>
             <div class="bg-lark-surface border border-lark-border rounded-xl p-4">
@@ -104,7 +106,7 @@ import { AttendanceSummaryResponse, MyTimesheetResponse } from '../../core/model
               <div class="text-xl font-semibold text-lark-success mt-1">{{ myTimesheet()!.totalWorkHours }}h</div>
             </div>
             <div class="bg-lark-surface border border-lark-border rounded-xl p-4">
-              <div class="text-[11px] text-lark-muted">Tổng giờ OT</div>
+              <div class="text-[11px] text-lark-muted">Tổng giờ làm thêm</div>
               <div class="text-xl font-semibold text-lark-text mt-1">{{ myTimesheet()!.totalOvertimeHours }}h</div>
             </div>
           </div>
@@ -117,8 +119,8 @@ import { AttendanceSummaryResponse, MyTimesheetResponse } from '../../core/model
                 <tr class="border-b border-lark-border bg-lark-canvas/60 text-[11px] font-semibold uppercase text-lark-muted">
                   <th class="py-3 px-4">Ngày</th>
                   <th class="py-3 px-4">Ca làm việc</th>
-                  <th class="py-3 px-4">Check-in</th>
-                  <th class="py-3 px-4">Check-out</th>
+                  <th class="py-3 px-4">Giờ vào</th>
+                  <th class="py-3 px-4">Giờ ra</th>
                   <th class="py-3 px-4 text-right">Đi muộn</th>
                   <th class="py-3 px-4 text-right">Giờ công</th>
                   <th class="py-3 px-4">Trạng thái</th>
@@ -133,7 +135,7 @@ import { AttendanceSummaryResponse, MyTimesheetResponse } from '../../core/model
                 } @else {
                   @for (log of myTimesheet()!.logs; track log.id) {
                     <tr class="hover:bg-lark-canvas/50">
-                      <td class="py-3 px-4 font-medium">{{ log.workDate }}</td>
+                      <td class="py-3 px-4 font-medium">{{ log.workDate | vnDate }}</td>
                       <td class="py-3 px-4 text-lark-subtext">{{ log.shiftName }}</td>
                       <td class="py-3 px-4">{{ log.checkInTime ? (log.checkInTime | date:'HH:mm') : '—' }}</td>
                       <td class="py-3 px-4">{{ log.checkOutTime ? (log.checkOutTime | date:'HH:mm') : '—' }}</td>
@@ -155,11 +157,11 @@ import { AttendanceSummaryResponse, MyTimesheetResponse } from '../../core/model
                           </div>
                         } @else {
                           <span class="px-2 py-0.5 rounded-full text-[11px] font-medium" [ngClass]="statusBadgeClass(log.status)">
-                            {{ log.status }}
+                            {{ log.status | statusTranslate }}
                           </span>
                         }
                       </td>
-                      <td class="py-3 px-4 text-lark-muted">{{ log.checkInSource || '—' }}</td>
+                      <td class="py-3 px-4 text-lark-muted">{{ (log.checkInSource | statusTranslate: 'SOURCE') || '—' }}</td>
                     </tr>
                   }
                 }
@@ -176,7 +178,7 @@ import { AttendanceSummaryResponse, MyTimesheetResponse } from '../../core/model
           <span class="font-semibold text-lark-text">Chú thích:</span>
           <span class="inline-flex items-center gap-1.5"><span class="w-5 h-5 rounded bg-lark-success/15 text-lark-success font-bold flex items-center justify-center">P</span> Đủ công</span>
           <span class="inline-flex items-center gap-1.5"><span class="w-5 h-5 rounded bg-lark-warning/15 text-lark-warning font-bold flex items-center justify-center">L</span> Đi muộn</span>
-          <span class="inline-flex items-center gap-1.5"><span class="w-5 h-5 rounded bg-lark-light text-lark-primary font-bold flex items-center justify-center">W</span> WFH</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-5 h-5 rounded bg-lark-light text-lark-primary font-bold flex items-center justify-center">W</span> Làm từ xa</span>
           <span class="inline-flex items-center gap-1.5"><span class="w-5 h-5 rounded bg-purple-100 text-purple-700 font-bold flex items-center justify-center">O</span> Nghỉ phép</span>
           <span class="inline-flex items-center gap-1.5"><span class="w-5 h-5 rounded bg-lark-danger/15 text-lark-danger font-bold flex items-center justify-center">A</span> Vắng</span>
         </div>
@@ -207,7 +209,7 @@ import { AttendanceSummaryResponse, MyTimesheetResponse } from '../../core/model
                       @for (cell of emp.days; track cell.day) {
                         <td class="py-1.5 px-0.5 text-center">
                           <span
-                            [title]="cell.status + (cell.workHours ? ' (' + cell.workHours + 'h)' : '')"
+                            [title]="(cell.status === 'None' ? 'Chưa có dữ liệu' : (cell.status | statusTranslate)) + (cell.workHours ? ' (' + cell.workHours + 'h)' : '')"
                             class="w-6 h-6 mx-auto rounded flex items-center justify-center font-semibold text-[10px]"
                             [ngClass]="matrixCellClass(cell.status)"
                           >

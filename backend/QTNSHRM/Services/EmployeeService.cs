@@ -16,7 +16,13 @@ public interface IEmployeeService
         string? search,
         int? departmentId,
         string? status,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? sortBy = null,
+        bool sortDesc = false);
+
+    /// <summary>Toàn bộ nhân viên theo bộ lọc (không phân trang) để xuất tệp.</summary>
+    Task<IReadOnlyList<EmployeeListDto>> GetAllForExportAsync(
+        string? search, int? departmentId, string? status, string? sortBy = null, bool sortDesc = false, CancellationToken cancellationToken = default);
 
     Task<Employee360Dto> GetByIdAsync(int id, CancellationToken cancellationToken = default);
     Task<Employee360Dto> CreateAsync(CreateEmployeeRequest request, CancellationToken cancellationToken = default);
@@ -39,6 +45,7 @@ public class EmployeeService : IEmployeeService
     private readonly IEmailService? _emailService;
     private readonly ISystemSettingService? _settingService;
     private readonly IChatService? _chatService;
+    private readonly IOnboardingOkrService? _onboarding;
 
     public EmployeeService(
         QTNSHRMDbContext dbContext,
@@ -46,7 +53,8 @@ public class EmployeeService : IEmployeeService
         IWebHostEnvironment? env = null,
         IEmailService? emailService = null,
         ISystemSettingService? settingService = null,
-        IChatService? chatService = null)
+        IChatService? chatService = null,
+        IOnboardingOkrService? onboarding = null)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
@@ -54,6 +62,7 @@ public class EmployeeService : IEmployeeService
         _emailService = emailService;
         _settingService = settingService;
         _chatService = chatService;
+        _onboarding = onboarding;
     }
 
     public async Task<PagedResult<EmployeeListDto>> GetPagedAsync(
@@ -62,15 +71,35 @@ public class EmployeeService : IEmployeeService
         string? search,
         int? departmentId,
         string? status,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? sortBy = null,
+        bool sortDesc = false)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 100);
+        var query = await BuildListQueryAsync(search, departmentId, status, sortBy, sortDesc, cancellationToken);
 
+        return new PagedResult<EmployeeListDto>
+        {
+            Items = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken),
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = await query.CountAsync(cancellationToken)
+        };
+    }
+
+    public async Task<IReadOnlyList<EmployeeListDto>> GetAllForExportAsync(
+        string? search, int? departmentId, string? status, string? sortBy = null, bool sortDesc = false, CancellationToken cancellationToken = default)
+        => await (await BuildListQueryAsync(search, departmentId, status, sortBy, sortDesc, cancellationToken)).ToListAsync(cancellationToken);
+
+    private async Task<IQueryable<EmployeeListDto>> BuildListQueryAsync(
+        string? search, int? departmentId, string? status, string? sortBy, bool sortDesc, CancellationToken cancellationToken)
+    {
         var dataScope = GetEffectiveDataScope();
         var isManagerOnly = string.Equals(dataScope, "DepartmentSubtree", StringComparison.OrdinalIgnoreCase);
         var isEmployeeOnly = string.Equals(dataScope, "Self", StringComparison.OrdinalIgnoreCase);
         var currentEmpId = _currentUser.EmployeeId;
+        var canSeeSalaries = _currentUser.CanSeeSalaries();
 
         var query = _dbContext.Employees
             .AsNoTracking()
@@ -96,10 +125,16 @@ public class EmployeeService : IEmployeeService
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLower();
-            query = query.Where(e =>
-                e.FullName.ToLower().Contains(term) ||
-                e.EmployeeCode.ToLower().Contains(term) ||
-                e.Email.ToLower().Contains(term));
+            // SQL Server so khớp không phân biệt dấu ("dang hoang" tìm ra "Đặng Hoàng").
+            query = _dbContext.Database.IsSqlServer()
+                ? query.Where(e =>
+                    EF.Functions.Collate(e.FullName, "Latin1_General_100_CI_AI").Contains(term) ||
+                    e.EmployeeCode.Contains(term) ||
+                    e.Email.Contains(term))
+                : query.Where(e =>
+                    e.FullName.ToLower().Contains(term) ||
+                    e.EmployeeCode.ToLower().Contains(term) ||
+                    e.Email.ToLower().Contains(term));
         }
 
         if (departmentId.HasValue)
@@ -113,11 +148,23 @@ public class EmployeeService : IEmployeeService
             query = query.Where(e => e.Status == status.Trim());
         }
 
-        var totalCount = await query.CountAsync(cancellationToken);
-        var items = await query
-            .OrderBy(e => e.EmployeeCode)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+        // Người không được xem lương thì không được sắp theo lương (thứ tự cũng làm lộ mức lương).
+        if (sortBy == "baseSalary" && !canSeeSalaries) sortBy = null;
+        IOrderedQueryable<Employee> By<TKey>(System.Linq.Expressions.Expression<Func<Employee, TKey>> key)
+            => sortDesc ? query.OrderByDescending(key) : query.OrderBy(key);
+        var ordered = sortBy switch
+        {
+            "fullName" => By(e => e.FullName),
+            "departmentName" => By(e => e.Department.DepartmentName),
+            "positionName" => By(e => e.Position.PositionName),
+            "hireDate" => By(e => e.HireDate),
+            "status" => By(e => e.Status),
+            "baseSalary" => By(e => e.BaseSalary),
+            _ => By(e => e.EmployeeCode)
+        };
+
+        return ordered
+            .ThenBy(e => e.EmployeeCode)
             .Select(e => new EmployeeListDto(
                 e.Id,
                 e.EmployeeCode,
@@ -133,17 +180,8 @@ public class EmployeeService : IEmployeeService
                 e.Manager != null ? e.Manager.FullName : null,
                 e.HireDate,
                 e.Status,
-                (isManagerOnly && (!currentEmpId.HasValue || e.Id != currentEmpId.Value)) ? null : e.BaseSalary
-            ))
-            .ToListAsync(cancellationToken);
-
-        return new PagedResult<EmployeeListDto>
-        {
-            Items = items,
-            Page = page,
-            PageSize = pageSize,
-            TotalCount = totalCount
-        };
+                (!canSeeSalaries && (!currentEmpId.HasValue || e.Id != currentEmpId.Value)) ? null : e.BaseSalary
+            ));
     }
 
     public async Task<Employee360Dto> GetByIdAsync(int id, CancellationToken cancellationToken = default)
@@ -162,7 +200,7 @@ public class EmployeeService : IEmployeeService
             .Include(e => e.LeaveBalances)
                 .ThenInclude(lb => lb.LeaveType)
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy nhân viên với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy nhân viên mã {id}.");
 
         var dataScope = GetEffectiveDataScope();
         var isManagerOnly = string.Equals(dataScope, "DepartmentSubtree", StringComparison.OrdinalIgnoreCase);
@@ -182,7 +220,7 @@ public class EmployeeService : IEmployeeService
         }
 
         var currentYear = DateTime.UtcNow.Year;
-        var hideSensitive = isManagerOnly && employee.Id != _currentUser.EmployeeId;
+        var hideSensitive = !_currentUser.CanSeeSalaries() && employee.Id != _currentUser.EmployeeId;
 
         var assets = await _dbContext.EmployeeAssets
             .AsNoTracking()
@@ -202,6 +240,10 @@ public class EmployeeService : IEmployeeService
                 hideSensitive ? null : c.AllowanceAmount,
                 c.Status, hideSensitive ? null : c.FileUrl))
             .ToList();
+
+        var countedCarry = await LeaveMath.CountedCarryAsync(
+            _dbContext, employee.LeaveBalances.Where(lb => lb.Year == currentYear).ToList(),
+            DateOnly.FromDateTime(VietnamTimeHelper.Now()), cancellationToken);
 
         return new Employee360Dto(
             employee.Id,
@@ -257,7 +299,8 @@ public class EmployeeService : IEmployeeService
                 .Where(lb => lb.Year == currentYear)
                 .Select(lb => new EmployeeLeaveBalanceDto(
                     lb.Id, lb.LeaveType.LeaveTypeCode, lb.LeaveType.LeaveTypeName,
-                    lb.Year, lb.TotalDays, lb.UsedDays, lb.PendingDays, lb.RemainingDays))
+                    lb.Year, lb.TotalDays, lb.UsedDays, lb.PendingDays,
+                    lb.TotalDays + countedCarry[lb.Id] - lb.UsedDays - lb.PendingDays))
                 .ToList(),
             employee.Histories
                 .OrderByDescending(h => h.EffectiveDate)
@@ -364,6 +407,9 @@ public class EmployeeService : IEmployeeService
                     .Select(r => r.Id)
                     .FirstOrDefaultAsync(cancellationToken);
                 if (roleId == 0) roleId = 5;
+                if (request.RoleId.HasValue && !_currentUser.Has(Permissions.SystemRolesManage)
+                    && await _dbContext.Roles.AnyAsync(r => r.Id == roleId && r.RoleCode != "Employee", cancellationToken))
+                    throw new ForbiddenException("Chỉ Quản trị hệ thống mới được gán vai trò. Hãy tạo tài khoản với vai trò Nhân viên.");
 
                 var autoRules = _settingService is not null
                     ? await _settingService.GetAsync<AutomationRulesSettings>(SettingKeys.AutomationRules, cancellationToken)
@@ -403,6 +449,9 @@ public class EmployeeService : IEmployeeService
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
 
+        if (_onboarding is not null)
+            await _onboarding.StartOnboardingForNewHireAsync(employee.Id, _currentUser.UserId, cancellationToken);
+
         var dto = await GetByIdAsync(employee.Id, cancellationToken);
         return dto with { ProvisionedAccount = provisioned };
     }
@@ -412,7 +461,7 @@ public class EmployeeService : IEmployeeService
         var employee = await _dbContext.Employees
             .Include(e => e.User)
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy nhân viên với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy nhân viên mã {id}.");
 
         if (request.ManagerId == id)
             throw new BusinessValidationException("managerId", "Nhân viên không thể là quản lý trực tiếp của chính mình.");
@@ -575,7 +624,7 @@ public class EmployeeService : IEmployeeService
         var employee = await _dbContext.Employees
             .Include(e => e.User)
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy nhân viên với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy nhân viên mã {id}.");
 
         var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
         employee.Status = "Resigned";
@@ -679,30 +728,24 @@ public class EmployeeService : IEmployeeService
 
     private async Task EnsureNotLastActiveSuperAdminAsync(User user, CancellationToken ct)
     {
-        var roleCode = await _dbContext.Roles.AsNoTracking()
-            .Where(r => r.Id == user.RoleId)
-            .Select(r => r.RoleCode)
-            .FirstOrDefaultAsync(ct);
-        if (!string.Equals(roleCode, "SuperAdmin", StringComparison.OrdinalIgnoreCase)) return;
-
-        var otherActiveSuperAdmins = await _dbContext.Users.AsNoTracking()
-            .CountAsync(u => u.IsActive && u.Id != user.Id && u.Role.RoleCode == "SuperAdmin", ct);
-        if (otherActiveSuperAdmins == 0)
-            throw new BusinessValidationException("userId", "Không thể khóa hoặc xóa tài khoản SuperAdmin duy nhất đang hoạt động.");
+        var account = await _dbContext.Users.AsNoTracking().Include(u => u.Role).FirstAsync(u => u.Id == user.Id, ct);
+        var access = await UserAccessResolver.ResolveAsync(_dbContext, account, ct);
+        if (access.PrimaryRole != UserAccessResolver.SuperAdmin && !access.Permissions.Contains(Permissions.SystemRolesManage)) return;
+        if (!await UserAccessResolver.HasAnotherAdminAsync(_dbContext, user.Id, ct))
+            throw new BusinessValidationException("userId", "Không thể khóa hoặc xóa tài khoản quản trị duy nhất đang hoạt động.");
     }
 
     public async Task<Employee360Dto> RegisterFaceAsync(int id, RegisterFaceRequest request, CancellationToken cancellationToken = default)
     {
-        var isPrivileged = _currentUser.Role is "SuperAdmin" or "HR"
-            || _currentUser.Permissions.Contains(Permissions.EmployeesManage, StringComparer.OrdinalIgnoreCase);
+        var isPrivileged = _currentUser.IsHr();
         if (!isPrivileged && _currentUser.EmployeeId != id)
             throw new ForbiddenException("Bạn chỉ có thể đăng ký khuôn mặt cho chính mình.");
 
         if (request.FaceDescriptor is null || request.FaceDescriptor.Length != 128)
-            throw new AppException("Dữ liệu đặc trưng khuôn mặt không hợp lệ (cần đúng vector 128 chiều).");
+            throw new AppException("Dữ liệu đặc trưng khuôn mặt không hợp lệ. Vui lòng chụp lại ảnh khuôn mặt.");
 
         var employee = await _dbContext.Employees.FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy nhân viên với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy nhân viên mã {id}.");
 
         if (!string.IsNullOrWhiteSpace(request.PhotoBase64) && _env is not null)
         {
@@ -743,7 +786,7 @@ public class EmployeeService : IEmployeeService
     public async Task<Employee360Dto> UpdateChecklistAsync(int id, UpdateChecklistRequest request, CancellationToken cancellationToken = default)
     {
         var employee = await _dbContext.Employees.FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy nhân viên với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy nhân viên mã {id}.");
 
         employee.OnboardingChecklistJson = request.OnboardingChecklistJson;
         employee.UpdatedAt = DateTime.UtcNow;
@@ -757,7 +800,7 @@ public class EmployeeService : IEmployeeService
         new { id = "doc_id", group = "Onboarding", title = "Thu hồ sơ cá nhân & CCCD", completed = false },
         new { id = "contract", group = "Onboarding", title = "Ký hợp đồng thử việc / chính thức", completed = false },
         new { id = "account", group = "Onboarding", title = "Cấp email & tài khoản nội bộ", completed = false },
-        new { id = "device", group = "Onboarding", title = "Bàn giao laptop & thiết bị làm việc", completed = false },
+        new { id = "device", group = "Onboarding", title = "Bàn giao máy tính xách tay & thiết bị làm việc", completed = false },
         new { id = "face", group = "Onboarding", title = "Đăng ký khuôn mặt chấm công", completed = false },
         new { id = "handover", group = "Offboarding", title = "Bàn giao công việc & tài liệu", completed = false },
         new { id = "revoke", group = "Offboarding", title = "Thu hồi thiết bị & khóa tài khoản", completed = false }
@@ -818,7 +861,7 @@ public class EmployeeService : IEmployeeService
     public async Task<EmployeeAssetDto> CreateAssetAsync(int employeeId, UpsertEmployeeAssetRequest request, CancellationToken cancellationToken = default)
     {
         if (!await _dbContext.Employees.AnyAsync(e => e.Id == employeeId, cancellationToken))
-            throw new NotFoundException($"Không tìm thấy nhân viên Id = {employeeId}.");
+            throw new NotFoundException($"Không tìm thấy nhân viên mã {employeeId}.");
 
         var entity = new EmployeeAsset
         {

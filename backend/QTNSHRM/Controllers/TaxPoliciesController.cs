@@ -17,22 +17,22 @@ public class TaxPoliciesController : ControllerBase
     }
 
     [HttpGet("api/admin/tax-policies")]
-    [Authorize(Roles = "SuperAdmin,Accountant,CB")]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollPay)]
     public async Task<IActionResult> GetPolicies(CancellationToken ct)
         => Ok(ApiResponse<object>.Ok(await _taxService.GetPoliciesAsync(ct)));
 
     [HttpPost("api/admin/tax-policies")]
-    [Authorize(Roles = "SuperAdmin")]
+    [RequirePermission(Permissions.PayrollManage)]
     public async Task<IActionResult> CreatePolicy([FromBody] CreateTaxPolicyRequest req, CancellationToken ct)
         => Ok(ApiResponse<object>.Ok(await _taxService.CreatePolicyAsync(req, ct), "Tạo phiên bản chính sách Thuế & BHXH thành công."));
 
     [HttpPut("api/admin/tax-policies/{id:int}")]
-    [Authorize(Roles = "SuperAdmin")]
+    [RequirePermission(Permissions.PayrollManage)]
     public async Task<IActionResult> UpdatePolicy(int id, [FromBody] CreateTaxPolicyRequest req, CancellationToken ct)
         => Ok(ApiResponse<object>.Ok(await _taxService.UpdatePolicyAsync(id, req, ct)));
 
     [HttpDelete("api/admin/tax-policies/{id:int}")]
-    [Authorize(Roles = "SuperAdmin")]
+    [RequirePermission(Permissions.PayrollManage)]
     public async Task<IActionResult> DeletePolicy(int id, CancellationToken ct)
     {
         await _taxService.DeletePolicyAsync(id, ct);
@@ -48,7 +48,7 @@ public class TaxPoliciesController : ControllerBase
         => Ok(ApiResponse<object>.Ok(await _taxService.UpsertTaxProfileAsync(employeeId, req, ct)));
 
     [HttpPatch("api/tax-profiles/{employeeId:int}/verify")]
-    [Authorize(Roles = "SuperAdmin,Accountant,CB")]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollPay)]
     public async Task<IActionResult> VerifyTaxProfile(int employeeId, [FromBody] VerifyTaxRecordRequest req, CancellationToken ct)
         => Ok(ApiResponse<object>.Ok(await _taxService.VerifyTaxProfileAsync(employeeId, req.Status, ct)));
 
@@ -65,7 +65,7 @@ public class TaxPoliciesController : ControllerBase
         => Ok(ApiResponse<object>.Ok(await _taxService.UpdateDependentAsync(id, req, ct)));
 
     [HttpPatch("api/dependents/{id:int}/verify")]
-    [Authorize(Roles = "SuperAdmin,Accountant,CB")]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollPay)]
     public async Task<IActionResult> VerifyDependent(int id, [FromBody] VerifyTaxRecordRequest req, CancellationToken ct)
         => Ok(ApiResponse<object>.Ok(await _taxService.VerifyDependentAsync(id, req.Status, ct)));
 }

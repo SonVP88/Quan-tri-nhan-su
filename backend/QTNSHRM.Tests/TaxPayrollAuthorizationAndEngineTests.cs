@@ -43,7 +43,7 @@ public class TaxPayrollAuthorizationAndEngineTests
     }
 
     [Fact]
-    public async Task Accountant_CannotCreatePolicy_ApproveReject_OrEmergencyUnlock_ThrowsForbidden()
+    public async Task Accountant_CannotCreatePolicy_Submit_ApproveReject_OrEmergencyUnlock_ThrowsForbidden()
     {
         using var ctx = TestDbFactory.CreateInMemoryContext();
         var accountant = new FakeCurrentUserProvider
@@ -56,14 +56,16 @@ public class TaxPayrollAuthorizationAndEngineTests
 
         var taxSvc = CreateTaxPolicyService(ctx, accountant);
         var paySvc = CreatePayrollService(ctx, accountant);
+        var cbSvc = CreatePayrollService(ctx, new FakeCurrentUserProvider { UserId = 12, EmployeeId = 4, Role = "CB" });
 
         await Assert.ThrowsAsync<ForbiddenException>(() => taxSvc.CreatePolicyAsync(new CreateTaxPolicyRequest(
             "V2", new DateOnly(2026, 1, 1), 11_000_000m, 4_400_000m, "[]", 2_000_000m, 10m,
             730_000m, 500_000m, 46_800_000m, 99_200_000m, "{}", "{}")));
 
-        var period = await paySvc.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 5, 22m));
-        await paySvc.CalculatePeriodAsync(period.Id);
-        await paySvc.SubmitPeriodAsync(period.Id);
+        var period = await cbSvc.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 5, 22m));
+        await cbSvc.CalculatePeriodAsync(period.Id);
+        await Assert.ThrowsAsync<ForbiddenException>(() => paySvc.SubmitPeriodAsync(period.Id));
+        await cbSvc.SubmitPeriodAsync(period.Id);
 
         await Assert.ThrowsAsync<ForbiddenException>(() => paySvc.ApprovePeriodAsync(period.Id, "OK"));
         await Assert.ThrowsAsync<ForbiddenException>(() => paySvc.RejectPeriodAsync(period.Id, "Return"));
@@ -77,7 +79,7 @@ public class TaxPayrollAuthorizationAndEngineTests
         Assert.DoesNotContain(Permissions.PayrollManage, hrPerms);
         Assert.DoesNotContain(Permissions.PayrollApprove, hrPerms);
 
-        // Approve/Reject require the payroll approval permission; emergency unlock stays SuperAdmin-only.
+        // Approve/Reject require the payroll approval permission; emergency unlock too.
         var approveAttr = typeof(PayrollController).GetMethod(nameof(PayrollController.Approve))!
             .GetCustomAttribute<RequirePermissionAttribute>();
         Assert.Equal(Permissions.PayrollApprove, approveAttr?.Permission);
@@ -87,11 +89,12 @@ public class TaxPayrollAuthorizationAndEngineTests
         Assert.Equal(Permissions.PayrollApprove, rejectAttr?.Permission);
 
         var unlockAttr = typeof(PayrollController).GetMethod(nameof(PayrollController.EmergencyUnlock))!
-            .GetCustomAttribute<AuthorizeAttribute>();
-        Assert.Equal("SuperAdmin", unlockAttr?.Roles);
+            .GetCustomAttribute<RequirePermissionAttribute>();
+        Assert.Equal(Permissions.PayrollApprove, unlockAttr?.Permission);
 
         var cbPerms = Permissions.Resolve("CB", null);
-        Assert.DoesNotContain(Permissions.PayrollManage, cbPerms);
+        Assert.Contains(Permissions.PayrollManage, cbPerms);
+        Assert.DoesNotContain(Permissions.PayrollPay, cbPerms);
         Assert.DoesNotContain(Permissions.PayrollApprove, cbPerms);
 
         using var ctx = TestDbFactory.CreateInMemoryContext();
@@ -111,7 +114,7 @@ public class TaxPayrollAuthorizationAndEngineTests
     }
 
     [Fact]
-    public async Task Director_CanApproveAndReject_ButCannotSubmit_AndCbLosesPayrollManage()
+    public async Task Director_CanApproveAndReject_ButCannotSubmit_AndAccountantCannotSubmit()
     {
         using var ctx = TestDbFactory.CreateInMemoryContext();
         var accountant = new FakeCurrentUserProvider
@@ -126,17 +129,17 @@ public class TaxPayrollAuthorizationAndEngineTests
         {
             UserId = 12, EmployeeId = 5, Role = "CB", Permissions = Permissions.Resolve("CB", null)
         };
-        var paySvc = CreatePayrollService(ctx, accountant);
+        var accountantSvc = CreatePayrollService(ctx, accountant);
         var directorSvc = CreatePayrollService(ctx, director);
-        var cbSvc = CreatePayrollService(ctx, cb);
+        var paySvc = CreatePayrollService(ctx, cb);
 
         var period = await paySvc.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 5, 22m));
         await paySvc.CalculatePeriodAsync(period.Id);
         await paySvc.SubmitPeriodAsync(period.Id);
 
         await Assert.ThrowsAsync<ForbiddenException>(() => directorSvc.SubmitPeriodAsync(period.Id));
-        await Assert.ThrowsAsync<ForbiddenException>(() => cbSvc.SubmitPeriodAsync(period.Id));
-        await Assert.ThrowsAsync<ForbiddenException>(() => cbSvc.ApprovePeriodAsync(period.Id, "CB cannot approve"));
+        await Assert.ThrowsAsync<ForbiddenException>(() => accountantSvc.SubmitPeriodAsync(period.Id));
+        await Assert.ThrowsAsync<ForbiddenException>(() => paySvc.ApprovePeriodAsync(period.Id, "CB cannot approve"));
 
         var approved = await directorSvc.ApprovePeriodAsync(period.Id, "Giám đốc đã kiểm tra bảng lương");
         Assert.Equal("Approved", approved.Status);
@@ -174,7 +177,9 @@ public class TaxPayrollAuthorizationAndEngineTests
         var period = await paySvc.CreatePeriodAsync(new CreatePayrollPeriodRequest(2026, 5, 22m));
         await paySvc.CalculatePeriodAsync(period.Id);
         await paySvc.SubmitPeriodAsync(period.Id);
-        await paySvc.ApprovePeriodAsync(period.Id, "SuperAdmin self-approval override reason >= 10 chars");
+        // Kể cả SuperAdmin cũng không được tự duyệt kỳ lương mình đã tính
+        await Assert.ThrowsAsync<ForbiddenException>(() => paySvc.ApprovePeriodAsync(period.Id, "Tự duyệt có lý do dài hơn 10 ký tự"));
+        await CreatePayrollService(ctx, new FakeCurrentUserProvider { UserId = 11, EmployeeId = 1, Role = "Director" }).ApprovePeriodAsync(period.Id, null);
         await taxSvc.MarkTaxFiledAsync(period.Id, "TXN-123");
 
         // Reason < 10 chars -> 400 BusinessValidationException

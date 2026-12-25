@@ -45,10 +45,6 @@ export class ProbationReviewService {
     this.getAll().subscribe();
   }
 
-  getById(id: number): Observable<ApiResponse<ProbationReview>> {
-    return this.http.get<ApiResponse<ProbationReview>>(`${this.baseUrl}/${id}`);
-  }
-
   createManual(payload: CreateProbationReviewPayload): Observable<ApiResponse<ProbationReview>> {
     return this.http.post<ApiResponse<ProbationReview>>(this.baseUrl, payload).pipe(
       tap(() => this.refreshPendingCount())
@@ -79,7 +75,7 @@ export class ProbationReviewService {
     const role = this.authService.userRole() || '';
     if (r.status === 'PendingSelfReview' && r.employeeId === user.employeeId) return true;
     if (r.status === 'PendingManager' && (r.reviewerUserId === user.userId || role === 'SuperAdmin')) return true;
-    if (r.status === 'PendingHRApproval' && (role === 'HR' || role === 'SuperAdmin')) return true;
+    if (r.status === 'PendingHRApproval' && this.authService.hasPermission('employees.manage')) return true;
     return false;
   }
 

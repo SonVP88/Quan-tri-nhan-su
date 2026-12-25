@@ -48,7 +48,7 @@ import {
       <!-- Header & View Mode Toggle -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Sơ đồ tổ chức (Org Chart)</h1>
+          <h1 class="text-[18px] font-semibold text-lark-text">Sơ đồ tổ chức</h1>
           <p class="text-[13px] text-lark-subtext mt-0.5">
             Quản lý cây phòng ban, trưởng bộ phận và nhân sự trực thuộc
           </p>
@@ -264,7 +264,7 @@ import {
       @if (viewMode() === 'visual') {
         <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
           <div class="px-4 py-2.5 border-b border-lark-border flex items-center justify-between bg-lark-canvas/50">
-            <span class="text-[12.5px] text-lark-subtext">Kéo ngang/dọc hoặc dùng nút Zoom để quan sát sơ đồ nhánh</span>
+            <span class="text-[12.5px] text-lark-subtext">Kéo ngang/dọc hoặc dùng nút phóng to/thu nhỏ để quan sát sơ đồ nhánh</span>
             <div class="flex items-center gap-1.5">
               <button type="button" (click)="zoomOut()" class="p-1.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover" title="Thu nhỏ">
                 <lucide-icon [img]="ZoomOutIcon" class="w-4 h-4"></lucide-icon>
@@ -327,7 +327,7 @@ import {
           }
           <div>
             <label class="block font-medium mb-1">Tên phòng ban *</label>
-            <input [(ngModel)]="deptForm.departmentName" placeholder="Team Kiểm thử (QA)" class="w-full px-3 border border-lark-border" />
+            <input [(ngModel)]="deptForm.departmentName" placeholder="Nhóm Kiểm thử (QA)" class="w-full px-3 border border-lark-border" />
           </div>
           <div>
             <label class="block font-medium mb-1">Phòng ban cha</label>
@@ -460,7 +460,7 @@ export class OrgChartComponent implements OnInit {
   }
 
   canViewProfiles(): boolean {
-    return this.authService.hasRole(['SuperAdmin', 'HR', 'CB', 'Manager']);
+    return this.authService.hasPermission('employees.view');
   }
 
   openAddDeptDrawer(parentId: number | null, event: Event): void {

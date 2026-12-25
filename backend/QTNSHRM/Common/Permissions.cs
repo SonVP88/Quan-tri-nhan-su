@@ -7,6 +7,7 @@ public static class Permissions
 {
     public const string EmployeesView = "employees.view";
     public const string EmployeesManage = "employees.manage";
+    public const string EmployeesHideSalary = "employees.hide_salary";
     public const string OrgChartView = "orgchart.view";
     public const string OrgChartManage = "orgchart.manage";
     public const string ContractsView = "contracts.view";
@@ -19,6 +20,8 @@ public static class Permissions
     public const string PayrollViewSelf = "payroll.view_self";
     public const string PayrollManage = "payroll.manage";
     public const string PayrollApprove = "payroll.approve";
+    /// <summary>Xác nhận chi trả và xuất file ngân hàng, không được sửa số liệu lương.</summary>
+    public const string PayrollPay = "payroll.pay";
     public const string AnalyticsView = "analytics.view";
     public const string TasksManage = "tasks.manage";
     public const string SystemAuditView = "system.audit_view";
@@ -43,7 +46,7 @@ public static class Permissions
             EmployeesView, EmployeesManage, OrgChartView, OrgChartManage,
             ContractsView, ContractsManage, AttendanceView, AttendanceManage,
             ApprovalsView, ApprovalsSubmit, ApprovalsApprove,
-            PayrollViewSelf, PayrollManage, PayrollApprove, AnalyticsView, TasksManage,
+            PayrollViewSelf, PayrollManage, PayrollApprove, PayrollPay, AnalyticsView, TasksManage,
             SystemAuditView, SystemRolesManage
         },
         "HR" => new[]
@@ -58,7 +61,7 @@ public static class Permissions
             EmployeesView, OrgChartView, ContractsView,
             AttendanceView, AttendanceManage,
             ApprovalsView, ApprovalsSubmit, ApprovalsApprove,
-            PayrollViewSelf, AnalyticsView
+            PayrollViewSelf, PayrollManage, AnalyticsView
         },
         "Manager" => new[]
         {
@@ -79,7 +82,7 @@ public static class Permissions
             EmployeesView, ContractsView,
             AttendanceView,
             ApprovalsView, ApprovalsSubmit, ApprovalsApprove,
-            PayrollViewSelf, PayrollManage, AnalyticsView
+            PayrollViewSelf, PayrollPay, AnalyticsView
         },
         "Leader" => new[]
         {

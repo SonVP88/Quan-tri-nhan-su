@@ -121,7 +121,7 @@ public class DepartmentService : IDepartmentService
             .Include(x => x.Parent)
             .Include(x => x.Manager)
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy phòng ban với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy phòng ban mã {id}.");
 
         var empCount = await _dbContext.Employees
             .CountAsync(e => e.DepartmentId == id && e.Status != "Resigned", cancellationToken);
@@ -170,7 +170,7 @@ public class DepartmentService : IDepartmentService
     public async Task<DepartmentDto> UpdateAsync(int id, UpdateDepartmentRequest request, CancellationToken cancellationToken = default)
     {
         var entity = await _dbContext.Departments.FirstOrDefaultAsync(d => d.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy phòng ban với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy phòng ban mã {id}.");
 
         if (request.ParentId == id)
             throw new BusinessValidationException("parentId", "Phòng ban không thể là cha của chính nó.");
@@ -210,7 +210,7 @@ public class DepartmentService : IDepartmentService
     public async Task DeleteAsync(int id, CancellationToken cancellationToken = default)
     {
         var entity = await _dbContext.Departments.FirstOrDefaultAsync(d => d.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy phòng ban với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy phòng ban mã {id}.");
 
         var hasChildren = await _dbContext.Departments.AnyAsync(d => d.ParentId == id, cancellationToken);
         if (hasChildren)

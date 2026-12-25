@@ -1,11 +1,10 @@
-import { CommonModule } from '@angular/common';
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { Inbox, LucideAngularModule } from 'lucide-angular';
 
 @Component({
   selector: 'lark-empty-state',
   standalone: true,
-  imports: [CommonModule, LucideAngularModule],
+  imports: [LucideAngularModule],
   template: `
     <div class="py-12 px-6 text-center flex flex-col items-center justify-center">
       <div class="w-12 h-12 rounded-[8px] bg-lark-canvas border border-lark-border text-lark-muted flex items-center justify-center mb-3">

@@ -56,7 +56,7 @@ public class ProbationReviewsController : ControllerBase
         CancellationToken ct)
         => Ok(ApiResponse<ProbationReviewDto>.Ok(
             await _service.SubmitManagerEvaluationAsync(id, request, ct),
-            "Đã gửi đánh giá thử việc lên bộ phận HR."));
+            "Đã gửi đánh giá thử việc lên bộ phận Nhân sự."));
 
     [HttpPost("{id:int}/hr-finalize")]
     public async Task<ActionResult<ApiResponse<ProbationReviewDto>>> HrFinalize(

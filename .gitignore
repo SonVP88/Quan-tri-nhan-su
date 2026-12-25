@@ -37,6 +37,11 @@ frontend/playwright-report/
 frontend/blob-report/
 frontend/playwright/.cache/
 
+# Local Documents (Word)
+*.docx
+*.doc
+~$*.docx
+
 # OS Files
 .DS_Store
 Thumbs.db

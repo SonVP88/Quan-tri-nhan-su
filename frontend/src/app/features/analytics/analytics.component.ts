@@ -18,19 +18,20 @@ import { AnalyticsService } from '../../core/services/analytics.service';
 import { Department } from '../../core/models/core-hr.model';
 import { HrAnalyticsDashboard } from '../../core/models/analytics.model';
 import { LarkBadgeComponent } from '../../shared/lark-ui';
+import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
 
 Chart.register(...registerables);
 
 @Component({
   selector: 'app-analytics',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, LarkBadgeComponent],
+  imports: [VnDatePipe, CommonModule, FormsModule, RouterLink, LarkBadgeComponent],
   template: `
     <div class="space-y-5">
       <!-- Header & Filters -->
       <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Báo cáo &amp; Phân tích Nhân sự (HR Analytics)</h1>
+          <h1 class="text-[18px] font-semibold text-lark-text">Báo cáo &amp; Phân tích Nhân sự</h1>
           <p class="text-[13px] text-lark-subtext mt-0.5">
             Theo dõi biến động nhân sự, chuyên cần và tổng quỹ lương doanh nghiệp
           </p>
@@ -71,7 +72,7 @@ Chart.register(...registerables);
       <div class="px-3.5 py-2.5 rounded-[8px] bg-lark-light/60 border border-lark-primary/15 text-[12px] text-lark-subtext flex flex-wrap items-center justify-between gap-2">
         <span>Số liệu được lọc theo phạm vi dữ liệu bạn được phân quyền. Rê chuột vào từng chỉ số để xem cách tính.</span>
         @if (data(); as d) {
-          <span class="text-lark-muted">Kỳ báo cáo: <strong class="text-lark-text">{{ d.periodStartDate }} → {{ d.periodEndDate }}</strong></span>
+          <span class="text-lark-muted">Kỳ báo cáo: <strong class="text-lark-text">{{ d.periodStartDate | vnDate }} → {{ d.periodEndDate | vnDate }}</strong></span>
         }
       </div>
 
@@ -95,7 +96,7 @@ Chart.register(...registerables);
         </a>
 
         <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4">
-          <div class="text-[12px] text-lark-muted" title="Tỷ lệ nghỉ việc trong kỳ trên headcount trung bình của đầu kỳ và cuối kỳ.">Tỷ lệ nghỉ việc (Turnover)</div>
+          <div class="text-[12px] text-lark-muted" title="Tỷ lệ nghỉ việc trong kỳ trên số nhân sự trung bình của đầu kỳ và cuối kỳ.">Tỷ lệ nghỉ việc</div>
           <div class="text-[24px] font-bold text-lark-warning mt-2">{{ data()?.kpis?.turnoverRate ?? 0 }}%</div>
           <div class="text-[11.5px] text-lark-subtext mt-1">Tính theo năm {{ selectedYear }}</div>
         </div>
@@ -116,7 +117,7 @@ Chart.register(...registerables);
       @if (data(); as d) {
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4">
-            <div class="text-[12px] text-lark-muted" title="Số nhân viên đang làm việc tại thời điểm bắt đầu kỳ báo cáo.">Headcount đầu kỳ</div>
+            <div class="text-[12px] text-lark-muted" title="Số nhân viên đang làm việc tại thời điểm bắt đầu kỳ báo cáo.">Số nhân sự đầu kỳ</div>
             <div class="text-[22px] font-bold text-lark-text mt-1">{{ d.kpis.headcountAtPeriodStart ?? 0 }}</div>
             <div class="text-[11.5px] text-lark-subtext">Nghỉ việc trong kỳ: {{ d.kpis.resignationsInPeriod ?? 0 }}</div>
           </div>
@@ -126,7 +127,7 @@ Chart.register(...registerables);
             <div class="text-[11.5px] text-lark-subtext">Không lương/vắng: {{ d.leaveSummary?.unpaidLeaveDays ?? 0 }} · Phép còn: {{ d.leaveSummary?.leaveBalanceRemaining ?? 0 }}</div>
           </div>
           <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4">
-            <div class="text-[12px] text-lark-muted" title="Tổng giờ làm thêm ghi nhận trong kỳ và số giờ OT đang chờ duyệt.">Overtime</div>
+            <div class="text-[12px] text-lark-muted" title="Tổng giờ làm thêm ghi nhận trong kỳ và số giờ làm thêm đang chờ duyệt.">Giờ làm thêm</div>
             <div class="text-[22px] font-bold text-lark-warning mt-1">{{ d.overtimeSummary?.totalOvertimeHours ?? 0 }} <span class="text-[12px] font-normal">giờ</span></div>
             <div class="text-[11.5px] text-lark-subtext">Chờ duyệt: {{ d.overtimeSummary?.pendingApprovalHours ?? 0 }} giờ ({{ d.overtimeSummary?.pendingApprovalRequests ?? 0 }} đơn)</div>
           </div>
@@ -146,7 +147,7 @@ Chart.register(...registerables);
         </div>
 
         <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5">
-          <h2 class="text-[14px] font-semibold text-lark-text mb-4">Biến động nhân sự 6 tháng gần nhất (Tuyển mới vs Nghỉ việc)</h2>
+          <h2 class="text-[14px] font-semibold text-lark-text mb-4">Biến động nhân sự 6 tháng gần nhất (Tuyển mới so với Nghỉ việc)</h2>
           <div class="h-64"><canvas #trendChartCanvas></canvas></div>
         </div>
       </div>
@@ -155,14 +156,14 @@ Chart.register(...registerables);
         <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5 overflow-x-auto">
           <div class="flex items-center justify-between gap-3 mb-3">
             <h2 class="text-[14px] font-semibold text-lark-text">Chi tiết theo phòng ban</h2>
-            <span class="text-[12px] text-lark-muted">Kỳ {{ data()!.periodStartDate }} → {{ data()!.periodEndDate }}</span>
+            <span class="text-[12px] text-lark-muted">Kỳ {{ data()!.periodStartDate | vnDate }} → {{ data()!.periodEndDate | vnDate }}</span>
           </div>
           <table class="w-full text-left border-collapse text-[12.5px]">
             <thead>
               <tr class="bg-lark-canvas text-lark-subtext">
-                <th class="p-2">Phòng ban</th><th class="p-2">Headcount</th><th class="p-2">Tuyển mới</th><th class="p-2">Nghỉ việc</th>
-                <th class="p-2">Có mặt</th><th class="p-2">Nghỉ phép</th><th class="p-2">Vắng</th><th class="p-2">OT giờ</th>
-                @if (canViewPayroll()) { <th class="p-2">Gross</th><th class="p-2">Net</th> }
+                <th class="p-2">Phòng ban</th><th class="p-2">Số nhân sự</th><th class="p-2">Tuyển mới</th><th class="p-2">Nghỉ việc</th>
+                <th class="p-2">Có mặt</th><th class="p-2">Nghỉ phép</th><th class="p-2">Vắng</th><th class="p-2">Làm thêm (giờ)</th>
+                @if (canViewPayroll()) { <th class="p-2">Tổng thu nhập</th><th class="p-2">Thực lĩnh</th> }
               </tr>
             </thead>
             <tbody class="divide-y divide-lark-border">
@@ -193,7 +194,7 @@ Chart.register(...registerables);
 
         @if (canViewPayroll()) {
           <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5">
-            <h2 class="text-[14px] font-semibold text-lark-text mb-4" title="Chỉ gồm các kỳ lương đã phát hành (Paid/TaxFiled) trong kỳ báo cáo.">Tổng quỹ lương theo tháng trong năm</h2>
+            <h2 class="text-[14px] font-semibold text-lark-text mb-4" title="Chỉ gồm các kỳ lương đã phát hành trong kỳ báo cáo.">Tổng quỹ lương theo tháng trong năm</h2>
             @if (data()?.monthlyPayrollTrend?.length) {
               <div class="h-64"><canvas #payrollChartCanvas></canvas></div>
             } @else {
@@ -229,7 +230,8 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
   readonly departments = signal<Pick<Department, 'id' | 'departmentName'>[]>([]);
   readonly data = signal<HrAnalyticsDashboard | null>(null);
   readonly canViewPayroll = computed(
-    () => this.authService.hasRole(['HR', 'CB', 'SuperAdmin'])
+    () => this.authService.hasPermission('employees.manage')
+      || this.authService.hasPermission('payroll.pay')
       || this.authService.hasPermission('payroll.manage')
       || this.authService.hasPermission('payroll.approve')
   );
@@ -414,8 +416,8 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
         data: {
           labels: d.monthlyPayrollTrend.map((p) => p.monthLabel),
           datasets: [
-            { label: 'Tổng Gross (VNĐ)', data: d.monthlyPayrollTrend.map((p) => p.totalGrossSalary), backgroundColor: '#3370FF', borderRadius: 6 },
-            { label: 'Thực lĩnh Net (VNĐ)', data: d.monthlyPayrollTrend.map((p) => p.totalNetSalary), backgroundColor: '#34C759', borderRadius: 6 },
+            { label: 'Tổng thu nhập (VNĐ)', data: d.monthlyPayrollTrend.map((p) => p.totalGrossSalary), backgroundColor: '#3370FF', borderRadius: 6 },
+            { label: 'Thực lĩnh (VNĐ)', data: d.monthlyPayrollTrend.map((p) => p.totalNetSalary), backgroundColor: '#34C759', borderRadius: 6 },
             { label: 'Chi phí công ty (VNĐ)', data: d.monthlyPayrollTrend.map((p) => p.totalEmployerCost ?? 0), backgroundColor: '#FF9500', borderRadius: 6 }
           ]
         },

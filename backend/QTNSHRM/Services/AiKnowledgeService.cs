@@ -102,8 +102,8 @@ public class AiKnowledgeService : IAiKnowledgeService
                 );
                 INSERT INTO dbo.KnowledgeDocuments (Title, Content, Category, AllowedRolesJson)
                 VALUES
-                    (N'Quy chế Nghỉ phép & Chấm công 2026', N'Nhân viên chính thức được hưởng 12 ngày phép năm, cộng dồn tối đa 5 ngày sang quý I năm sau (hết hạn 31/03). Check-in qua Face Match & Wi-Fi văn phòng trước 08:30.', N'Policy', N'["All"]'),
-                    (N'Quy chế Lương, Thưởng & Định biên nội bộ (HR/Manager)', N'Tài liệu nội bộ dành cho Quản lý và HR về nguyên tắc xét thưởng KPI, điều chỉnh lương định kỳ và hạn mức phê duyệt ngân sách phòng ban.', N'HR_Confidential', N'["SuperAdmin","HR","Manager"]');
+                    (N'Quy chế Nghỉ phép & Chấm công 2026', N'Nhân viên chính thức được hưởng 12 ngày phép năm, cộng dồn tối đa 5 ngày sang quý I năm sau (hết hạn 31/03). Chấm công bằng khuôn mặt & Wi-Fi văn phòng trước 08:30.', N'Policy', N'["All"]'),
+                    (N'Quy chế Lương, Thưởng & Định biên nội bộ (Nhân sự & Quản lý)', N'Tài liệu nội bộ dành cho Quản lý và Nhân sự về nguyên tắc xét thưởng KPI, điều chỉnh lương định kỳ và hạn mức phê duyệt ngân sách phòng ban.', N'HR_Confidential', N'["SuperAdmin","HR","Manager"]');
             END
 
             IF OBJECT_ID('dbo.AiUserMemories', 'U') IS NULL
@@ -159,15 +159,15 @@ public class AiKnowledgeService : IAiKnowledgeService
         catch { return []; }
     }
 
-    private bool IsAllowed(KnowledgeDocument doc, string role, int? deptId)
+    private bool IsAllowed(KnowledgeDocument doc, IReadOnlyList<string> userRoles, int? deptId)
     {
-        if (string.Equals(role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
+        if (userRoles.Contains("SuperAdmin", StringComparer.OrdinalIgnoreCase))
             return true;
 
         var roles = ParseRoles(doc.AllowedRolesJson);
         var roleMatch = roles.Any(r =>
             string.Equals(r, "All", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(r, role, StringComparison.OrdinalIgnoreCase));
+            userRoles.Contains(r, StringComparer.OrdinalIgnoreCase));
         if (!roleMatch) return false;
 
         var depts = ParseDeptIds(doc.AllowedDepartmentIdsJson);
@@ -185,7 +185,7 @@ public class AiKnowledgeService : IAiKnowledgeService
 
     public async Task<List<KnowledgeDocDto>> GetAccessibleKnowledgeAsync(CancellationToken ct = default)
     {
-        var role = _currentUser.Role ?? "Employee";
+        var role = _currentUser.Roles;
         var deptId = await GetCurrentDeptIdAsync(ct);
         var docs = await _db.KnowledgeDocuments.AsNoTracking()
             .Where(d => d.IsActive)
@@ -197,8 +197,8 @@ public class AiKnowledgeService : IAiKnowledgeService
 
     public async Task<KnowledgeDocDto> CreateKnowledgeAsync(CreateKnowledgeDocRequest request, CancellationToken ct = default)
     {
-        if (_currentUser.Role is not ("SuperAdmin" or "HR"))
-            throw new ForbiddenException("Chỉ HR hoặc SuperAdmin mới được thêm tài liệu tri thức.");
+        if (!_currentUser.IsHr())
+            throw new ForbiddenException("Chỉ Nhân sự hoặc Quản trị viên cao nhất mới được thêm tài liệu tri thức.");
         if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Content))
             throw new AppException("Tiêu đề và nội dung tài liệu không được để trống.");
 
@@ -220,8 +220,8 @@ public class AiKnowledgeService : IAiKnowledgeService
 
     public async Task DeleteKnowledgeAsync(int id, CancellationToken ct = default)
     {
-        if (_currentUser.Role is not ("SuperAdmin" or "HR"))
-            throw new ForbiddenException("Chỉ HR hoặc SuperAdmin mới được xóa tài liệu tri thức.");
+        if (!_currentUser.IsHr())
+            throw new ForbiddenException("Chỉ Nhân sự hoặc Quản trị viên cao nhất mới được xóa tài liệu tri thức.");
         var doc = await _db.KnowledgeDocuments.FirstOrDefaultAsync(d => d.Id == id, ct)
             ?? throw new NotFoundException("Không tìm thấy tài liệu tri thức.");
         _db.KnowledgeDocuments.Remove(doc);
@@ -256,7 +256,7 @@ public class AiKnowledgeService : IAiKnowledgeService
     {
         var userId = _currentUser.UserId ?? throw new UnauthorizedException();
         if (string.IsNullOrWhiteSpace(request.MemoryKey) || string.IsNullOrWhiteSpace(request.MemoryValue))
-            throw new AppException("MemoryKey và MemoryValue không được để trống.");
+            throw new AppException("Tên và nội dung ghi nhớ không được để trống.");
 
         var key = request.MemoryKey.Trim();
         var existing = await _db.AiUserMemories.FirstOrDefaultAsync(m => m.UserId == userId && m.MemoryKey == key, ct);
@@ -330,8 +330,8 @@ public class AiKnowledgeService : IAiKnowledgeService
 
     public async Task<List<AiAuditLog>> GetAuditLogsAsync(CancellationToken ct = default)
     {
-        if (_currentUser.Role is not ("SuperAdmin" or "HR"))
-            throw new ForbiddenException("Chỉ SuperAdmin hoặc HR mới được xem AI Audit Logs.");
+        if (!_currentUser.IsHr())
+            throw new ForbiddenException("Chỉ Quản trị viên cao nhất hoặc Nhân sự mới được xem nhật ký AI.");
 
         return await _db.AiAuditLogs.AsNoTracking()
             .OrderByDescending(a => a.Id)
@@ -368,7 +368,7 @@ public class AiKnowledgeService : IAiKnowledgeService
             checks.Add("Lý do đề xuất rõ ràng.");
         }
 
-        var rationale = $"AI Workflow Node đánh giá đơn {request.RequestType} (\"{request.Title}\"): {recommendation}.";
+        var rationale = $"Trợ lý AI đánh giá đơn (\"{request.Title}\"): {recommendation}.";
         if (_llmRouter is not null)
         {
             try

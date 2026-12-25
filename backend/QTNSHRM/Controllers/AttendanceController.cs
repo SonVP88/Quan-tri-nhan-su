@@ -29,7 +29,7 @@ public class AttendanceController : ControllerBase
         CancellationToken cancellationToken)
     {
         var data = await _attendanceService.CheckInAsync(request ?? new CheckInRequest(), cancellationToken);
-        return Ok(ApiResponse<AttendanceLogDto>.Ok(data, "Check-in thành công."));
+        return Ok(ApiResponse<AttendanceLogDto>.Ok(data, "Chấm công vào thành công."));
     }
 
     [HttpPost("check-out")]
@@ -39,7 +39,7 @@ public class AttendanceController : ControllerBase
         CancellationToken cancellationToken)
     {
         var data = await _attendanceService.CheckOutAsync(request ?? new CheckOutRequest(), cancellationToken);
-        return Ok(ApiResponse<AttendanceLogDto>.Ok(data, "Check-out thành công."));
+        return Ok(ApiResponse<AttendanceLogDto>.Ok(data, "Chấm công ra thành công."));
     }
 
     [HttpGet("my-timesheet")]
@@ -84,7 +84,7 @@ public class AttendanceController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _attendanceService.UpsertManualLogAsync(request, cancellationToken);
-        return Ok(ApiResponse<AttendanceLogDto>.Ok(updated, "Cập nhật log công thành công."));
+        return Ok(ApiResponse<AttendanceLogDto>.Ok(updated, "Cập nhật bản ghi chấm công thành công."));
     }
 
     [HttpGet("current-ip")]
@@ -138,8 +138,17 @@ public class AttendanceController : ControllerBase
         return Ok(ApiResponse<object>.Ok(new { }, "Đã xóa cấu hình văn phòng."));
     }
 
+    [HttpGet("leave-balances/rollover-preview")]
+    [RequirePermission(Permissions.EmployeesManage)]
+    public async Task<ActionResult<ApiResponse<LeaveRolloverPreviewDto>>> PreviewRollover(
+        [FromQuery] int fromYear,
+        [FromQuery] int toYear,
+        [FromServices] ILeaveService leaveService,
+        CancellationToken cancellationToken)
+        => Ok(ApiResponse<LeaveRolloverPreviewDto>.Ok(await leaveService.PreviewRolloverAsync(fromYear, toYear, cancellationToken)));
+
     [HttpPost("leave-balances/rollover")]
-    [Authorize(Roles = "SuperAdmin,HR")]
+    [RequirePermission(Permissions.EmployeesManage)]
     public async Task<ActionResult<ApiResponse<LeaveRolloverResultDto>>> RolloverLeaveBalances(
         [FromQuery] int fromYear,
         [FromQuery] int toYear,
@@ -147,7 +156,7 @@ public class AttendanceController : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await leaveService.RolloverLeaveBalancesAsync(fromYear, toYear, cancellationToken);
-        return Ok(ApiResponse<LeaveRolloverResultDto>.Ok(result, $"Đã chuyển phép tồn từ năm {fromYear} sang {toYear} cho {result.ProcessedEmployees} nhân viên."));
+        return Ok(ApiResponse<LeaveRolloverResultDto>.Ok(result, $"Đã mở quỹ phép {toYear} cho {result.ProcessedEmployees} nhân viên và chuyển {result.TotalDaysCarriedOver:0.##} ngày phép tồn từ {fromYear}."));
     }
 
     [HttpGet("groups")]

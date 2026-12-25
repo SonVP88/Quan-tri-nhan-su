@@ -36,9 +36,11 @@ public class ExcelPdfService : IExcelPdfService
     private readonly IAttendanceService _attendanceService;
     private readonly IPayrollService _payrollService;
     private readonly ICurrentUserProvider _currentUser;
+    private readonly IOnboardingOkrService? _onboarding;
     private readonly ISystemSettingService? _settingService;
     private readonly IMessageLocalizer? _localizer;
     private readonly IAnalyticsService? _analyticsService;
+    private readonly IWebHostEnvironment? _env;
 
     public ExcelPdfService(
         QTNSHRMDbContext dbContext,
@@ -47,8 +49,12 @@ public class ExcelPdfService : IExcelPdfService
         ICurrentUserProvider currentUser,
         ISystemSettingService? settingService = null,
         IMessageLocalizer? localizer = null,
-        IAnalyticsService? analyticsService = null)
+        IAnalyticsService? analyticsService = null,
+        IOnboardingOkrService? onboarding = null,
+        IWebHostEnvironment? env = null)
     {
+        _env = env;
+        _onboarding = onboarding;
         _dbContext = dbContext;
         _attendanceService = attendanceService;
         _payrollService = payrollService;
@@ -63,7 +69,7 @@ public class ExcelPdfService : IExcelPdfService
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("NhanVien");
 
-        var headers = new[] { "MaNV*", "HoTen*", "Email*", "SDT", "MaPhongBan*", "MaChucVu*", "TrangThai (Official/Probation)", "NgayVaoLam (yyyy-MM-dd)*", "LuongCoBan*" };
+        var headers = new[] { "Mã NV*", "Họ tên*", "Email*", "Số điện thoại", "Mã phòng ban*", "Mã chức vụ*", "Trạng thái (Chính thức/Thử việc)", "Ngày vào làm (năm-tháng-ngày)*", "Lương cơ bản*" };
         for (int i = 0; i < headers.Length; i++)
         {
             var cell = ws.Cell(1, i + 1);
@@ -79,7 +85,7 @@ public class ExcelPdfService : IExcelPdfService
         ws.Cell(2, 4).Value = "0909123456";
         ws.Cell(2, 5).Value = "BE";
         ws.Cell(2, 6).Value = "JR_BE";
-        ws.Cell(2, 7).Value = "Probation";
+        ws.Cell(2, 7).Value = "Thử việc";
         ws.Cell(2, 8).Value = "2026-12-15";
         ws.Cell(2, 9).Value = 16000000;
 
@@ -92,7 +98,7 @@ public class ExcelPdfService : IExcelPdfService
     public async Task<EmployeeImportResultDto> ImportEmployeesAsync(Stream fileStream, CancellationToken cancellationToken = default)
     {
         using var wb = new XLWorkbook(fileStream);
-        var ws = wb.Worksheets.FirstOrDefault() ?? throw new AppException("File Excel không có sheet dữ liệu.");
+        var ws = wb.Worksheets.FirstOrDefault() ?? throw new AppException("Tệp Excel không có trang dữ liệu.");
 
         var departments = await _dbContext.Departments.AsNoTracking().ToDictionaryAsync(d => d.DepartmentCode.ToUpper(), d => d.Id, cancellationToken);
         var positions = await _dbContext.Positions.AsNoTracking().ToDictionaryAsync(p => p.PositionCode.ToUpper(), p => p.Id, cancellationToken);
@@ -160,7 +166,10 @@ public class ExcelPdfService : IExcelPdfService
                 continue;
             }
 
-            string normalizedStatus = status is "Official" or "Probation" ? status : "Probation";
+            // Nhận cả tên tiếng Việt lẫn mã cũ trong tệp mẫu trước đây
+            string normalizedStatus = status.Equals("Official", StringComparison.OrdinalIgnoreCase) || status.Equals("Chính thức", StringComparison.OrdinalIgnoreCase)
+                ? "Official"
+                : "Probation";
 
             toInsert.Add(new Employee
             {
@@ -198,6 +207,10 @@ public class ExcelPdfService : IExcelPdfService
                 }
             }
             await _dbContext.SaveChangesAsync(cancellationToken);
+
+            if (_onboarding is not null)
+                foreach (var emp in toInsert)
+                    await _onboarding.StartOnboardingForNewHireAsync(emp.Id, _currentUser.UserId, cancellationToken);
         }
 
         return new EmployeeImportResultDto(toInsert.Count, errors.Count, errors);
@@ -212,6 +225,9 @@ public class ExcelPdfService : IExcelPdfService
         ws.Cell(1, 1).Value = $"BẢNG CHẤM CÔNG THÁNG {summary.Month:00}/{summary.Year} - QTNSHRM";
         ws.Cell(1, 1).Style.Font.Bold = true;
         ws.Cell(1, 1).Style.Font.FontSize = 14;
+
+        ws.Cell(2, 1).Value = "Ký hiệu: P = Đủ công, L = Đi muộn, W = Làm từ xa, O = Nghỉ phép, A = Vắng mặt";
+        ws.Cell(2, 1).Style.Font.Italic = true;
 
         ws.Cell(3, 1).Value = "Mã NV";
         ws.Cell(3, 2).Value = "Họ và tên";
@@ -295,7 +311,7 @@ public class ExcelPdfService : IExcelPdfService
         ws.Cell(1, 1).Style.Font.Bold = true;
         ws.Cell(1, 1).Style.Font.FontSize = 14;
 
-        var headers = new[] { "Mã NV", "Họ tên", "Phòng ban", "Công TT", "Giờ OT", "Lương CB", "Phụ cấp", "Tiền OT", "Thưởng", "Tổng Gross", "BHXH+YT+TN", "Thuế TNCN", "Khấu trừ khác", "Thực lĩnh (Net)" };
+        var headers = new[] { "Mã NV", "Họ tên", "Phòng ban", "Công TT", "Giờ làm thêm", "Lương cơ bản", "Phụ cấp", "Tiền làm thêm giờ", "Thưởng", "Tổng thu nhập", "BHXH+YT+TN", "Thuế TNCN", "Khấu trừ khác", "Thực lĩnh" };
         for (int i = 0; i < headers.Length; i++)
         {
             var cell = ws.Cell(3, i + 1);
@@ -362,6 +378,7 @@ public class ExcelPdfService : IExcelPdfService
 
                 page.Header().Column(col =>
                 {
+                    ComposeLogo(col, company);
                     col.Item().Text(company.CompanyName).Bold().FontSize(13).FontColor("#3370FF");
                     col.Item().Text($"{(isEn ? "Tax ID" : "MST")}: {company.TaxCode} · {company.Address}").FontSize(8.5f).FontColor("#646A73");
                     col.Item().Text(isEn
@@ -389,7 +406,7 @@ public class ExcelPdfService : IExcelPdfService
                                 : $"Công thực tế: {ps.ActualWorkDays}/{ps.StandardWorkDays} ngày");
                             c.Item().Text(isEn
                                 ? $"Overtime Hours (OT): {ps.OvertimeHours} hrs"
-                                : $"Giờ làm thêm (OT): {ps.OvertimeHours} giờ");
+                                : $"Giờ làm thêm: {ps.OvertimeHours} giờ");
                         });
                     });
 
@@ -414,9 +431,9 @@ public class ExcelPdfService : IExcelPdfService
 
                         AddRow(isEn ? "1. Base Salary" : "1. Lương cơ bản", $"{ps.BaseSalary:N0} {currency}");
                         AddRow(isEn ? "2. Allowances" : "2. Phụ cấp", $"{ps.Allowances:N0} {currency}");
-                        AddRow(isEn ? "3. Overtime Pay (OT)" : "3. Tiền làm thêm giờ (OT)", $"{ps.OvertimePay:N0} {currency}");
+                        AddRow(isEn ? "3. Overtime Pay (OT)" : "3. Tiền làm thêm giờ", $"{ps.OvertimePay:N0} {currency}");
                         AddRow(isEn ? "4. Bonus" : "4. Thưởng", $"{ps.Bonus:N0} {currency}");
-                        AddRow(isEn ? "TOTAL GROSS SALARY" : "TỔNG THU NHẬP (GROSS)", $"{ps.GrossSalary:N0} {currency}", true);
+                        AddRow(isEn ? "TOTAL GROSS SALARY" : "TỔNG THU NHẬP", $"{ps.GrossSalary:N0} {currency}", true);
                         AddRow(isEn ? "5. Social Insurance (BHXH 8%)" : "5. BHXH (8%)", $"-{ps.BHXH_Employee:N0} {currency}");
                         AddRow(isEn ? "6. Health Insurance (BHYT 1.5%)" : "6. BHYT (1.5%)", $"-{ps.BHYT_Employee:N0} {currency}");
                         AddRow(isEn ? "7. Unemployment Insurance (BHTN 1%)" : "7. BHTN (1%)", $"-{ps.BHTN_Employee:N0} {currency}");
@@ -426,7 +443,7 @@ public class ExcelPdfService : IExcelPdfService
                         if (ps.NetSalaryOverride.HasValue)
                             AddRow(isEn ? "Accounting net adjustment" : "Điều chỉnh thực nhận của kế toán",
                                 $"{(ps.NetSalaryOverride.Value - (ps.AutoNetSalary ?? 0m)):N0} {currency}");
-                        AddRow(isEn ? "NET SALARY" : "THỰC LĨNH (NET SALARY)", $"{ps.NetSalary:N0} {currency}", true);
+                        AddRow(isEn ? "NET SALARY" : "THỰC LĨNH", $"{ps.NetSalary:N0} {currency}", true);
                     });
 
                     // Split-month proration table when isSplitMonth == true
@@ -459,7 +476,7 @@ public class ExcelPdfService : IExcelPdfService
                                     {
                                         h.Cell().Background("#F5F6F7").Padding(4).Text(isEn ? "Period Segment" : "Giai đoạn").Bold().FontSize(9);
                                         h.Cell().Background("#F5F6F7").Padding(4).Text(isEn ? "From - To" : "Từ - Đến").Bold().FontSize(9);
-                                        h.Cell().Background("#F5F6F7").Padding(4).AlignRight().Text(isEn ? "Base Salary" : "Lương CB").Bold().FontSize(9);
+                                        h.Cell().Background("#F5F6F7").Padding(4).AlignRight().Text(isEn ? "Base Salary" : "Lương cơ bản").Bold().FontSize(9);
                                         h.Cell().Background("#F5F6F7").Padding(4).AlignRight().Text(isEn ? "Days" : "Công").Bold().FontSize(9);
                                         h.Cell().Background("#F5F6F7").Padding(4).AlignRight().Text(isEn ? "Amount" : "Thành tiền").Bold().FontSize(9);
                                     });
@@ -502,7 +519,7 @@ public class ExcelPdfService : IExcelPdfService
             .Include(r => r.Requester).ThenInclude(e => e.Department)
             .Include(r => r.Steps).ThenInclude(s => s.Approver)
             .FirstOrDefaultAsync(r => r.Id == approvalId, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy đơn phê duyệt Id = {approvalId}.");
+            ?? throw new NotFoundException($"Không tìm thấy đơn phê duyệt mã {approvalId}.");
 
         var company = _settingService is not null
             ? await _settingService.GetAsync<Models.CompanyProfileSettings>(SettingKeys.CompanyProfile, cancellationToken)
@@ -518,6 +535,7 @@ public class ExcelPdfService : IExcelPdfService
 
                 page.Header().Column(col =>
                 {
+                    ComposeLogo(col, company);
                     col.Item().Text(company.CompanyName).Bold().FontSize(13).FontColor("#3370FF");
                     col.Item().Text($"MST: {company.TaxCode} · {company.Address}").FontSize(8.5f).FontColor("#646A73");
                     col.Item().Text($"PHIẾU ĐỀ NGHỊ & PHÊ DUYỆT (#{req.RequestCode})").Bold().FontSize(15).FontColor("#1F2329");
@@ -578,7 +596,7 @@ public class ExcelPdfService : IExcelPdfService
     {
         var period = await _dbContext.PayrollPeriods.AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == periodId, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy kỳ lương Id = {periodId}.");
+            ?? throw new NotFoundException($"Không tìm thấy kỳ lương mã {periodId}.");
 
         var slips = await _dbContext.Payslips.AsNoTracking()
             .Include(p => p.Employee)
@@ -589,7 +607,7 @@ public class ExcelPdfService : IExcelPdfService
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("ChuyenKhoan_NH");
 
-        var headers = new[] { "STT", "Họ tên", "Số tài khoản", "Ngân hàng", "Số tiền thực lĩnh", "Nội dung CK" };
+        var headers = new[] { "STT", "Họ tên", "Số tài khoản", "Ngân hàng", "Số tiền thực lĩnh", "Nội dung chuyển khoản" };
         for (int i = 0; i < headers.Length; i++)
         {
             var cell = ws.Cell(1, i + 1);
@@ -624,7 +642,7 @@ public class ExcelPdfService : IExcelPdfService
         int? year, int? month, int? departmentId, DateOnly? fromDate, DateOnly? toDate,
         CancellationToken cancellationToken = default)
     {
-        var analytics = _analyticsService ?? throw new AppException("Dịch vụ Analytics chưa được cấu hình.", 503);
+        var analytics = _analyticsService ?? throw new AppException("Dịch vụ báo cáo phân tích chưa được cấu hình.", 503);
         var data = await analytics.GetDashboardAsync(year, month, departmentId, fromDate, toDate, cancellationToken);
         using var workbook = new XLWorkbook();
 
@@ -642,18 +660,18 @@ public class ExcelPdfService : IExcelPdfService
         StyleAnalyticsHeader(summary.Range(5, 1, 5, 2));
         var kpis = new (string Label, object Value)[]
         {
-            ("Headcount đầu kỳ", data.Kpis.HeadcountAtPeriodStart),
-            ("Headcount cuối kỳ", data.Kpis.TotalEmployees),
+            ("Số nhân sự đầu kỳ", data.Kpis.HeadcountAtPeriodStart),
+            ("Số nhân sự cuối kỳ", data.Kpis.TotalEmployees),
             ("Tuyển mới", data.Kpis.NewHiresThisMonth),
             ("Nghỉ việc", data.Kpis.ResignationsInPeriod),
-            ("Tăng/giảm headcount (%)", data.Kpis.HeadcountChangePercent),
-            ("Turnover (%)", data.Kpis.TurnoverRate),
+            ("Tăng/giảm số nhân sự (%)", data.Kpis.HeadcountChangePercent),
+            ("Tỷ lệ nghỉ việc (%)", data.Kpis.TurnoverRate),
             ("Ngày phép có lương", data.LeaveSummary?.PaidLeaveDays ?? 0m),
             ("Ngày nghỉ không lương/vắng", data.LeaveSummary?.UnpaidLeaveDays ?? 0m),
             ("Số dư phép còn lại", data.LeaveSummary?.LeaveBalanceRemaining ?? 0m),
             ("Đơn phép chờ duyệt", data.LeaveSummary?.PendingLeaveRequests ?? 0),
-            ("Tổng giờ OT", data.OvertimeSummary?.TotalOvertimeHours ?? 0m),
-            ("Giờ OT chờ duyệt", data.OvertimeSummary?.PendingApprovalHours ?? 0m),
+            ("Tổng giờ làm thêm", data.OvertimeSummary?.TotalOvertimeHours ?? 0m),
+            ("Giờ làm thêm chờ duyệt", data.OvertimeSummary?.PendingApprovalHours ?? 0m),
             ("Tỷ lệ vắng (%)", data.AttendanceBreakdown.AbsenceRatePercent)
         };
         var r = 6;
@@ -666,7 +684,7 @@ public class ExcelPdfService : IExcelPdfService
         summary.Columns().AdjustToContents();
 
         var departmentSheet = workbook.Worksheets.Add("TheoPhongBan");
-        var deptHeaders = new[] { "Mã phòng ban", "Phòng ban", "Headcount", "Tuyển mới", "Nghỉ việc", "Ngày có mặt", "Ngày nghỉ phép", "Ngày vắng", "Giờ OT", "Gross", "Net", "Chi phí công ty" };
+        var deptHeaders = new[] { "Mã phòng ban", "Phòng ban", "Số nhân sự", "Tuyển mới", "Nghỉ việc", "Ngày có mặt", "Ngày nghỉ phép", "Ngày vắng", "Giờ làm thêm", "Tổng thu nhập", "Thực lĩnh", "Chi phí công ty" };
         for (var i = 0; i < deptHeaders.Length; i++) departmentSheet.Cell(1, i + 1).Value = deptHeaders[i];
         StyleAnalyticsHeader(departmentSheet.Range(1, 1, 1, deptHeaders.Length));
         var row = 2;
@@ -693,7 +711,7 @@ public class ExcelPdfService : IExcelPdfService
         if (data.MonthlyPayrollTrend is { Count: > 0 } payroll)
         {
             var payrollSheet = workbook.Worksheets.Add("QuyLuong");
-            var payrollHeaders = new[] { "Kỳ", "Gross", "Net", "Chi phí công ty" };
+            var payrollHeaders = new[] { "Kỳ", "Tổng thu nhập", "Thực lĩnh", "Chi phí công ty" };
             for (var i = 0; i < payrollHeaders.Length; i++) payrollSheet.Cell(1, i + 1).Value = payrollHeaders[i];
             StyleAnalyticsHeader(payrollSheet.Range(1, 1, 1, payrollHeaders.Length));
             var rr = 2;
@@ -718,7 +736,7 @@ public class ExcelPdfService : IExcelPdfService
         int? year, int? month, int? departmentId, DateOnly? fromDate, DateOnly? toDate,
         CancellationToken cancellationToken = default)
     {
-        var analytics = _analyticsService ?? throw new AppException("Dịch vụ Analytics chưa được cấu hình.", 503);
+        var analytics = _analyticsService ?? throw new AppException("Dịch vụ báo cáo phân tích chưa được cấu hình.", 503);
         var data = await analytics.GetDashboardAsync(year, month, departmentId, fromDate, toDate, cancellationToken);
         var company = _settingService is not null
             ? await _settingService.GetAsync<Models.CompanyProfileSettings>(SettingKeys.CompanyProfile, cancellationToken)
@@ -730,6 +748,7 @@ public class ExcelPdfService : IExcelPdfService
             page.DefaultTextStyle(x => x.FontFamily("Arial").FontSize(9));
             page.Header().Column(col =>
             {
+                ComposeLogo(col, company);
                 col.Item().Text(company.CompanyName).Bold().FontSize(12).FontColor("#3370FF");
                 col.Item().Text("BÁO CÁO & PHÂN TÍCH NHÂN SỰ").Bold().FontSize(15);
                 col.Item().Text($"Kỳ báo cáo: {data.PeriodStartDate:dd/MM/yyyy} – {data.PeriodEndDate:dd/MM/yyyy}").FontColor("#646A73");
@@ -737,8 +756,8 @@ public class ExcelPdfService : IExcelPdfService
             page.Content().PaddingTop(12).Column(col =>
             {
                 col.Spacing(10);
-                col.Item().Text($"Headcount đầu kỳ: {data.Kpis.HeadcountAtPeriodStart:N0}   |   Cuối kỳ: {data.Kpis.TotalEmployees:N0}   |   Tuyển mới: {data.Kpis.NewHiresThisMonth:N0}   |   Nghỉ việc: {data.Kpis.ResignationsInPeriod:N0}   |   Turnover: {data.Kpis.TurnoverRate:N1}%").Bold();
-                col.Item().Text($"Nghỉ phép có lương: {data.LeaveSummary?.PaidLeaveDays ?? 0m:N1} ngày   |   Nghỉ không lương/vắng: {data.LeaveSummary?.UnpaidLeaveDays ?? 0m:N1} ngày   |   OT: {data.OvertimeSummary?.TotalOvertimeHours ?? 0m:N1} giờ   |   Vắng: {data.AttendanceBreakdown.AbsenceRatePercent:N2}%");
+                col.Item().Text($"Số nhân sự đầu kỳ: {data.Kpis.HeadcountAtPeriodStart:N0}   |   Cuối kỳ: {data.Kpis.TotalEmployees:N0}   |   Tuyển mới: {data.Kpis.NewHiresThisMonth:N0}   |   Nghỉ việc: {data.Kpis.ResignationsInPeriod:N0}   |   Tỷ lệ nghỉ việc: {data.Kpis.TurnoverRate:N1}%").Bold();
+                col.Item().Text($"Nghỉ phép có lương: {data.LeaveSummary?.PaidLeaveDays ?? 0m:N1} ngày   |   Nghỉ không lương/vắng: {data.LeaveSummary?.UnpaidLeaveDays ?? 0m:N1} ngày   |   Làm thêm giờ: {data.OvertimeSummary?.TotalOvertimeHours ?? 0m:N1} giờ   |   Vắng: {data.AttendanceBreakdown.AbsenceRatePercent:N2}%");
                 var showPayrollColumns = data.DepartmentDetails?.Any(d => d.PayrollGross.HasValue) == true;
                 col.Item().Table(table =>
                 {
@@ -752,12 +771,12 @@ public class ExcelPdfService : IExcelPdfService
                     });
                     table.Header(header =>
                     {
-                        AnalyticsPdfCell(header.Cell(), "Phòng ban", true); AnalyticsPdfCell(header.Cell(), "HC", true);
+                        AnalyticsPdfCell(header.Cell(), "Phòng ban", true); AnalyticsPdfCell(header.Cell(), "Số NS", true);
                         AnalyticsPdfCell(header.Cell(), "Tuyển", true); AnalyticsPdfCell(header.Cell(), "Nghỉ", true);
                         AnalyticsPdfCell(header.Cell(), "Có mặt", true); AnalyticsPdfCell(header.Cell(), "Phép", true);
-                        AnalyticsPdfCell(header.Cell(), "Vắng", true); AnalyticsPdfCell(header.Cell(), "OT giờ", true);
+                        AnalyticsPdfCell(header.Cell(), "Vắng", true); AnalyticsPdfCell(header.Cell(), "Làm thêm (giờ)", true);
                         if (showPayrollColumns)
-                        { AnalyticsPdfCell(header.Cell(), "Gross", true); AnalyticsPdfCell(header.Cell(), "Net", true); AnalyticsPdfCell(header.Cell(), "Employer cost", true); }
+                        { AnalyticsPdfCell(header.Cell(), "Tổng thu nhập", true); AnalyticsPdfCell(header.Cell(), "Thực lĩnh", true); AnalyticsPdfCell(header.Cell(), "Chi phí công ty", true); }
                     });
                     foreach (var department in data.DepartmentDetails ?? Array.Empty<AnalyticsDepartmentReportDto>())
                     {
@@ -778,7 +797,7 @@ public class ExcelPdfService : IExcelPdfService
                     }
                 });
                 if (data.MonthlyPayrollTrend is { Count: > 0 } payroll)
-                    col.Item().Text("Quỹ lương đã phát hành: " + string.Join(" · ", payroll.Select(p => $"{p.MonthLabel}: Gross {p.TotalGrossSalary:N0}, Net {p.TotalNetSalary:N0}"))).FontSize(8);
+                    col.Item().Text("Quỹ lương đã phát hành: " + string.Join(" · ", payroll.Select(p => $"{p.MonthLabel}: Tổng thu nhập {p.TotalGrossSalary:N0}, Thực lĩnh {p.TotalNetSalary:N0}"))).FontSize(8);
             });
             page.Footer().AlignCenter().Text(text =>
             {
@@ -805,5 +824,12 @@ public class ExcelPdfService : IExcelPdfService
         if (isHeader) container = container.Background("#3370FF");
         var text = container.Text(value);
         if (isHeader) text.Bold().FontColor(Colors.White);
+    }
+
+    private void ComposeLogo(ColumnDescriptor col, CompanyProfileSettings company)
+    {
+        if (_env is null) return;
+        var logo = ImageFiles.TryRead(company.LogoUrl, _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot"));
+        if (logo is not null) col.Item().PaddingBottom(4).Height(36).AlignLeft().Image(logo).FitArea();
     }
 }

@@ -311,7 +311,7 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
                         toolName,
                         "Đã chặn tra cứu lương trong nhóm công khai...",
                         "policy",
-                        new { blocked = true, message = "Thông tin lương là dữ liệu bảo mật, vui lòng nhắn riêng với Trợ lý AI để tra cứu." });
+                        new { blocked = true, message = "Thông tin lương là dữ liệu bảo mật, vui lòng hỏi ở màn Trợ lý AI để tra cứu." });
                 }
                 var month = GetInt(args, "month");
                 var year = GetInt(args, "year");
@@ -467,7 +467,7 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
                             NetChangePercent = pctChange,
                             Flags = new[]
                             {
-                                netSwing ? "Biến động Net > 20%" : null,
+                                netSwing ? "Biến động thực lĩnh > 20%" : null,
                                 highOt ? "OT cao (>= 20h)" : null,
                                 lowWork ? "Thiếu công (> 3 ngày)" : null
                             }.Where(x => x is not null)
@@ -490,7 +490,7 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
             case "DraftApprovalRequest":
             {
                 if (string.Equals(executionMode, "ReadOnly", StringComparison.OrdinalIgnoreCase))
-                    throw new AppException("Hệ thống AI đang ở chế độ Chỉ đọc (ReadOnly), không thể soạn thảo đơn.");
+                    throw new AppException("Hệ thống AI đang ở chế độ Chỉ đọc, không thể soạn thảo đơn.");
 
                 var empId = _currentUser.EmployeeId ?? throw new ForbiddenException("Tài khoản chưa liên kết hồ sơ nhân viên.");
                 var requestType = GetString(args, "requestType") ?? "General";
@@ -574,7 +574,7 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
                 if (string.Equals(executionMode, "ReadOnly", StringComparison.OrdinalIgnoreCase))
                     throw new AppException("Hệ thống AI đang ở chế độ Chỉ đọc.");
 
-                var requestId = GetInt(args, "requestId") ?? throw new AppException("Thiếu requestId.");
+                var requestId = GetInt(args, "requestId") ?? throw new AppException("Thiếu mã đơn.");
                 var action = GetString(args, "action") ?? "Approve";
                 var comment = GetString(args, "comment") ?? "";
 
@@ -646,7 +646,7 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
                     .Include(e => e.Department)
                     .Include(e => e.User)
                     .FirstOrDefaultAsync(e => e.Id == targetEmpId, cancellationToken)
-                    ?? throw new NotFoundException($"Không tìm thấy nhân viên Id = {targetEmpId}.");
+                    ?? throw new NotFoundException($"Không tìm thấy nhân viên mã {targetEmpId}.");
 
                 if (emp.User is null || !emp.User.IsActive)
                     throw new AppException($"Nhân viên {emp.FullName} chưa có tài khoản hoạt động để nhận tin nhắn.");
@@ -744,7 +744,7 @@ public class HrmAgentToolRegistry : IHrmAgentToolRegistry
             }
 
             default:
-                throw new AppException($"Tool '{toolName}' không tồn tại.");
+                throw new AppException($"Chức năng '{toolName}' không tồn tại.");
         }
     }
 

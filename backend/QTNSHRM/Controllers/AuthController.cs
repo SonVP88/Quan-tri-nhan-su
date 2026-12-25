@@ -40,7 +40,7 @@ public class AuthController : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await _authService.RefreshTokenAsync(request, cancellationToken);
-        return Ok(ApiResponse<AuthResponse>.Ok(result, "Làm mới token thành công."));
+        return Ok(ApiResponse<AuthResponse>.Ok(result, "Gia hạn phiên đăng nhập thành công."));
     }
 
     [HttpGet("me")]
@@ -66,7 +66,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("admin-reset-password/{userId:int}")]
-    [RequirePermission(Permissions.EmployeesManage)]
+    [RequireAnyPermission(Permissions.EmployeesManage, Permissions.SystemRolesManage)]
     public async Task<ActionResult<ApiResponse<AdminResetPasswordResponse>>> AdminResetPassword(
         int userId,
         CancellationToken cancellationToken)

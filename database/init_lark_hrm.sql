@@ -705,16 +705,16 @@ GO
 DECLARE @Today       DATE = CAST(GETDATE() AS DATE);
 DECLARE @CurrentYear INT  = YEAR(@Today);
 DECLARE @CurrentMonth INT = MONTH(@Today);
--- BCrypt hash placeholder for 'Admin@123' (cost factor 11)
-DECLARE @DefaultPasswordHash NVARCHAR(255) = N'$2a$11$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
+-- BCrypt hash for 'Admin@123' (cost factor 11)
+DECLARE @DefaultPasswordHash NVARCHAR(255) = N'$2a$11$2mQnLKCcBdVsJ7vy7se9deX4K6OmtQOC5jnHyJxiHMCQKdIVm23RK';
 
 -- 6.1 Seed 9 Roles
 SET IDENTITY_INSERT dbo.Roles ON;
 INSERT INTO dbo.Roles (Id, RoleCode, RoleName, Description, DataScope)
 VALUES
-    (1, N'SuperAdmin', N'Quản trị viên hệ thống',       N'Toàn quyền cấu hình hệ thống và phân quyền', N'All'),
-    (2, N'HR',         N'Nhân sự (HR)',                 N'Quản lý hồ sơ nhân sự, hợp đồng, tuyển dụng, nghỉ phép', N'All'),
-    (3, N'CB',         N'Chuyên viên C&B',              N'Quản lý chấm công, bảng lương, BHXH và thuế TNCN', N'All'),
+    (1, N'SuperAdmin', N'Quản trị viên cao nhất',       N'Toàn quyền cấu hình hệ thống và phân quyền', N'All'),
+    (2, N'HR',         N'Nhân sự',                      N'Quản lý hồ sơ nhân sự, hợp đồng, tuyển dụng, nghỉ phép', N'All'),
+    (3, N'CB',         N'Lương & Phúc lợi',             N'Quản lý chấm công, bảng lương, BHXH và thuế TNCN', N'All'),
     (4, N'Manager',    N'Quản lý trực tiếp',            N'Phê duyệt đơn từ và quản lý nhân sự thuộc bộ phận', N'DepartmentSubtree'),
     (5, N'Employee',   N'Nhân viên',                    N'Xem thông tin cá nhân, chấm công, gửi đơn từ, xem phiếu lương', N'Self'),
     (6, N'Director',   N'Giám đốc',                     N'Phê duyệt đơn từ, xem phân tích và phê duyệt bảng lương', N'All'),
@@ -726,16 +726,16 @@ SET IDENTITY_INSERT dbo.Roles OFF;
 -- 6.2 Seed 3-Level Department Tree (Org Chart)
 -- Level 1: Ban Giám đốc
 -- Level 2: Khối Công nghệ, Khối Vận hành
--- Level 3: Team Backend, Team Frontend, Team HR
+-- Level 3: Nhóm Backend, Nhóm Frontend, Nhóm Nhân sự
 SET IDENTITY_INSERT dbo.Departments ON;
 INSERT INTO dbo.Departments (Id, DepartmentCode, DepartmentName, ParentId, Level, SortOrder)
 VALUES
     (1, N'BOD',  N'Ban Giám đốc',   NULL, 1, 1),
     (2, N'TECH', N'Khối Công nghệ', 1,    2, 1),
     (3, N'OPS',  N'Khối Vận hành',  1,    2, 2),
-    (4, N'BE',   N'Team Backend',   2,    3, 1),
-    (5, N'FE',   N'Team Frontend',  2,    3, 2),
-    (6, N'HR',   N'Team HR',        3,    3, 1);
+    (4, N'BE',   N'Nhóm Backend',   2,    3, 1),
+    (5, N'FE',   N'Nhóm Frontend',  2,    3, 2),
+    (6, N'HR',   N'Nhóm Nhân sự',   3,    3, 1);
 SET IDENTITY_INSERT dbo.Departments OFF;
 
 -- 6.3 Seed Positions
@@ -746,7 +746,7 @@ VALUES
     (2, N'CTO',       N'Giám đốc Công nghệ',          2, 9),
     (3, N'COO',       N'Giám đốc Vận hành',           3, 9),
     (4, N'HR_MGR',    N'Trưởng phòng Nhân sự',        6, 7),
-    (5, N'CB_SPEC',   N'Chuyên viên C&B',             6, 5),
+    (5, N'CB_SPEC',   N'Chuyên viên Lương & Phúc lợi', 6, 5),
     (6, N'TECH_LEAD', N'Trưởng nhóm Backend',         4, 7),
     (7, N'SR_BE',     N'Lập trình viên Backend Senior', 4, 6),
     (8, N'JR_BE',     N'Lập trình viên Backend Junior', 4, 3),

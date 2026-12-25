@@ -105,7 +105,15 @@ export class AuthService {
     const currentRole = this.userRole();
     if (!currentRole) return false;
     if (currentRole === 'SuperAdmin') return true;
-    return roles.includes(currentRole);
+    const mine = this._currentUser()?.roles ?? [currentRole];
+    return mine.some((r) => roles.includes(r));
+  }
+
+  /** Được xem lương của người khác; khớp với quy tắc phía máy chủ. */
+  canSeeSalaries(): boolean {
+    if (this.userRole() === 'SuperAdmin') return true;
+    return !this.permissions().includes('employees.hide_salary')
+      && ['employees.manage', 'contracts.view', 'payroll.manage', 'payroll.pay', 'payroll.approve'].some((p) => this.hasPermission(p));
   }
 
   hasPermission(permission: string): boolean {

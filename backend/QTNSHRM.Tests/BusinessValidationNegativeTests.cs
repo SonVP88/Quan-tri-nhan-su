@@ -27,9 +27,6 @@ public class BusinessValidationNegativeTests
     private static AttendanceService CreateAttendanceService(QTNSHRM.Context.QTNSHRMDbContext ctx, FakeCurrentUserProvider user)
         => new(ctx, user);
 
-    private static AttendancePeriodService CreateAttendancePeriodService(QTNSHRM.Context.QTNSHRMDbContext ctx, FakeCurrentUserProvider user)
-        => new(ctx, user);
-
     private static ProbationReviewService CreateProbationService(QTNSHRM.Context.QTNSHRMDbContext ctx, FakeCurrentUserProvider user)
         => new(ctx, user);
 

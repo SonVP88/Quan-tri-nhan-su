@@ -5,6 +5,7 @@ import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/auth.model';
 import {
   ContractItem,
+  RenewContractPayload,
   Department,
   DepartmentTree,
   Employee360,
@@ -50,16 +51,27 @@ export class CoreHrService {
     search?: string;
     departmentId?: number | null;
     status?: string;
+    sortBy?: string;
+    sortDesc?: boolean;
   }): Observable<ApiResponse<PagedResult<EmployeeListItem>>> {
-    let params = new HttpParams()
+    const params = this.employeeFilter(query)
       .set('page', String(query.page ?? 1))
       .set('pageSize', String(query.pageSize ?? 10));
 
-    if (query.search?.trim()) params = params.set('search', query.search.trim());
-    if (query.departmentId) params = params.set('departmentId', String(query.departmentId));
-    if (query.status) params = params.set('status', query.status);
-
     return this.http.get<ApiResponse<PagedResult<EmployeeListItem>>>(`${this.baseUrl}/employees`, { params });
+  }
+
+  exportEmployees(query: { search?: string; departmentId?: number | null; status?: string; sortBy?: string; sortDesc?: boolean }): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/employees/export`, { params: this.employeeFilter(query), responseType: 'blob' });
+  }
+
+  private employeeFilter(q: { search?: string; departmentId?: number | null; status?: string; sortBy?: string; sortDesc?: boolean }): HttpParams {
+    let params = new HttpParams();
+    if (q.search?.trim()) params = params.set('search', q.search.trim());
+    if (q.departmentId) params = params.set('departmentId', String(q.departmentId));
+    if (q.status) params = params.set('status', q.status);
+    if (q.sortBy) params = params.set('sortBy', q.sortBy).set('sortDesc', String(!!q.sortDesc));
+    return params;
   }
 
   getEmployee360(id: number): Observable<ApiResponse<Employee360>> {
@@ -97,10 +109,6 @@ export class CoreHrService {
     return this.http.put<ApiResponse<Employee360>>(`${this.baseUrl}/employees/${id}/checklist`, {
       onboardingChecklistJson
     });
-  }
-
-  getEmployeeAssets(employeeId: number): Observable<ApiResponse<EmployeeAssetItem[]>> {
-    return this.http.get<ApiResponse<EmployeeAssetItem[]>>(`${this.baseUrl}/employees/${employeeId}/assets`);
   }
 
   createEmployeeAsset(employeeId: number, payload: Record<string, unknown>): Observable<ApiResponse<EmployeeAssetItem>> {
@@ -142,8 +150,20 @@ export class CoreHrService {
     });
   }
 
+  exportContracts(query: { search?: string; status?: string; expiringDays?: number }): Observable<Blob> {
+    let params = new HttpParams();
+    if (query.search?.trim()) params = params.set('search', query.search.trim());
+    if (query.status) params = params.set('status', query.status);
+    if (query.expiringDays) params = params.set('expiringDays', String(query.expiringDays));
+    return this.http.get(`${this.baseUrl}/contracts/export`, { params, responseType: 'blob' });
+  }
+
   createContract(payload: Record<string, unknown>): Observable<ApiResponse<ContractItem>> {
     return this.http.post<ApiResponse<ContractItem>>(`${this.baseUrl}/contracts`, payload);
+  }
+
+  renewContract(contractId: number, payload: RenewContractPayload): Observable<ApiResponse<ContractItem>> {
+    return this.http.post<ApiResponse<ContractItem>>(`${this.baseUrl}/contracts/${contractId}/renew`, payload);
   }
 
   uploadContractPdf(contractId: number, file: File): Observable<ApiResponse<ContractItem>> {

@@ -2,7 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Calculator, CheckCircle2, Eye, LucideAngularModule, Plus, Send, SendHorizonal } from 'lucide-angular';
+import { Calculator, CheckCircle2, Eye, LucideAngularModule, LucideIconData, Plus, Send, SendHorizonal } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { PayrollService } from '../../core/services/payroll.service';
 import { TaxPolicyService } from '../../core/services/tax-policy.service';
@@ -16,11 +16,14 @@ import {
   LarkModalComponent,
   LarkSkeletonComponent
 } from '../../shared/lark-ui';
+import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
+import { ConfirmService } from '../../core/services/confirm.service';
 
 @Component({
   selector: 'app-payroll-periods',
   standalone: true,
   imports: [
+    VnDatePipe,
     CommonModule,
     FormsModule,
     RouterLink,
@@ -37,7 +40,7 @@ import {
       <!-- Header -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Quản lý Kỳ lương (Payroll Periods)</h1>
+          <h1 class="text-[18px] font-semibold text-lark-text">Quản lý Kỳ lương</h1>
           <p class="text-[13px] text-lark-subtext mt-0.5">
             Quy trình: Kế toán lập và tính lương → Giám đốc phê duyệt → Kế toán xác nhận chi trả và phát hành phiếu lương
           </p>
@@ -50,6 +53,25 @@ import {
         }
       </div>
 
+      <!-- Filters -->
+      @if (periods().length > 0) {
+        <div class="flex flex-wrap items-center gap-2" data-testid="period-filters">
+          <select [ngModel]="yearFilter()" (ngModelChange)="yearFilter.set($event)" aria-label="Lọc theo năm" class="px-3 border border-lark-border">
+            <option [ngValue]="null">Tất cả các năm</option>
+            @for (y of years(); track y) {
+              <option [ngValue]="y">Năm {{ y }}</option>
+            }
+          </select>
+          <select [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)" aria-label="Lọc theo trạng thái" class="px-3 border border-lark-border">
+            <option value="">Tất cả trạng thái</option>
+            @for (s of statuses(); track s) {
+              <option [value]="s">{{ s }}</option>
+            }
+          </select>
+          <span class="text-[12.5px] text-lark-muted">{{ visiblePeriods().length }}/{{ periods().length }} kỳ</span>
+        </div>
+      }
+
       <!-- Periods Table -->
       <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
         @if (loading()) {
@@ -61,6 +83,11 @@ import {
             [actionLabel]="canManagePayroll() ? 'Tạo kỳ lương mới' : ''"
             (actionClick)="openCreateModal()"
           ></lark-empty-state>
+        } @else if (visiblePeriods().length === 0) {
+          <lark-empty-state
+            title="Không có kỳ lương phù hợp"
+            description="Thử đổi năm hoặc trạng thái ở bộ lọc phía trên."
+          ></lark-empty-state>
         } @else {
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse">
@@ -70,21 +97,24 @@ import {
                   <th class="py-3 px-4">Thời gian</th>
                   <th class="py-3 px-4 text-right">Công chuẩn</th>
                   <th class="py-3 px-4 text-right">Số nhân viên</th>
-                  <th class="py-3 px-4 text-right">Tổng quỹ lương (Net)</th>
+                  <th class="py-3 px-4 text-right">Tổng quỹ lương</th>
                   <th class="py-3 px-4">Trạng thái</th>
                   <th class="py-3 px-4 text-right">Quy trình xử lý</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-lark-border">
-                @for (p of periods(); track p.id) {
-                  <tr class="h-[56px] hover:bg-[#F7F8FA] transition-colors">
+                @for (p of visiblePeriods(); track p.id) {
+                  <tr class="h-[56px] hover:bg-[#F7F8FA] transition-colors" [ngClass]="isCurrent(p) ? 'bg-lark-light/40' : ''">
                     <td class="py-2.5 px-4">
                       <a [routerLink]="['/payroll/periods', p.id]" class="font-semibold text-lark-primary hover:underline">
                         Tháng {{ p.month }}/{{ p.year }}
                       </a>
+                      @if (isCurrent(p)) {
+                        <span class="ml-1.5 text-[11px] font-medium text-lark-primary">Kỳ hiện tại</span>
+                      }
                       <div class="text-[11.5px] text-lark-muted">{{ p.periodCode }}</div>
                     </td>
-                    <td class="py-2.5 px-4 text-lark-subtext">{{ p.startDate }} → {{ p.endDate }}</td>
+                    <td class="py-2.5 px-4 text-lark-subtext">{{ p.startDate | vnDate }} → {{ p.endDate | vnDate }}</td>
                     <td class="py-2.5 px-4 text-right tabular-nums">{{ p.standardWorkDays }}</td>
                     <td class="py-2.5 px-4 text-right tabular-nums font-medium">{{ p.payslipCount }}</td>
                     <td class="py-2.5 px-4 text-right tabular-nums font-semibold text-lark-text">
@@ -94,54 +124,37 @@ import {
                       <lark-badge [variant]="statusVariant(p.status)">{{ statusLabel(p.status) }}</lark-badge>
                     </td>
                     <td class="py-2.5 px-4 text-right">
-                      <div class="inline-flex items-center gap-2">
-                        @if (canManagePayroll() && (p.status === 'Draft' || p.status === 'Calculated')) {
+                      <div class="inline-flex items-center gap-1.5">
+                        @if (canManagePayroll() && p.status === 'Calculated') {
                           <button
                             type="button"
                             (click)="calculate(p.id)"
-                            class="h-[30px] px-2.5 rounded-[6px] bg-lark-light text-lark-primary hover:bg-lark-primary hover:text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
+                            class="w-[32px] h-[32px] rounded-[6px] text-lark-subtext hover:bg-lark-rowHover hover:text-lark-primary inline-flex items-center justify-center transition-colors"
+                            title="Tính lại"
+                            [attr.aria-label]="'Tính lại kỳ ' + p.month + '/' + p.year"
                           >
-                            <lucide-icon [img]="CalcIcon" class="w-3.5 h-3.5"></lucide-icon>
-                            {{ p.status === 'Calculated' ? 'Tính lại' : 'Tính lương' }}
+                            <lucide-icon [img]="CalcIcon" class="w-4 h-4"></lucide-icon>
                           </button>
                         }
-                        @if (canManagePayroll() && p.status === 'Calculated' && p.payslipCount > 0) {
+                        @if (mainAction(p); as a) {
                           <button
                             type="button"
-                            (click)="submitForApproval(p.id)"
-                            class="h-[30px] px-2.5 rounded-[6px] bg-lark-primary text-white hover:bg-lark-hover text-[12px] font-medium inline-flex items-center gap-1"
+                            (click)="runAction(a.kind, p)"
+                            [ngClass]="isDue(p) ? 'bg-lark-primary text-white hover:bg-lark-hover' : 'border border-lark-border text-lark-text hover:bg-lark-rowHover'"
+                            class="h-[32px] px-3 rounded-[6px] text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                           >
-                            <lucide-icon [img]="SubmitIcon" class="w-3.5 h-3.5"></lucide-icon>
-                            Trình duyệt
+                            <lucide-icon [img]="a.icon" class="w-3.5 h-3.5"></lucide-icon>
+                            {{ a.label }}
                           </button>
-                        }
-                        @if (canApprovePayroll() && p.status === 'PendingApproval') {
-                          <button
-                            type="button"
-                            (click)="approvePeriod(p.id)"
-                            class="h-[30px] px-2.5 rounded-[6px] bg-[#00B42A] text-white hover:opacity-90 text-[12px] font-medium inline-flex items-center gap-1"
+                        } @else {
+                          <a
+                            [routerLink]="['/payroll/periods', p.id]"
+                            class="h-[32px] px-3 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[12.5px] font-medium text-lark-text inline-flex items-center gap-1.5 whitespace-nowrap"
                           >
-                            <lucide-icon [img]="ApproveIcon" class="w-3.5 h-3.5"></lucide-icon>
-                            Phê duyệt
-                          </button>
+                            <lucide-icon [img]="EyeIcon" class="w-3.5 h-3.5"></lucide-icon>
+                            Xem bảng lương
+                          </a>
                         }
-                        @if (canManagePayroll() && (p.status === 'Approved' || p.status === 'Locked')) {
-                          <button
-                            type="button"
-                            (click)="confirmPublishId.set(p.id)"
-                            class="h-[30px] px-2.5 rounded-[6px] bg-lark-success text-white hover:opacity-90 text-[12px] font-medium inline-flex items-center gap-1"
-                          >
-                            <lucide-icon [img]="SendIcon" class="w-3.5 h-3.5"></lucide-icon>
-                            Xác nhận đã chi trả
-                          </button>
-                        }
-                        <a
-                          [routerLink]="['/payroll/periods', p.id]"
-                          class="h-[30px] px-2.5 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[12px] font-medium text-lark-text inline-flex items-center gap-1"
-                        >
-                          <lucide-icon [img]="EyeIcon" class="w-3.5 h-3.5"></lucide-icon>
-                          Bảng lương
-                        </a>
                       </div>
                     </td>
                   </tr>
@@ -173,8 +186,8 @@ import {
           <div>
             <label class="block font-medium mb-1">Loại kỳ lương</label>
             <select [(ngModel)]="newPeriodType" class="w-full px-3 border border-lark-border">
-              <option value="Monthly">Lương tháng (Monthly)</option>
-              <option value="Bonus">Kỳ thưởng / Tháng 13 (Bonus)</option>
+              <option value="Monthly">Lương tháng</option>
+              <option value="Bonus">Kỳ thưởng / Tháng 13</option>
             </select>
           </div>
           <div>
@@ -206,6 +219,7 @@ export class PayrollPeriodsComponent implements OnInit {
   private readonly authService = inject(AuthService);
   private readonly toastService = inject(ToastService);
   private readonly router = inject(Router);
+  private readonly confirmService = inject(ConfirmService);
 
   readonly PlusIcon = Plus;
   readonly CalcIcon = Calculator;
@@ -215,12 +229,26 @@ export class PayrollPeriodsComponent implements OnInit {
   readonly EyeIcon = Eye;
 
   readonly canManagePayroll = computed(() => this.authService.hasPermission('payroll.manage'));
+  readonly canPayPayroll = computed(() => this.authService.hasPermission('payroll.pay'));
   readonly canApprovePayroll = computed(() => this.authService.hasPermission('payroll.approve'));
 
   readonly periods = signal<PayrollPeriodItem[]>([]);
   readonly loading = signal(true);
   readonly showCreateModal = signal(false);
   readonly confirmPublishId = signal<number | null>(null);
+
+  private readonly today = new Date();
+  readonly yearFilter = signal<number | null>(null);
+  readonly statusFilter = signal('');
+  readonly years = computed(() => [...new Set(this.periods().map((p) => p.year))].sort((a, b) => b - a));
+  readonly statuses = computed(() => [...new Set(this.periods().map((p) => this.statusLabel(p.status)))]);
+  /** Kỳ hiện tại đứng đầu, sau đó từ mới đến cũ. */
+  readonly visiblePeriods = computed(() =>
+    this.periods()
+      .filter((p) => (this.yearFilter() === null || p.year === this.yearFilter()) &&
+        (!this.statusFilter() || this.statusLabel(p.status) === this.statusFilter()))
+      .sort((a, b) => Number(this.isCurrent(b)) - Number(this.isCurrent(a)) || b.year - a.year || b.month - a.month)
+  );
 
   newMonth = new Date().getMonth() + 1;
   newYear = new Date().getFullYear();
@@ -241,7 +269,12 @@ export class PayrollPeriodsComponent implements OnInit {
     this.payrollService.getPeriods().subscribe({
       next: (res) => {
         this.loading.set(false);
-        if (res.success) this.periods.set(res.data);
+        if (res.success) {
+          const firstLoad = this.periods().length === 0;
+          this.periods.set(res.data);
+          const year = this.today.getFullYear();
+          if (firstLoad && res.data.some((p) => p.year === year)) this.yearFilter.set(year);
+        }
       },
       error: () => this.loading.set(false)
     });
@@ -270,6 +303,46 @@ export class PayrollPeriodsComponent implements OnInit {
       },
       error: (err) => this.toastService.show('Lỗi', err?.error?.message || 'Không thể tính lương.', 'danger')
     });
+  }
+
+  isCurrent(p: PayrollPeriodItem): boolean {
+    return p.year === this.today.getFullYear() && p.month === this.today.getMonth() + 1;
+  }
+
+  /** Nút chỉ tô đậm khi kỳ đã đến hạn xử lý, tránh bấm nhầm kỳ tương lai. */
+  isDue(p: PayrollPeriodItem): boolean {
+    return p.year * 12 + p.month <= this.today.getFullYear() * 12 + this.today.getMonth() + 1;
+  }
+
+  mainAction(p: PayrollPeriodItem): { kind: 'calculate' | 'submit' | 'approve' | 'publish'; label: string; icon: LucideIconData } | null {
+    if (this.canManagePayroll()) {
+      if (p.status === 'Draft' || (p.status === 'Calculated' && p.payslipCount === 0)) {
+        return { kind: 'calculate', label: 'Tính lương', icon: this.CalcIcon };
+      }
+      if (p.status === 'Calculated') return { kind: 'submit', label: 'Trình duyệt', icon: this.SubmitIcon };
+    }
+    if (this.canPayPayroll() && (p.status === 'Approved' || p.status === 'Locked')) {
+      return { kind: 'publish', label: 'Xác nhận đã chi trả', icon: this.SendIcon };
+    }
+    if (this.canApprovePayroll() && p.status === 'PendingApproval') {
+      return { kind: 'approve', label: 'Phê duyệt', icon: this.ApproveIcon };
+    }
+    return null;
+  }
+
+  async runAction(kind: 'calculate' | 'submit' | 'approve' | 'publish', p: PayrollPeriodItem): Promise<void> {
+    if (kind === 'calculate') return this.calculate(p.id);
+    if (kind === 'publish') return this.confirmPublishId.set(p.id);
+    const name = `kỳ lương tháng ${p.month}/${p.year}`;
+    const total = `${p.payslipCount} nhân viên, tổng thực lĩnh ${p.totalNetSalary.toLocaleString('vi-VN')} ₫`;
+    const ok = await this.confirmService.ask(
+      kind === 'submit'
+        ? { title: `Trình duyệt ${name}?`, message: `${total}. Sau khi trình, bảng lương chờ Giám đốc phê duyệt.`, confirmLabel: 'Trình duyệt' }
+        : { title: `Phê duyệt ${name}?`, message: `${total}.`, confirmLabel: 'Phê duyệt' }
+    );
+    if (!ok) return;
+    if (kind === 'submit') this.submitForApproval(p.id);
+    else this.approvePeriod(p.id);
   }
 
   submitForApproval(periodId: number): void {

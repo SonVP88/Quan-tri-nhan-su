@@ -23,7 +23,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpGet("periods")]
-    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollApprove)]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollApprove, Permissions.PayrollPay)]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<PayrollPeriodDto>>>> GetPeriods(CancellationToken cancellationToken)
     {
         var data = await _payrollService.GetPeriodsAsync(cancellationToken);
@@ -41,7 +41,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpGet("periods/{periodId:int}/payslips")]
-    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollApprove)]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollApprove, Permissions.PayrollPay)]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<PayslipDto>>>> GetPayslipsByPeriod(
         int periodId,
         CancellationToken cancellationToken)
@@ -124,7 +124,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpPost("{periodId:int}/publish")]
-    [RequirePermission(Permissions.PayrollManage)]
+    [RequirePermission(Permissions.PayrollPay)]
     public async Task<ActionResult<ApiResponse<PayrollPeriodDto>>> Publish(
         int periodId,
         CancellationToken cancellationToken)
@@ -142,7 +142,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpGet("periods/{periodId:int}/export-excel")]
-    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollApprove)]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollApprove, Permissions.PayrollPay)]
     public async Task<IActionResult> ExportExcel(int periodId, CancellationToken cancellationToken)
     {
         var bytes = await _excelPdfService.ExportPayrollExcelAsync(periodId, cancellationToken);
@@ -151,7 +151,7 @@ public class PayrollController : ControllerBase
 
     [HttpGet("{periodId:int}/export-bank-transfer")]
     [HttpGet("periods/{periodId:int}/export-bank-transfer")]
-    [RequirePermission(Permissions.PayrollManage)]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollPay)]
     public async Task<IActionResult> ExportBankTransfer(int periodId, CancellationToken cancellationToken)
     {
         var bytes = await _excelPdfService.ExportBankTransferExcelAsync(periodId, cancellationToken);
@@ -179,12 +179,12 @@ public class PayrollController : ControllerBase
     }
 
     [HttpGet("periods/{periodId:int}/precheck")]
-    [RequirePermission(Permissions.PayrollManage)]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollPay)]
     public async Task<IActionResult> PreFlightCheck(int periodId, CancellationToken cancellationToken)
         => Ok(ApiResponse<PreFlightCheckResult>.Ok(await _taxPolicyService.PreFlightCheckAsync(periodId, cancellationToken)));
 
     [HttpGet("periods/{periodId:int}/adjustments")]
-    [RequirePermission(Permissions.PayrollManage)]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollPay)]
     public async Task<IActionResult> GetAdjustments(int periodId, CancellationToken cancellationToken)
         => Ok(ApiResponse<object>.Ok(await _taxPolicyService.GetAdjustmentsAsync(periodId, cancellationToken)));
 
@@ -202,17 +202,17 @@ public class PayrollController : ControllerBase
     }
 
     [HttpPost("periods/{periodId:int}/emergency-unlock")]
-    [Authorize(Roles = "SuperAdmin")]
+    [RequirePermission(Permissions.PayrollApprove)]
     public async Task<IActionResult> EmergencyUnlock(int periodId, [FromBody] EmergencyUnlockRequest req, CancellationToken cancellationToken)
         => Ok(ApiResponse<object>.Ok(await _taxPolicyService.EmergencyUnlockAsync(periodId, req.Reason, cancellationToken), "Đã mở khóa khẩn cấp kỳ lương."));
 
     [HttpPost("periods/{periodId:int}/tax-filed")]
-    [RequirePermission(Permissions.PayrollManage)]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollPay)]
     public async Task<IActionResult> MarkTaxFiled(int periodId, [FromBody] MarkTaxFiledRequest? req, CancellationToken cancellationToken)
         => Ok(ApiResponse<object>.Ok(await _taxPolicyService.MarkTaxFiledAsync(periodId, req?.PaymentReference, cancellationToken), "Đã chốt kê khai thuế."));
 
     [HttpGet("periods/{periodId:int}/export/tax-declaration")]
-    [RequirePermission(Permissions.PayrollManage)]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollPay)]
     public async Task<IActionResult> ExportTaxDeclaration(int periodId, CancellationToken cancellationToken)
     {
         var bytes = await _taxPolicyService.ExportTaxDeclarationExcelAsync(periodId, cancellationToken);
@@ -220,7 +220,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpGet("periods/{periodId:int}/export/insurance-summary")]
-    [RequirePermission(Permissions.PayrollManage)]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollPay)]
     public async Task<IActionResult> ExportInsuranceSummary(int periodId, CancellationToken cancellationToken)
     {
         var bytes = await _taxPolicyService.ExportInsuranceSummaryExcelAsync(periodId, cancellationToken);
@@ -228,7 +228,7 @@ public class PayrollController : ControllerBase
     }
 
     [HttpGet("periods/{periodId:int}/export/bank-transfer")]
-    [RequirePermission(Permissions.PayrollManage)]
+    [RequireAnyPermission(Permissions.PayrollManage, Permissions.PayrollPay)]
     public async Task<IActionResult> ExportAccountingBankTransfer(int periodId, CancellationToken cancellationToken)
     {
         var bytes = await _taxPolicyService.ExportBankTransferExcelAsync(periodId, cancellationToken);

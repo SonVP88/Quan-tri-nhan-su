@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using QTNSHRM.Context;
+using QTNSHRM.Common;
 using QTNSHRM.Data;
+using QTNSHRM.Models;
 
 namespace QTNSHRM.Services;
 
@@ -14,6 +16,10 @@ public interface IOnboardingOkrService
 {
     Task EnsureSchemaAsync();
     Task<object> TriggerLifecycleWorkflowAsync(int employeeId, string workflowType, int triggeredByUserId);
+    Task<int> CreateChecklistAsync(int employeeId, string workflowType, int? triggeredByUserId, DateOnly anchorDate, string? note = null, CancellationToken ct = default);
+    Task<int> StartOnboardingForNewHireAsync(int employeeId, int? triggeredByUserId, CancellationToken ct = default);
+    Task<int> CountOpenAsync(int employeeId, string workflowType, CancellationToken ct = default);
+    Task CancelOpenChecklistAsync(int employeeId, string workflowType, CancellationToken ct = default);
     Task<List<object>> GetLifecycleTasksAsync(int? employeeId, string? workflowType);
     Task<object> ToggleLifecycleTaskAsync(int id, bool isCompleted);
     Task<List<object>> GetOkrsAsync(string? cycle, int? ownerUserId, int? probationReviewId);
@@ -26,10 +32,12 @@ public interface IOnboardingOkrService
 public class OnboardingOkrService : IOnboardingOkrService
 {
     private readonly QTNSHRMDbContext _db;
+    private readonly ISystemSettingService? _settings;
 
-    public OnboardingOkrService(QTNSHRMDbContext db)
+    public OnboardingOkrService(QTNSHRMDbContext db, ISystemSettingService? settings = null)
     {
         _db = db;
+        _settings = settings;
     }
 
     public async Task EnsureSchemaAsync()
@@ -87,6 +95,11 @@ BEGIN
 END
 ");
 
+        await SeedHistory.RunOnceAsync(_db, "SampleOkr", SeedSampleOkrAsync);
+    }
+
+    private async Task SeedSampleOkrAsync()
+    {
         if (!await _db.OkrObjectives.AnyAsync())
         {
             var firstUser = await _db.Users.OrderBy(u => u.Id).FirstOrDefaultAsync();
@@ -96,7 +109,7 @@ END
                 var obj = new OkrObjective
                 {
                     Title = "Hoàn thành mục tiêu thử việc & bàn giao hệ thống HRM",
-                    Description = "Mục tiêu trọng tâm gắn kết giữa đánh giá thử việc, công việc hàng ngày và OKR quý.",
+                    Description = "Mục tiêu trọng tâm gắn kết giữa đánh giá thử việc, công việc hàng ngày và mục tiêu quý.",
                     OwnerUserId = firstUser.Id,
                     Cycle = "Q4-2026",
                     Progress = 50m,
@@ -116,82 +129,162 @@ END
 
     public async Task<object> TriggerLifecycleWorkflowAsync(int employeeId, string workflowType, int triggeredByUserId)
     {
-        var emp = await _db.Employees.FirstOrDefaultAsync(e => e.Id == employeeId)
-            ?? throw new KeyNotFoundException("Không tìm thấy nhân viên.");
+        var emp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Id == employeeId)
+            ?? throw new NotFoundException("Không tìm thấy nhân viên.");
+        var type = NormalizeType(workflowType);
+        var open = await CountOpenAsync(emp.Id, type);
+        if (open > 0)
+            throw new AppException($"{emp.FullName} đang có {open} việc {(type == "Onboarding" ? "nhận việc" : "nghỉ việc")} chưa xong. Hãy hoàn thành trước khi tạo lại.", 409);
 
-        var normalizedType = string.Equals(workflowType, "Offboarding", StringComparison.OrdinalIgnoreCase)
-            ? "Offboarding"
-            : "Onboarding";
+        var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
+        var anchor = type == "Onboarding" ? (emp.HireDate > today ? emp.HireDate : today) : emp.TerminationDate ?? today;
+        var created = await CreateChecklistAsync(emp.Id, type, triggeredByUserId, anchor);
+        return new { employeeId = emp.Id, employeeName = emp.FullName, workflowType = type, createdCount = created };
+    }
 
-        var hrUserId = await _db.Users
-            .Where(u => u.IsActive && (u.Role.RoleCode == "HR" || u.Role.RoleCode == "SuperAdmin"))
-            .Select(u => (int?)u.Id)
-            .FirstOrDefaultAsync() ?? triggeredByUserId;
+    private static string NormalizeType(string? workflowType) =>
+        string.Equals(workflowType, "Offboarding", StringComparison.OrdinalIgnoreCase) ? "Offboarding" : "Onboarding";
 
-        var empUserId = await _db.Users
-            .Where(u => u.EmployeeId == emp.Id)
-            .Select(u => (int?)u.Id)
-            .FirstOrDefaultAsync() ?? triggeredByUserId;
-        var templates = normalizedType == "Onboarding"
-            ? new (string Title, string Category, int? Assignee, int DaysOffset)[]
-            {
-                ($"[Onboarding] Cấp phát laptop & tài khoản email cho {emp.FullName}", "IT", hrUserId, 1),
-                ($"[Onboarding] Hoàn thiện hồ sơ nhân sự & hợp đồng - {emp.FullName}", "HR", hrUserId, 3),
-                ($"[Onboarding] Đào tạo hội nhập văn hóa & nội quy - {emp.FullName}", "HR", empUserId, 5),
-                ($"[Onboarding] Thiết lập mục tiêu thử việc & OKR 60 ngày - {emp.FullName}", "Manager", empUserId, 7)
-            }
-            : new (string Title, string Category, int? Assignee, int DaysOffset)[]
-            {
-                ($"[Offboarding] Bàn giao công việc, mã nguồn & tài liệu - {emp.FullName}", "Manager", empUserId, 3),
-                ($"[Offboarding] Thu hồi thiết bị, thẻ từ & khóa tài khoản IT - {emp.FullName}", "IT", hrUserId, 5),
-                ($"[Offboarding] Chốt công, phép tồn & quyết toán lương - {emp.FullName}", "HR", hrUserId, 6),
-                ($"[Offboarding] Thực hiện Exit Interview - {emp.FullName}", "HR", hrUserId, 7)
-            };
+    private IQueryable<LifecycleChecklistTask> OpenTasks(int employeeId, string workflowType) =>
+        _db.LifecycleChecklistTasks.Where(t => t.EmployeeId == employeeId && t.WorkflowType == workflowType && !t.IsCompleted
+            && !_db.WorkTasks.Any(w => w.Id == t.WorkTaskId && (w.Status == "Done" || w.Status == "Cancelled")));
 
-        var createdTasks = new List<LifecycleChecklistTask>();
+    public Task<int> CountOpenAsync(int employeeId, string workflowType, CancellationToken ct = default) =>
+        OpenTasks(employeeId, workflowType).CountAsync(ct);
+
+    public async Task CancelOpenChecklistAsync(int employeeId, string workflowType, CancellationToken ct = default)
+    {
+        var items = await OpenTasks(employeeId, workflowType).ToListAsync(ct);
+        var taskIds = items.Where(i => i.WorkTaskId.HasValue).Select(i => i.WorkTaskId!.Value).ToList();
+        foreach (var task in await _db.WorkTasks.Where(w => taskIds.Contains(w.Id)).ToListAsync(ct))
+        {
+            task.Status = "Cancelled";
+            task.UpdatedAt = DateTime.UtcNow;
+        }
+        _db.LifecycleChecklistTasks.RemoveRange(items);
+        await _db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Tạo việc nhận việc khi thêm hồ sơ mới. Bỏ qua người đã vào làm quá 30 ngày (nhập lại hồ sơ cũ).
+    /// </summary>
+    public async Task<int> StartOnboardingForNewHireAsync(int employeeId, int? triggeredByUserId, CancellationToken ct = default)
+    {
+        var rules = await GetRulesAsync(ct);
+        if (!rules.AutoOnboardingChecklist) return 0;
+        var emp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Id == employeeId, ct);
+        var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
+        if (emp is null || emp.Status == "Resigned" || emp.HireDate < today.AddDays(-30)) return 0;
+        return await CreateChecklistAsync(employeeId, "Onboarding", triggeredByUserId, emp.HireDate, null, ct);
+    }
+
+    private async Task<AutomationRulesSettings> GetRulesAsync(CancellationToken ct) => _settings is null
+        ? new AutomationRulesSettings()
+        : await _settings.GetAsync<AutomationRulesSettings>(SettingKeys.AutomationRules, ct);
+
+    /// <summary>
+    /// Tạo việc theo mẫu trong cấu hình và giao đúng người. Trả về 0 nếu nhân viên đã có danh sách chưa xong.
+    /// </summary>
+    public async Task<int> CreateChecklistAsync(int employeeId, string workflowType, int? triggeredByUserId, DateOnly anchorDate, string? note = null, CancellationToken ct = default)
+    {
+        var type = NormalizeType(workflowType);
+        if (await CountOpenAsync(employeeId, type, ct) > 0) return 0;
+
+        var emp = await _db.Employees.AsNoTracking().Include(e => e.Department).FirstOrDefaultAsync(e => e.Id == employeeId, ct)
+            ?? throw new NotFoundException("Không tìm thấy nhân viên.");
+        var rules = await GetRulesAsync(ct);
+        var templates = rules.LifecycleTemplates.Where(t => t.WorkflowType == type && !string.IsNullOrWhiteSpace(t.Title)).ToList();
+        if (templates.Count == 0) return 0;
+
+        var users = await _db.Users.AsNoTracking()
+            .Where(u => u.IsActive)
+            .Select(u => new { u.Id, u.EmployeeId, u.Role.RoleCode, Extra = u.ExtraRoles.Where(x => x.Role.IsActive).Select(x => x.Role.RoleCode).ToList() })
+            .OrderBy(u => u.Id)
+            .ToListAsync(ct);
+        var ownUserId = users.FirstOrDefault(u => u.EmployeeId == emp.Id)?.Id;
+        int? ByRole(params string[] codes) => codes
+            .Select(c => users.FirstOrDefault(u => (u.RoleCode == c || u.Extra.Contains(c)) && u.EmployeeId != emp.Id)?.Id)
+            .FirstOrDefault(id => id.HasValue);
+        int? ByEmployee(int? id) => id.HasValue && id != emp.Id ? users.FirstOrDefault(u => u.EmployeeId == id)?.Id : null;
+
+        var hrUserId = ByRole("HR", "SuperAdmin");
+        var managerUserId = ByEmployee(emp.ManagerId) ?? ByEmployee(emp.Department?.ManagerId) ?? hrUserId;
+        int? Resolve(string role) => role switch
+        {
+            "Employee" => ownUserId ?? managerUserId,
+            "Manager" => managerUserId,
+            "IT" => ByRole("ITAdmin", "SuperAdmin") ?? hrUserId,
+            "CB" => ByRole("CB", "Accountant") ?? hrUserId,
+            _ => hrUserId
+        };
+
+        var createdBy = users.Any(u => u.Id == triggeredByUserId) ? triggeredByUserId!.Value : hrUserId ?? ownUserId;
+        if (createdBy is null) return 0;
+
+        var tomorrow = DateOnly.FromDateTime(VietnamTimeHelper.Now()).AddDays(1);
+        var label = type == "Onboarding" ? "Nhận việc" : "Nghỉ việc";
+        var now = DateTime.UtcNow;
+        var pairs = new List<(LifecycleChecklistTask Item, WorkTask Task)>();
         foreach (var tpl in templates)
         {
-            var workTask = new WorkTask
+            var dueDate = anchorDate.AddDays(tpl.DueDays);
+            if (dueDate < tomorrow) dueDate = tomorrow;
+            // 17:30 giờ Việt Nam
+            var dueUtc = DateTime.SpecifyKind(dueDate.ToDateTime(new TimeOnly(10, 30)), DateTimeKind.Utc);
+            var assignee = Resolve(tpl.AssigneeRole);
+            var title = $"[{label}] {tpl.Title} - {emp.FullName}";
+            var description = $"Tự động tạo từ quy trình {label.ToLowerInvariant()} của {emp.EmployeeCode} - {emp.FullName}.";
+            if (!string.IsNullOrWhiteSpace(note) && tpl.AssigneeRole is ("Employee" or "Manager"))
+                description += $" Nội dung bàn giao: {note.Trim()}";
+
+            var task = new WorkTask
             {
-                Title = tpl.Title,
-                Description = $"Tự động tạo từ quy trình {normalizedType} cho nhân viên {emp.EmployeeCode} - {emp.FullName}",
-                AssigneeId = tpl.Assignee,
-                CreatedBy = triggeredByUserId,
+                Title = title.Length > 300 ? title[..300] : title,
+                Description = description,
+                AssigneeId = assignee,
+                CreatedBy = createdBy.Value,
                 Status = "Todo",
                 TaskType = "Task",
                 Priority = "High",
-                Source = normalizedType,
-                DueDate = DateTime.UtcNow.AddDays(tpl.DaysOffset),
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
+                Source = type,
+                DueDate = dueUtc,
+                CreatedAt = now,
+                UpdatedAt = now
             };
-            _db.WorkTasks.Add(workTask);
-            await _db.SaveChangesAsync();
-
-            var item = new LifecycleChecklistTask
+            _db.WorkTasks.Add(task);
+            pairs.Add((new LifecycleChecklistTask
             {
                 EmployeeId = emp.Id,
-                WorkflowType = normalizedType,
-                Title = tpl.Title,
-                Category = tpl.Category,
-                AssigneeUserId = tpl.Assignee,
-                WorkTaskId = workTask.Id,
-                IsCompleted = false,
-                DueDate = workTask.DueDate,
-                CreatedAt = DateTime.UtcNow
-            };
-            _db.LifecycleChecklistTasks.Add(item);
-            createdTasks.Add(item);
+                WorkflowType = type,
+                Title = task.Title,
+                Category = tpl.AssigneeRole,
+                AssigneeUserId = assignee,
+                DueDate = dueUtc,
+                CreatedAt = now
+            }, task));
         }
+        await _db.SaveChangesAsync(ct);
 
-        await _db.SaveChangesAsync();
-        return new
+        foreach (var (item, task) in pairs)
         {
-            employeeId = emp.Id,
-            employeeName = emp.FullName,
-            workflowType = normalizedType,
-            createdCount = createdTasks.Count
-        };
+            item.WorkTaskId = task.Id;
+            _db.LifecycleChecklistTasks.Add(item);
+        }
+        foreach (var group in pairs.Where(p => p.Task.AssigneeId.HasValue && p.Task.AssigneeId != triggeredByUserId).GroupBy(p => p.Task.AssigneeId!.Value))
+        {
+            _db.Notifications.Add(new Notification
+            {
+                UserId = group.Key,
+                Title = $"Việc mới: {label.ToLowerInvariant()} của {emp.FullName}",
+                Message = $"Bạn được giao {group.Count()} việc trong quy trình {label.ToLowerInvariant()} của {emp.FullName}.",
+                Type = "Task",
+                ReferenceId = group.First().Task.Id,
+                ActionUrl = "/tasks",
+                CreatedAt = now
+            });
+        }
+        await _db.SaveChangesAsync(ct);
+        return pairs.Count;
     }
 
     public async Task<List<object>> GetLifecycleTasksAsync(int? employeeId, string? workflowType)
@@ -201,6 +294,17 @@ END
         if (!string.IsNullOrWhiteSpace(workflowType)) query = query.Where(t => t.WorkflowType == workflowType);
 
         var rows = await query.OrderByDescending(t => t.Id).Take(100).ToListAsync();
+        // Việc có thể được hoàn thành ở màn hình Công việc, nên lấy trạng thái từ đó.
+        var taskIds = rows.Where(r => r.WorkTaskId.HasValue).Select(r => r.WorkTaskId!.Value).ToList();
+        var taskMap = await _db.WorkTasks.AsNoTracking()
+            .Where(w => taskIds.Contains(w.Id))
+            .ToDictionaryAsync(w => w.Id, w => new { Done = w.Status == "Done", w.CompletedAt });
+        foreach (var r in rows)
+        {
+            if (!r.WorkTaskId.HasValue || !taskMap.TryGetValue(r.WorkTaskId.Value, out var linked)) continue;
+            r.IsCompleted = linked.Done;
+            r.CompletedAt = linked.Done ? linked.CompletedAt ?? r.CompletedAt : null;
+        }
         var empIds = rows.Select(r => r.EmployeeId).Distinct().ToList();
         var empMap = await _db.Employees.AsNoTracking()
             .Where(e => empIds.Contains(e.Id))
@@ -234,7 +338,7 @@ END
     public async Task<object> ToggleLifecycleTaskAsync(int id, bool isCompleted)
     {
         var item = await _db.LifecycleChecklistTasks.FirstOrDefaultAsync(t => t.Id == id)
-            ?? throw new KeyNotFoundException("Không tìm thấy bước quy trình.");
+            ?? throw new NotFoundException("Không tìm thấy bước quy trình.");
 
         item.IsCompleted = isCompleted;
         item.CompletedAt = isCompleted ? DateTime.UtcNow : null;
@@ -306,7 +410,7 @@ END
     public async Task<object> CreateOkrAsync(CreateOkrRequest req, int currentUserId)
     {
         if (string.IsNullOrWhiteSpace(req.Title))
-            throw new ArgumentException("Tiêu đề OKR không được để trống.");
+            throw new ArgumentException("Tiêu đề mục tiêu không được để trống.");
 
         var obj = new OkrObjective
         {
@@ -347,7 +451,7 @@ END
     public async Task<object> UpdateKeyResultProgressAsync(int keyResultId, decimal currentValue)
     {
         var kr = await _db.OkrKeyResults.FirstOrDefaultAsync(k => k.Id == keyResultId)
-            ?? throw new KeyNotFoundException("Không tìm thấy Key Result.");
+            ?? throw new KeyNotFoundException("Không tìm thấy kết quả then chốt.");
 
         kr.CurrentValue = currentValue < 0 ? 0 : currentValue;
         kr.UpdatedAt = DateTime.UtcNow;
@@ -362,7 +466,7 @@ END
     public async Task DeleteOkrAsync(int objectiveId)
     {
         var obj = await _db.OkrObjectives.FirstOrDefaultAsync(o => o.Id == objectiveId)
-            ?? throw new KeyNotFoundException("Không tìm thấy OKR.");
+            ?? throw new KeyNotFoundException("Không tìm thấy mục tiêu.");
         _db.OkrObjectives.Remove(obj);
         await _db.SaveChangesAsync();
     }

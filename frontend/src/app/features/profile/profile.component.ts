@@ -10,13 +10,16 @@ import { SelfServiceService } from '../../core/services/self-service.service';
 import { EmployeeDocumentItem, ProfileChangePayload, SelfProfileItem } from '../../core/models/self-service.model';
 import { ToastService } from '../../core/services/toast.service';
 import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
+import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
+import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
+import { ConfirmService } from '../../core/services/confirm.service';
 
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent],
+  imports: [StatusTranslatePipe, VnDatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent],
   template: `
-    <div class="max-w-4xl mx-auto space-y-5">
+    <div class="space-y-5">
       <div>
         <h1 class="text-[18px] font-semibold text-lark-text">Hồ sơ cá nhân</h1>
         <p class="text-[13px] text-lark-subtext mt-0.5">
@@ -57,7 +60,7 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
               <h2 class="text-[16px] font-semibold text-lark-text truncate">{{ user()?.fullName }}</h2>
               <p class="text-[12.5px] text-lark-subtext truncate">{{ user()?.positionName || user()?.roleName }}</p>
               <div class="mt-1.5">
-                <lark-badge variant="info">{{ user()?.role }}</lark-badge>
+                <lark-badge variant="info">{{ user()?.roleName }}</lark-badge>
               </div>
             </div>
           </div>
@@ -133,8 +136,8 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
             <div class="space-y-3 text-[13px]">
               <p class="text-lark-subtext">
-                Hệ thống sẽ trích xuất đặc trưng khuôn mặt 128 chiều để đối chiếu khi bạn chấm công bằng camera.
-                Khuôn mặt chỉ được chụp trực tiếp qua camera, không hỗ trợ tải ảnh lên.
+                Hệ thống sẽ trích xuất đặc trưng khuôn mặt 128 chiều để đối chiếu khi bạn chấm công bằng máy ảnh.
+                Khuôn mặt chỉ được chụp trực tiếp qua máy ảnh, không hỗ trợ tải ảnh lên.
               </p>
               @if (faceError()) {
                 <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12px]">{{ faceError() }}</div>
@@ -143,13 +146,13 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
                 @if (!cameraActive()) {
                   <lark-button variant="primary" (click)="startCamera()">
                     <lucide-icon [img]="CameraIcon" class="w-4 h-4"></lucide-icon>
-                    Mở Webcam
+                    Mở máy ảnh
                   </lark-button>
                 } @else {
                   <lark-button variant="primary" [loading]="savingFace()" (click)="captureAndSaveFace()">
                     Chụp &amp; Lưu khuôn mặt
                   </lark-button>
-                  <lark-button variant="secondary" (click)="stopCamera()">Tắt camera</lark-button>
+                  <lark-button variant="secondary" (click)="stopCamera()">Tắt máy ảnh</lark-button>
                 }
               </div>
             </div>
@@ -207,7 +210,7 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
           @if (showChangeForm()) {
             <div class="pt-4 border-t border-lark-border space-y-3 text-[13px]">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <p class="text-lark-muted">Hệ thống điền sẵn thông tin hiện tại và chỉ gửi các trường bạn thay đổi cho HR duyệt.</p>
+                <p class="text-lark-muted">Hệ thống điền sẵn thông tin hiện tại và chỉ gửi các trường bạn thay đổi cho Nhân sự duyệt.</p>
                 @if (changedProfileFieldLabels().length > 0) {
                   <span class="px-2.5 py-1 rounded-full bg-lark-light text-lark-primary text-[11.5px] font-medium">
                     Đang thay đổi {{ changedProfileFieldLabels().length }}: {{ changedProfileFieldLabels().join(', ') }}
@@ -260,7 +263,7 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
                 <div class="md:col-span-2"><label class="block font-medium mb-1">Lý do / Ghi chú</label><textarea [(ngModel)]="changeForm.reason" rows="2" class="w-full p-2.5 border border-lark-border rounded-[6px]"></textarea></div>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <lark-button variant="primary" [loading]="savingChange()" [disabled]="changedProfileFieldLabels().length === 0" (click)="submitChangeRequest()">Gửi HR duyệt</lark-button>
+                <lark-button variant="primary" [loading]="savingChange()" [disabled]="changedProfileFieldLabels().length === 0" (click)="submitChangeRequest()">Gửi Nhân sự duyệt</lark-button>
                 <lark-button variant="secondary" (click)="closeChangeForm()">Hủy</lark-button>
               </div>
             </div>
@@ -288,7 +291,7 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
                 <input type="date" [(ngModel)]="documentExpiryDate" class="w-full h-[34px] px-2 text-[12px] border border-lark-border rounded-[6px]" />
               </div>
               <div class="rounded-[6px] bg-lark-canvas px-3 py-2 text-[12px] text-lark-subtext self-end">
-                Tài liệu sau khi gửi sẽ ở trạng thái <strong class="text-lark-text">Chờ HR duyệt</strong> và có thể rút khi chưa được duyệt.
+                Tài liệu sau khi gửi sẽ ở trạng thái <strong class="text-lark-text">Chờ Nhân sự duyệt</strong> và có thể rút khi chưa được duyệt.
               </div>
             </div>
 
@@ -304,7 +307,7 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
               <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="hidden" (change)="onDocumentSelected($event)" />
               <lucide-icon [img]="UploadIcon" class="w-6 h-6 mx-auto text-lark-primary"></lucide-icon>
               <div class="mt-2 text-[13px] font-medium text-lark-text">
-                {{ uploadingDocument() ? 'Đang tải tài liệu lên...' : 'Kéo file vào đây hoặc bấm để chọn' }}
+                {{ uploadingDocument() ? 'Đang tải tài liệu lên...' : 'Kéo tệp vào đây hoặc bấm để chọn' }}
               </div>
               <div class="mt-1 text-[12px] text-lark-muted">Hỗ trợ PDF, JPG, PNG · tối đa 10 MB</div>
             </label>
@@ -320,14 +323,14 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
                     <div class="min-w-0">
                       <div class="font-medium text-lark-text truncate">{{ doc.fileName }}</div>
                       <div class="text-lark-muted">
-                        {{ doc.documentType }} · Tải lên {{ doc.uploadedAt | date:'dd/MM/yyyy HH:mm' }}
-                        @if (doc.expiryDate) { · HSD: {{ doc.expiryDate }} }
+                        {{ doc.documentType | statusTranslate: 'DOC_TYPE' }} · Tải lên {{ doc.uploadedAt | date:'dd/MM/yyyy HH:mm' }}
+                        @if (doc.expiryDate) { · HSD: {{ doc.expiryDate | vnDate }} }
                       </div>
                       @if (doc.reviewedByName) {
                         <div class="text-[11.5px] text-lark-subtext">Người duyệt: {{ doc.reviewedByName }}</div>
                       }
                       @if (doc.reviewNote) {
-                        <div class="mt-1 text-[11.5px] text-lark-subtext">Ghi chú HR: {{ doc.reviewNote }}</div>
+                        <div class="mt-1 text-[11.5px] text-lark-subtext">Ghi chú Nhân sự: {{ doc.reviewNote }}</div>
                       }
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
@@ -356,8 +359,8 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
               @for (c of p.contracts; track c.id) {
                 <div class="flex items-center justify-between gap-3 p-2.5 rounded-[6px] border border-lark-border text-[12.5px]">
                   <div>
-                    <div class="font-medium text-lark-text">{{ c.contractNumber }} · {{ c.contractType }}</div>
-                    <div class="text-lark-muted">{{ c.startDate }} – {{ c.endDate || 'Không xác định' }} · {{ c.status }}</div>
+                    <div class="font-medium text-lark-text">{{ c.contractNumber }} · {{ c.contractType | statusTranslate:'CONTRACT_TYPE' }}</div>
+                    <div class="text-lark-muted">{{ c.startDate | vnDate }} – {{ (c.endDate || 'Không xác định') | vnDate }} · {{ c.status | statusTranslate:'CONTRACT_STATUS' }}</div>
                   </div>
                   @if (c.hasFile) {
                     <button type="button" class="text-lark-primary text-[12px] font-medium" (click)="downloadContract(c.id, c.contractNumber)">Tải hợp đồng</button>
@@ -375,6 +378,7 @@ import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
   `
 })
 export class ProfileComponent implements OnInit, OnDestroy {
+  private readonly confirmService = inject(ConfirmService);
   private readonly authService = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly coreHrService = inject(CoreHrService);
@@ -566,7 +570,7 @@ export class ProfileComponent implements OnInit, OnDestroy {
     const dependentsJson = this.serializeDependents();
     if (dependentsJson !== this.dependentsInitialJson) payload['dependentsJson'] = dependentsJson;
     if (Object.keys(payload).length === 0) {
-      this.toastService.show('Chưa có thay đổi', 'Chỉnh sửa ít nhất một thông tin trước khi gửi HR.', 'warning');
+      this.toastService.show('Chưa có thay đổi', 'Chỉnh sửa ít nhất một thông tin trước khi gửi Nhân sự.', 'warning');
       return;
     }
     payload['reason'] = this.changeForm.reason.trim() || null;
@@ -577,7 +581,7 @@ export class ProfileComponent implements OnInit, OnDestroy {
         if (res.success) {
           this.showChangeForm.set(false);
           this.resetChangeForm(this.selfProfile());
-          this.toastService.show('Đã gửi HR', res.message, 'success');
+          this.toastService.show('Đã gửi Nhân sự', res.message, 'success');
         }
       },
       error: (err) => {
@@ -707,8 +711,14 @@ export class ProfileComponent implements OnInit, OnDestroy {
     return days >= 0 && days <= 30;
   }
 
-  withdrawDocument(doc: EmployeeDocumentItem): void {
-    if (!confirm(`Rút tài liệu "${doc.fileName}" khỏi danh sách chờ duyệt?`)) return;
+  async withdrawDocument(doc: EmployeeDocumentItem): Promise<void> {
+    const ok = await this.confirmService.ask({
+      title: 'Rút tài liệu?',
+      message: `Tài liệu "${doc.fileName}" sẽ được rút khỏi danh sách chờ duyệt.`,
+      confirmLabel: 'Rút tài liệu',
+      danger: true
+    });
+    if (!ok) return;
     this.selfService.withdrawDocument(doc.id).subscribe({
       next: (res) => {
         if (res.success) {
@@ -753,7 +763,7 @@ export class ProfileComponent implements OnInit, OnDestroy {
       });
     } catch {
       this.cameraActive.set(false);
-      this.faceError.set('Không thể truy cập Webcam. Vui lòng cấp quyền camera cho trình duyệt.');
+      this.faceError.set('Không thể truy cập máy ảnh. Vui lòng cấp quyền máy ảnh cho trình duyệt.');
     }
   }
 

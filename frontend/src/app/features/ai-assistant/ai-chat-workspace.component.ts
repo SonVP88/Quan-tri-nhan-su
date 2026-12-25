@@ -17,13 +17,9 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import {
-  BookOpen,
-  Check,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Copy,
-  ImagePlus,
   Loader2,
   LucideAngularModule,
   Mic,
@@ -32,8 +28,7 @@ import {
   SendHorizontal,
   Sparkles,
   Wrench,
-  X,
-  XCircle
+  X
 } from 'lucide-angular';
 import {
   AiActionCard,
@@ -49,6 +44,7 @@ import { ChatSignalRService } from '../../core/services/chat-signalr.service';
 import { ToastService } from '../../core/services/toast.service';
 import { EmployeeListItem } from '../../core/models/core-hr.model';
 import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
+import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 
 interface AiSkillDef {
   code: string;
@@ -62,10 +58,10 @@ const ALL_SKILLS: AiSkillDef[] = [
   { code: 'nghi-phep', label: '/nghi-phep', description: 'Soạn đơn xin nghỉ phép & kiểm tra phép tồn', templateText: '/nghi-phep Tôi muốn xin nghỉ phép ' },
   { code: 'hoan-ung', label: '/hoan-ung', description: 'Đọc hóa đơn & tạo đề nghị hoàn ứng chi phí', templateText: '/hoan-ung Tạo đề nghị hoàn ứng cho hóa đơn này ' },
   { code: 'tra-luong', label: '/tra-luong', description: 'Giải thích chi tiết phiếu lương, BHXH & thuế TNCN', templateText: '/tra-luong Giải thích chi tiết phiếu lương gần nhất của tôi' },
-  { code: 'duyet-don', label: '/duyet-don', description: 'Xem & xử lý nhanh các đơn đang chờ bạn duyệt', templateText: '/duyet-don Liệt kê các đơn đang chờ tôi duyệt', roles: ['SuperAdmin', 'HR', 'Manager'] },
-  { code: 'soat-luong', label: '/soat-luong', description: 'Đối soát biến động lương, OT & công bất thường', templateText: '/soat-luong Rà soát bảng lương tháng này giúp tôi', roles: ['SuperAdmin', 'HR', 'CB'] },
-  { code: 'nhac-viec', label: '/nhac-viec', description: 'Soạn thông báo nhắc việc gửi nhân viên', templateText: '/nhac-viec Nhắc nhân viên ', roles: ['SuperAdmin', 'HR', 'Manager'] },
-  { code: 'giao-viec', label: '/giao-viec', description: 'Giao công việc (Task) mới cho nhân viên kèm hạn chót', templateText: '/giao-viec Giao việc cho @' },
+  { code: 'duyet-don', label: '/duyet-don', description: 'Xem & xử lý nhanh các đơn đang chờ bạn duyệt', templateText: '/duyet-don Liệt kê các đơn đang chờ tôi duyệt', roles: ['HR', 'Manager', 'Director'] },
+  { code: 'soat-luong', label: '/soat-luong', description: 'Đối soát biến động lương, làm thêm giờ & công bất thường', templateText: '/soat-luong Rà soát bảng lương tháng này giúp tôi', roles: ['CB', 'Accountant', 'Director'] },
+  { code: 'nhac-viec', label: '/nhac-viec', description: 'Soạn thông báo nhắc việc gửi nhân viên', templateText: '/nhac-viec Nhắc nhân viên ', roles: ['HR', 'Manager', 'Director'] },
+  { code: 'giao-viec', label: '/giao-viec', description: 'Giao công việc mới cho nhân viên kèm hạn chót', templateText: '/giao-viec Giao việc cho @' },
   { code: 'hoi-quy-che', label: '/hoi-quy-che', description: 'Tra cứu quy chế, chính sách & lịch nghỉ lễ', templateText: '/hoi-quy-che Quy định về ' }
 ];
 
@@ -218,7 +214,7 @@ const ALL_SKILLS: AiSkillDef[] = [
                     } @else if (msg.actionStatus === 'Confirmed' && card.type === 'CreateTask') {
                       <div class="pt-1">
                         <a routerLink="/tasks" class="text-[12px] font-medium text-lark-primary hover:underline">
-                          Mở Lark Tasks →
+                          Mở công việc →
                         </a>
                       </div>
                     }
@@ -233,7 +229,7 @@ const ALL_SKILLS: AiSkillDef[] = [
                     class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11.5px] text-lark-muted hover:text-lark-text hover:bg-lark-canvas transition-colors"
                   >
                     <lucide-icon [img]="CopyIcon" class="w-3 h-3"></lucide-icon>
-                    Copy
+                    Sao chép
                   </button>
                   @for (q of followUpSuggestions(msg); track $index) {
                     <button
@@ -428,6 +424,7 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
   private readonly router = inject(Router);
   private readonly toastService = inject(ToastService);
   private readonly sanitizer = inject(DomSanitizer);
+  private readonly roleLabels = new StatusTranslatePipe();
   private readonly confirmedRoomIds = signal<Record<number, number>>({});
 
   @Input() conversationId: number | null = null;
@@ -490,8 +487,8 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
   activeModelBadge(): string {
     const info = this.activeModelInfo();
     const isAgent = !!this.imagePreview() || this.executionMode === 'Agent' || this.selectedSkillCode === 'soat-luong' || this.selectedSkillCode === 'hoan-ung';
-    if (!info) return isAgent ? 'Agent Mode' : 'Chat Mode';
-    if (!info.configured) return 'Chưa cấu hình API Key';
+    if (!info) return isAgent ? 'Chế độ tác vụ' : 'Chế độ hỏi đáp';
+    if (!info.configured) return 'Chưa cấu hình khóa API';
     const model = (isAgent ? info.agentModel : info.chatModel) || info.chatModel || info.agentModel;
     return `${info.providerName} · ${model}`;
   }
@@ -725,14 +722,14 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
             finished = true;
             this.streaming.set(false);
             this.streamingContent.set('');
-            this.toastService.show('Lỗi AI Agent', errMsg, 'danger');
+            this.toastService.show('Lỗi Trợ lý AI', errMsg, 'danger');
           }
         }
       );
     } catch (err: unknown) {
       if (!finished) {
         const msg = err instanceof Error ? err.message : 'Không nhận được phản hồi từ AI.';
-        this.toastService.show('Lỗi AI Agent', msg, 'danger');
+        this.toastService.show('Lỗi Trợ lý AI', msg, 'danger');
       }
     } finally {
       if (this.streaming()) {
@@ -809,7 +806,7 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
 
   copyText(text: string): void {
     navigator.clipboard?.writeText(text);
-    this.toastService.show('Đã sao chép', 'Nội dung đã được copy vào clipboard.', 'info');
+    this.toastService.show('Đã sao chép', 'Nội dung đã được sao chép.', 'info');
   }
 
   followUpSuggestions(msg: AiMessageItem): string[] {
@@ -826,7 +823,7 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
       if (req['startDate']) rows.push({ label: 'Thời gian', value: `${req['startDate']}${req['endDate'] ? ' → ' + req['endDate'] : ''}` });
       if (req['totalAmount']) rows.push({ label: 'Tổng tiền', value: `${Number(req['totalAmount']).toLocaleString('vi-VN')} ₫` });
       const steps = (p['approvalSteps'] as { stepOrder: number; approverName: string; stepRole: string }[]) || [];
-      if (steps.length > 0) rows.push({ label: 'Luồng duyệt dự kiến', value: steps.map((s) => `${s.approverName} (${s.stepRole})`).join(' → ') });
+      if (steps.length > 0) rows.push({ label: 'Luồng duyệt dự kiến', value: steps.map((s) => `${s.approverName} (${this.roleLabels.transform(s.stepRole, 'ROLE')})`).join(' → ') });
     } else if (card.type === 'ApproveOrReject') {
       if (p['requestCode']) rows.push({ label: 'Mã đơn', value: String(p['requestCode']) });
       if (p['action']) rows.push({ label: 'Hành động', value: p['action'] === 'Reject' ? 'Từ chối' : 'Phê duyệt' });

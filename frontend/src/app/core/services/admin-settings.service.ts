@@ -39,7 +39,9 @@ export interface AttendanceRulesSettings {
   allowWfhBypassWifi: boolean;
   standardHoursPerDay: number;
   annualLeaveSeniorityYears: number;
+  leaveCarryOverMode: 'All' | 'Limited' | 'None';
   maxLeaveCarryOverDays: number;
+  carryOverExpiry: 'Never' | 'Date';
   carryOverExpireMonthDay: string;
   holidays: HolidayRuleItem[];
 }
@@ -69,6 +71,7 @@ export interface ApprovalWorkflowRulesSettings {
   templates: ApprovalTemplateRuleItem[];
   leaveManagerMaxDays: number;
   otManagerMaxHours: number;
+  escalateAfterDays: number;
   businessTripAmountThreshold: number;
   businessTripDaysThreshold: number;
   financeTiers: FinanceTierRule[];
@@ -109,6 +112,8 @@ export interface PayrollRulesSettings {
   personalDeduction: number;
   dependentDeduction: number;
   probationDefaultRate: number;
+  insuranceMinWorkDays: number;
+  netVarianceWarningPercent: number;
   flatTaxThreshold: number;
   flatTaxRate: number;
   otWeekdayRate: number;
@@ -125,6 +130,19 @@ export interface AutomationRulesSettings {
   dailyJobHour: number;
   autoDisableAccountOnResign: boolean;
   forceChangePasswordFirstLogin: boolean;
+  autoOnboardingChecklist: boolean;
+  autoOffboardingOnResign: boolean;
+  autoExpireContracts: boolean;
+  probationDays: number;
+  probationDaysByPosition: { positionId: number; days: number }[];
+  lifecycleTemplates: LifecycleTemplateItem[];
+}
+
+export interface LifecycleTemplateItem {
+  workflowType: 'Onboarding' | 'Offboarding';
+  title: string;
+  assigneeRole: 'Employee' | 'Manager' | 'HR' | 'IT' | 'CB';
+  dueDays: number;
 }
 
 export interface SystemSettingItem {
@@ -142,6 +160,7 @@ export interface PublicSystemSettings {
   faceMatchThreshold: number;
   approvalTemplates: ApprovalTemplateRuleItem[];
   enabledAiSkills?: string[];
+  botName?: string | null;
 }
 
 export interface AdminRoleItem {
@@ -153,6 +172,22 @@ export interface AdminRoleItem {
   dataScope: 'All' | 'DepartmentSubtree' | 'Self' | string;
   isActive: boolean;
 }
+
+export interface AccountItem {
+  userId: number;
+  email: string;
+  fullName: string;
+  employeeCode?: string | null;
+  departmentName?: string | null;
+  positionName?: string | null;
+  isActive: boolean;
+  roleIds: number[];
+  roleNames: string[];
+  isManager: boolean;
+  isSuperAdmin: boolean;
+  canEdit: boolean;
+}
+export interface AssignableRole { id: number; roleCode: string; roleName: string; description?: string | null; }
 
 @Injectable({ providedIn: 'root' })
 export class AdminSettingsService {
@@ -173,6 +208,14 @@ export class AdminSettingsService {
 
   testSmtp(toEmail: string): Observable<ApiResponse<unknown>> {
     return this.http.post<ApiResponse<unknown>>(`${this.baseUrl}/test-smtp`, { toEmail });
+  }
+
+  getAccounts(): Observable<ApiResponse<{ accounts: AccountItem[]; roles: AssignableRole[] }>> {
+    return this.http.get<ApiResponse<{ accounts: AccountItem[]; roles: AssignableRole[] }>>(`${environment.apiUrl}/admin/accounts`);
+  }
+
+  updateAccountRoles(userId: number, roleIds: number[]): Observable<ApiResponse<AccountItem>> {
+    return this.http.put<ApiResponse<AccountItem>>(`${environment.apiUrl}/admin/accounts/${userId}/roles`, { roleIds });
   }
 
   getRoles(): Observable<ApiResponse<AdminRoleItem[]>> {

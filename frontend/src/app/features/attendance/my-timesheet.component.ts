@@ -139,7 +139,7 @@ interface CalendarDayCell {
 
         <div class="bg-lark-surface border border-lark-border rounded-[10px] p-4">
           <div class="flex items-center justify-between">
-            <div class="text-[12px] text-lark-muted">Tổng giờ tăng ca (OT)</div>
+            <div class="text-[12px] text-lark-muted">Tổng giờ tăng ca</div>
             <span class="w-2 h-2 rounded-full bg-lark-primary"></span>
           </div>
           <div class="text-[22px] font-bold text-lark-primary mt-1 tabular-nums">
@@ -189,7 +189,7 @@ interface CalendarDayCell {
 
       <!-- Legend -->
       <div class="bg-lark-surface border border-lark-border rounded-[10px] px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] text-lark-subtext">
-        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-lark-success"></span> Đủ công / WFH</span>
+        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-lark-success"></span> Đủ công / Làm từ xa</span>
         <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-lark-warning"></span> Đi muộn / Về sớm</span>
         <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-600"></span> Nghỉ phép</span>
         <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-lark-danger"></span> Thiếu công (có thể giải trình)</span>
@@ -526,7 +526,7 @@ export class MyTimesheetComponent implements OnInit {
   statusLabel(status?: string): string {
     switch (status) {
       case 'Present': return 'Đủ công';
-      case 'WFH': return 'Làm từ xa (WFH)';
+      case 'WFH': return 'Làm từ xa';
       case 'Late': return 'Đi muộn';
       case 'EarlyLeave': return 'Về sớm';
       case 'Absent': return 'Vắng mặt';

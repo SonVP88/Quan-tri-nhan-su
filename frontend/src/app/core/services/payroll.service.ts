@@ -57,10 +57,6 @@ export class PayrollService {
     return this.http.post<ApiResponse<PayrollPeriodItem>>(`${this.baseUrl}/${periodId}/reject`, { comment });
   }
 
-  lockPeriod(periodId: number): Observable<ApiResponse<PayrollPeriodItem>> {
-    return this.http.post<ApiResponse<PayrollPeriodItem>>(`${this.baseUrl}/${periodId}/lock`, {});
-  }
-
   publishPeriod(periodId: number): Observable<ApiResponse<PayrollPeriodItem>> {
     return this.http.post<ApiResponse<PayrollPeriodItem>>(`${this.baseUrl}/${periodId}/publish`, {});
   }
@@ -71,10 +67,6 @@ export class PayrollService {
 
   exportPayrollExcel(periodId: number): Observable<Blob> {
     return this.http.get(`${this.baseUrl}/periods/${periodId}/export-excel`, { responseType: 'blob' });
-  }
-
-  exportBankTransferExcel(periodId: number): Observable<Blob> {
-    return this.http.get(`${this.baseUrl}/${periodId}/export-bank-transfer`, { responseType: 'blob' });
   }
 
   submitPayslipFeedback(payslipId: number, message: string, resolve = false): Observable<ApiResponse<PayslipItem>> {

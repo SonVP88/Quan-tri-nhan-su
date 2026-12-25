@@ -64,14 +64,14 @@ public class LlmRouterService : ILlmRouterService
         var settings = await _clientFactory.GetSettingsAsync(cancellationToken);
         var providers = await _clientFactory.GetActiveProvidersAsync(cancellationToken);
         if (providers.Count == 0)
-            throw new AppException("Hệ thống chưa cấu hình API Key cho AI Agent. Vui lòng liên hệ SuperAdmin.", 503);
+            throw new AppException("Hệ thống chưa cấu hình khóa API cho Trợ lý AI. Vui lòng liên hệ Quản trị viên cao nhất.", 503);
 
         var useAgentModel =
             !string.IsNullOrWhiteSpace(imageBase64) ||
             string.Equals(mode, "Agent", StringComparison.OrdinalIgnoreCase) ||
             skillCode is "soat-luong" or "hoan-ung";
 
-        var trimmedHistory = recentMessages.TakeLast(8).ToList();
+        var trimmedHistory = recentMessages.TakeLast(20).ToList();
         var allowedDecls = _toolRegistry.GetAllowedFunctionDeclarations(settings.ExecutionMode, isPublicGroup);
 
         Exception? lastException = null;
@@ -126,7 +126,7 @@ public class LlmRouterService : ILlmRouterService
                     }
                     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                     {
-                        lastException = new TimeoutException($"Model {modelName} phản hồi quá 25 giây.");
+                        lastException = new TimeoutException($"Mô hình {modelName} phản hồi quá 25 giây.");
                         break; // try fallback model immediately
                     }
                     catch (Exception ex) when (IsRateLimitError(ex))
@@ -159,15 +159,15 @@ public class LlmRouterService : ILlmRouterService
                 break;
         }
 
-        var detail = lastException?.Message ?? "Tất cả API Key AI đều đang quá tải hoặc không hợp lệ.";
+        var detail = lastException?.Message ?? "Tất cả khóa API AI đều đang quá tải hoặc không hợp lệ.";
         if (lastException is not null && IsRateLimitError(lastException))
             throw new AppException(_localizer?.Get("Ai.RateLimited") ?? detail, 429);
         if (lastException is not null && IsAuthOrPermissionError(lastException))
             throw new AppException(_localizer?.Get("Ai.InvalidApiKey") ?? detail, 503);
         if (detail.Contains("FREE_TIER_VERIFICATION_REQUIRED", StringComparison.OrdinalIgnoreCase))
-            throw new AppException(_localizer?.Get("Ai.InvalidApiKey") ?? "API Key Gemini hiện tại yêu cầu xác minh Free Tier hoặc đã bị vô hiệu hóa.", 503);
+            throw new AppException(_localizer?.Get("Ai.InvalidApiKey") ?? "Khóa API Gemini hiện tại cần xác minh gói miễn phí hoặc đã bị vô hiệu hóa.", 503);
 
-        throw new AppException($"Không thể kết nối AI Agent sau khi thử dự phòng: {detail}", 503);
+        throw new AppException($"Không thể kết nối Trợ lý AI sau khi thử dự phòng: {detail}", 503);
     }
 
     private async Task<LlmTurnOutcome> ExecuteGeminiAsync(
@@ -367,7 +367,7 @@ public class LlmRouterService : ILlmRouterService
                 var args = JsonSerializer.Deserialize<Dictionary<string, object?>>(fnArgsStr, WebJson)
                     ?? new Dictionary<string, object?>();
 
-                var result = await _toolRegistry.ExecuteToolAsync(fnName, args, executionMode, cancellationToken);
+                var result = await _toolRegistry.ExecuteToolAsync(fnName, args, executionMode, cancellationToken, isPublicGroup);
                 var step = new AiThinkingStepDto(result.ThinkingType, result.ThinkingLabel);
                 thinkingSteps.Add(step);
                 await onThinkingStep(step);

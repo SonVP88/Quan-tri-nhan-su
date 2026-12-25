@@ -174,7 +174,7 @@ export const STATUS_LABELS: Record<string, string> = {
   InProgress: 'Đang làm',
   Review: 'Chờ duyệt',
   Fixed: 'Đã sửa',
-  Testing: 'Đang test',
+  Testing: 'Đang kiểm thử',
   Reopened: 'Mở lại',
   Done: 'Hoàn thành',
   Cancelled: 'Đã huỷ'
@@ -182,7 +182,7 @@ export const STATUS_LABELS: Record<string, string> = {
 
 export const TASK_TYPE_LABELS: Record<string, string> = {
   Task: 'Công việc',
-  Bug: 'Lỗi (Bug)',
+  Bug: 'Lỗi',
   Feature: 'Tính năng',
   Support: 'Hỗ trợ'
 };

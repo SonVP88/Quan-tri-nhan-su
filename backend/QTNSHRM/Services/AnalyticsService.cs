@@ -215,8 +215,9 @@ public class AnalyticsService : IAnalyticsService
 
         // Payroll amounts are restricted to users with payroll permissions and published periods only.
         IReadOnlyList<MonthlyPayrollPointDto>? payrollTrend = null;
-        var canViewPayroll = _currentUser.Role is "SuperAdmin" or "HR" or "CB"
-            || _currentUser.Permissions.Contains(Permissions.PayrollManage, StringComparer.OrdinalIgnoreCase)
+        var canViewPayroll = _currentUser.IsHr()
+            || _currentUser.Has(Permissions.PayrollManage)
+            || _currentUser.Has(Permissions.PayrollPay)
             || _currentUser.Permissions.Contains(Permissions.PayrollApprove, StringComparer.OrdinalIgnoreCase);
         var payrollByDepartment = new Dictionary<int, (decimal Gross, decimal Net, decimal Employer)>();
         if (canViewPayroll)
@@ -293,14 +294,6 @@ public class AnalyticsService : IAnalyticsService
         );
     }
 
-    private static int CountWeekdays(DateOnly start, DateOnly end)
-    {
-        var total = 0;
-        for (var date = start; date <= end; date = date.AddDays(1))
-            if (date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)) total++;
-        return total;
-    }
-
     private async Task<LeaveAnalyticsDto> GetLeaveAnalyticsAsync(
         IReadOnlyCollection<int> scopedEmployeeIds, DateOnly periodStart, DateOnly periodEnd, CancellationToken ct)
     {
@@ -343,9 +336,11 @@ public class AnalyticsService : IAnalyticsService
             }
             catch { /* malformed historic approval payload is excluded from aggregate */ }
         }
-        var remaining = await _dbContext.LeaveBalances.AsNoTracking()
+        var balances = await _dbContext.LeaveBalances.AsNoTracking()
             .Where(b => scopedEmployeeIds.Contains(b.EmployeeId) && b.Year == periodEnd.Year)
-            .SumAsync(b => b.TotalDays + b.CarriedOverDays - b.UsedDays - b.PendingDays, ct);
+            .ToListAsync(ct);
+        var counted = await LeaveMath.CountedCarryAsync(_dbContext, balances, DateOnly.FromDateTime(VietnamTimeHelper.Now()), ct);
+        var remaining = balances.Sum(b => b.TotalDays + counted[b.Id] - b.UsedDays - b.PendingDays);
         return new LeaveAnalyticsDto(paidDays, unpaidDays, pendingCount, remaining);
     }
 
@@ -380,7 +375,7 @@ public class AnalyticsService : IAnalyticsService
     {
         var departments = await _dbContext.Departments.AsNoTracking()
             .Select(d => new { d.Id, d.ParentId }).ToListAsync(ct);
-        if (!departments.Any(d => d.Id == rootId)) throw new NotFoundException($"Không tìm thấy phòng ban Id = {rootId}.");
+        if (!departments.Any(d => d.Id == rootId)) throw new NotFoundException($"Không tìm thấy phòng ban mã {rootId}.");
         var result = new HashSet<int> { rootId };
         var queue = new Queue<int>();
         queue.Enqueue(rootId);

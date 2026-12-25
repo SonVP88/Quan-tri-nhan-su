@@ -36,7 +36,7 @@ import {
   LucideAngularModule,
   LucideIconData
 } from 'lucide-angular';
-import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { TranslateModule } from '@ngx-translate/core';
 import { AuthService } from '../../../core/services/auth.service';
 import { GlobalSearchResult, GlobalSearchService } from '../../../core/services/global-search.service';
 
@@ -70,9 +70,9 @@ const QUICK_ACTIONS: QuickActionDef[] = [
   { key: 'qa_ai', title: 'NAV.AI_ASSISTANT', subtitle: 'AI_AGENT.TITLE', icon: Sparkles, route: '/ai-assistant' },
   { key: 'qa_payslip', title: 'NAV.MY_PAYSLIPS', subtitle: 'PAYROLL.MY_PAYSLIPS_TITLE', icon: Wallet, route: '/payroll/my-payslips' },
   { key: 'qa_emp', title: 'NAV.EMPLOYEES', subtitle: 'CORE_HR.EMPLOYEE_360', icon: Users, route: '/hr/employees', permissions: ['employees.view'] },
-  { key: 'qa_probation', title: 'NAV.PROBATION', subtitle: 'PROBATION.TITLE', icon: UserCheck, route: '/hr/probation', roles: ['Manager', 'HR', 'SuperAdmin'] },
+  { key: 'qa_probation', title: 'NAV.PROBATION', subtitle: 'PROBATION.TITLE', icon: UserCheck, route: '/hr/probation', roles: ['Manager'], permissions: ['employees.manage'] },
   { key: 'qa_org', title: 'NAV.ORG_CHART', subtitle: 'CORE_HR.ORG_CHART_TITLE', icon: Building2, route: '/hr/org-chart' },
-  { key: 'qa_admin', title: 'NAV.ADMIN_SETTINGS', subtitle: 'ADMIN.SETTINGS_TITLE', icon: Settings, route: '/admin/settings', roles: ['SuperAdmin', 'HR'] }
+  { key: 'qa_admin', title: 'NAV.ADMIN_SETTINGS', subtitle: 'ADMIN.SETTINGS_TITLE', icon: Settings, route: '/admin/settings', permissions: ['system.roles_manage', 'employees.manage', 'payroll.manage', 'payroll.pay'] }
 ];
 
 @Component({
@@ -98,7 +98,7 @@ const QUICK_ACTIONS: QuickActionDef[] = [
               [ngModel]="queryText()"
               (ngModelChange)="onQueryChange($event)"
               (keydown)="onInputKeyDown($event)"
-              placeholder="Tìm nhân viên, đơn phê duyệt, công việc, phòng chat hoặc mở nhanh..."
+              placeholder="Tìm nhân viên, đơn phê duyệt, công việc, phòng trò chuyện hoặc mở nhanh..."
               class="flex-1 text-[14px] text-[#1F2329] placeholder:text-lark-muted focus:outline-none bg-transparent"
             />
             @if (loading()) {
@@ -175,7 +175,7 @@ const QUICK_ACTIONS: QuickActionDef[] = [
               <span><kbd class="px-1.5 py-0.5 rounded bg-white border border-[#DEE0E3] font-mono text-[10px]">Enter</kbd> Mở</span>
               <span><kbd class="px-1.5 py-0.5 rounded bg-white border border-[#DEE0E3] font-mono text-[10px]">Esc</kbd> Đóng</span>
             </div>
-            <span>Lark Command Palette</span>
+            <span>Tìm kiếm nhanh</span>
           </div>
         </div>
       </div>

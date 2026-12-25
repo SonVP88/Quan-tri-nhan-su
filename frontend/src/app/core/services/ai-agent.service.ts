@@ -81,6 +81,7 @@ export interface AiGeneralSettings {
   enableAutoFailover: boolean;
   enabledSkills: string[];
   dailyLimitPerUser: number;
+  botName: string;
   providers: AiProviderItem[];
 }
 
@@ -272,6 +273,7 @@ export class AiAgentService {
     enableAutoFailover: boolean;
     enabledSkills: string[];
     dailyLimitPerUser: number;
+    botName: string;
   }): Observable<ApiResponse<AiGeneralSettings>> {
     return this.http.put<ApiResponse<AiGeneralSettings>>(`${this.adminUrl}/settings`, payload);
   }
@@ -284,28 +286,9 @@ export class AiAgentService {
     return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/knowledge`);
   }
 
-  searchKnowledge(query: string): Observable<ApiResponse<any[]>> {
-    return this.http.post<ApiResponse<any[]>>(`${this.baseUrl}/knowledge/search`, { query });
-  }
-
-  getMemories(): Observable<ApiResponse<any[]>> {
-    return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/memory`);
-  }
-
   upsertMemory(memoryKey: string, memoryValue: string): Observable<ApiResponse<any>> {
     return this.http.put<ApiResponse<any>>(`${this.baseUrl}/memory`, { memoryKey, memoryValue });
   }
 
-  getMcpContext(): Observable<ApiResponse<any>> {
-    return this.http.get<ApiResponse<any>>(`${this.baseUrl}/mcp/context`);
-  }
-
-  evaluateWorkflowNode(payload: { requestId?: number; requestType: string; title: string; reason?: string; amount?: number }): Observable<ApiResponse<any>> {
-    return this.http.post<ApiResponse<any>>(`${this.baseUrl}/workflow-node/evaluate`, payload);
-  }
-
-  getAiAuditLogs(): Observable<ApiResponse<any[]>> {
-    return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/audit`);
-  }
 }
 

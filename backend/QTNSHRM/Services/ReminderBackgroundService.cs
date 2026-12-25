@@ -9,7 +9,7 @@ namespace QTNSHRM.Services;
 
 /// <summary>
 /// Background job chạy định kỳ 08:00 sáng mỗi ngày để nhắc nhở hợp đồng sắp hết hạn (30/15/7 ngày)
-/// và nhân viên thử việc sắp đủ 60 ngày.
+/// và nhân viên thử việc sắp hết hạn thử việc.
 /// </summary>
 public class ReminderBackgroundService : BackgroundService
 {
@@ -43,7 +43,15 @@ public class ReminderBackgroundService : BackgroundService
             try
             {
                 using var scope = _scopeFactory.CreateScope();
+                var automation = scope.ServiceProvider.GetRequiredService<IHrAutomationService>();
+                var resigned = await automation.ProcessDueResignationsAsync(stoppingToken);
+                var closed = await automation.CloseOverdueContractsAsync(stoppingToken);
+                if (resigned + closed > 0)
+                    _logger.LogInformation("HR automation: {Resigned} resignations finalized, {Closed} contracts closed.", resigned, closed);
                 var approvalService = scope.ServiceProvider.GetRequiredService<IApprovalService>();
+                var escalated = await approvalService.EscalateOverdueApprovalsAsync(stoppingToken);
+                if (escalated > 0)
+                    _logger.LogInformation("Escalated {Count} overdue approval steps.", escalated);
                 var created = await approvalService.RemindOverdueApprovalsAsync(stoppingToken);
                 if (created > 0)
                     _logger.LogInformation("Created {Count} overdue approval reminder notifications.", created);
@@ -156,11 +164,13 @@ public class ReminderBackgroundService : BackgroundService
                     room.LastMessageAt = nowUtc;
                     await dbContext.SaveChangesAsync(ct);
 
+                    var settingService = scope.ServiceProvider.GetService<ISystemSettingService>();
+                    var botSettings = settingService is null ? null : await settingService.GetAsync<Models.AiSettingsData>(SettingKeys.AiSettings, ct);
                     await chatHub.Clients.Group($"room_{room.Id}").SendAsync("ReceiveMessage", new Models.ChatMessageDto(
                         botMsg.Id,
                         botMsg.RoomId,
                         null,
-                        "QTNSHRM AI Bot",
+                        AiBot.NameOrDefault(botSettings?.BotName),
                         null,
                         true,
                         "Text",
@@ -200,8 +210,7 @@ public class ReminderBackgroundService : BackgroundService
 
         var hrUserIds = await dbContext.Users
             .AsNoTracking()
-            .Include(u => u.Role)
-            .Where(u => u.Role.RoleCode == "HR" && u.IsActive)
+            .Where(u => u.IsActive).InRole("HR")
             .Select(u => u.Id)
             .ToListAsync(cancellationToken);
 
@@ -217,7 +226,7 @@ public class ReminderBackgroundService : BackgroundService
         var expiringContracts = await dbContext.Contracts
             .AsNoTracking()
             .Include(c => c.Employee)
-            .Where(c => c.Status == "Active" && c.EndDate != null && c.EndDate >= today && c.EndDate <= threshold30)
+            .Where(c => c.Status == "Active" && c.EndDate != null && c.EndDate >= today && c.EndDate <= threshold30 && c.Employee.Status != "Resigned")
             .ToListAsync(cancellationToken);
 
         int createdCount = 0;
@@ -249,7 +258,7 @@ public class ReminderBackgroundService : BackgroundService
                     Message = $"Hợp đồng của {c.Employee.FullName} ({c.Employee.EmployeeCode}) còn {daysLeft} ngày (hết hạn {c.EndDate:dd/MM/yyyy}).",
                     Type = "ContractAlert",
                     ReferenceId = c.Id,
-                    ActionUrl = "/contracts",
+                    ActionUrl = "/hr/contracts",
                     IsRead = false,
                     CreatedAt = DateTime.UtcNow
                 });
@@ -267,17 +276,20 @@ public class ReminderBackgroundService : BackgroundService
             }
         }
 
-        // 2. Scan Probation Employees approaching 60 days (50..60 days since HireDate)
+        // 2. Nhắc đánh giá trước khi hết thử việc theo số ngày cấu hình, tiếp tục nhắc đến 5 ngày sau hạn
         var probationEmployees = await dbContext.Employees
             .AsNoTracking()
             .Where(e => e.Status == "Probation")
             .ToListAsync(cancellationToken);
+        var probationEnds = await ProbationPolicy.GetEndDatesAsync(dbContext, autoRules, probationEmployees, cancellationToken);
+        var probationAlertDays = Math.Max(1, autoRules.ProbationReviewAlertDaysBefore);
 
         foreach (var emp in probationEmployees)
         {
-            int daysWorked = today.DayNumber - emp.HireDate.DayNumber;
-            if (daysWorked < 50 || daysWorked > 65)
+            var daysLeft = probationEnds[emp.Id].DayNumber - today.DayNumber;
+            if (daysLeft > probationAlertDays || daysLeft < -5)
                 continue;
+            var remaining = daysLeft < 0 ? $"đã hết hạn thử việc {-daysLeft} ngày trước" : daysLeft == 0 ? "hết hạn thử việc hôm nay" : $"còn {daysLeft} ngày thử việc";
 
             var targetUserIds = new HashSet<int>(hrUserIds);
             if (emp.ManagerId.HasValue && empToUser.TryGetValue(emp.ManagerId.Value, out var mgrUserId))
@@ -297,10 +309,10 @@ public class ReminderBackgroundService : BackgroundService
                 {
                     UserId = uid,
                     Title = $"Nhắc đánh giá thử việc: {emp.FullName}",
-                    Message = $"Nhân viên {emp.FullName} ({emp.EmployeeCode}) đã thử việc {daysWorked}/60 ngày. Vui lòng thực hiện đánh giá.",
+                    Message = $"Nhân viên {emp.FullName} ({emp.EmployeeCode}) {remaining} (kết thúc {probationEnds[emp.Id]:dd/MM/yyyy}). Vui lòng thực hiện đánh giá.",
                     Type = "ProbationAlert",
                     ReferenceId = emp.Id,
-                    ActionUrl = $"/employees/{emp.Id}",
+                    ActionUrl = "/hr/probation",
                     IsRead = false,
                     CreatedAt = DateTime.UtcNow
                 });
@@ -308,7 +320,7 @@ public class ReminderBackgroundService : BackgroundService
             }
         }
 
-        // 3. Auto-create ProbationReviews for Probation employees within 10 days of probation end date
+        // 3. Auto-create ProbationReviews for Probation employees when the configured alert window opens
         var allProbationEmps = await dbContext.Employees
             .AsNoTracking()
             .Include(e => e.Department)
@@ -318,9 +330,9 @@ public class ReminderBackgroundService : BackgroundService
 
         foreach (var emp in allProbationEmps)
         {
-            var probationEnd = emp.HireDate.AddDays(60);
+            var probationEnd = probationEnds.TryGetValue(emp.Id, out var end) ? end : emp.HireDate.AddDays(autoRules.GetProbationDays(emp.PositionId));
             var daysUntilEnd = probationEnd.DayNumber - today.DayNumber;
-            if (daysUntilEnd > 10) continue;
+            if (daysUntilEnd > probationAlertDays) continue;
 
             bool hasOpenReview = await dbContext.ProbationReviews.AnyAsync(r =>
                 r.EmployeeId == emp.Id && r.Status != "Approved" && r.Status != "Rejected", cancellationToken);

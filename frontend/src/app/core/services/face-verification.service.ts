@@ -45,7 +45,7 @@ export class FaceVerificationService {
       .withFaceDescriptors();
 
     if (detections.length === 0) {
-      throw new Error('Không phát hiện khuôn mặt nào trong khung hình. Vui lòng nhìn thẳng vào camera.');
+      throw new Error('Không phát hiện khuôn mặt nào trong khung hình. Vui lòng nhìn thẳng vào máy ảnh.');
     }
     if (detections.length > 1) {
       throw new Error('Phát hiện nhiều hơn 1 khuôn mặt. Vui lòng chỉ để 1 người trong khung hình.');
@@ -57,35 +57,6 @@ export class FaceVerificationService {
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    }
-
-    return {
-      descriptor: Array.from(detections[0].descriptor),
-      photoBase64: canvas.toDataURL('image/jpeg', 0.85)
-    };
-  }
-
-  async extractFromImage(img: HTMLImageElement): Promise<FaceDetectionResult> {
-    await this.ensureModelsLoaded();
-    const faceapi = await this.getFaceApi();
-    const detections = await faceapi
-      .detectAllFaces(img, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.5 }))
-      .withFaceLandmarks()
-      .withFaceDescriptors();
-
-    if (detections.length === 0) {
-      throw new Error('Không tìm thấy khuôn mặt rõ nét trong ảnh.');
-    }
-    if (detections.length > 1) {
-      throw new Error('Ảnh có nhiều hơn 1 khuôn mặt. Vui lòng chọn ảnh chân dung chỉ có 1 người.');
-    }
-
-    const canvas = document.createElement('canvas');
-    canvas.width = img.naturalWidth || img.width || 480;
-    canvas.height = img.naturalHeight || img.height || 360;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     }
 
     return {

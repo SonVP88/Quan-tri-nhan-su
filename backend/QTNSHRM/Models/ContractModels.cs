@@ -16,7 +16,8 @@ public record ContractDto(
     string Status,
     string? FileUrl,
     string? Notes,
-    int? DaysRemaining
+    int? DaysRemaining,
+    bool HasSuccessor = false
 );
 
 public record CreateContractRequest(
@@ -43,3 +44,13 @@ public record UpdateContractRequest(
     string? Notes
 );
 
+public record RenewContractRequest(
+    string ContractNumber,
+    string ContractType,
+    DateOnly StartDate,
+    DateOnly? EndDate,
+    decimal BaseSalary,
+    decimal AllowanceAmount,
+    DateOnly? SignedDate,
+    string? Notes
+);

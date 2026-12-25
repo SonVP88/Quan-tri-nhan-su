@@ -30,8 +30,9 @@ import {
   LarkModalComponent,
   LarkSkeletonComponent
 } from '../../shared/lark-ui';
+import { normalizeText } from '../../shared/utils/download';
 
-type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
+type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
 
 @Component({
   selector: 'app-attendance-summary',
@@ -53,7 +54,7 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
         <div>
           <h1 class="text-[18px] font-semibold text-lark-text">Bảng công tổng hợp</h1>
           <p class="text-[13px] text-lark-subtext mt-0.5">
-            Ma trận chấm công theo tháng · Hover xem chi tiết giờ vào/ra hoặc bấm vào ô để hậu kiểm &amp; chỉnh sửa
+            Ma trận chấm công theo tháng · Rê chuột để xem chi tiết giờ vào/ra hoặc bấm vào ô để hậu kiểm &amp; chỉnh sửa
           </p>
         </div>
 
@@ -113,7 +114,7 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
           </div>
           <div class="mt-1.5 flex items-baseline gap-2">
             <span class="text-[20px] font-bold text-lark-text tabular-nums">{{ kpiStats().totalEmployees }}</span>
-            <span class="text-[11.5px] text-lark-muted">{{ kpiStats().withWorkCount }} người có công</span>
+            <span class="text-[12.5px] text-lark-muted">{{ kpiStats().withWorkCount }} người có công</span>
           </div>
         </div>
 
@@ -128,7 +129,7 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
           </div>
           <div class="mt-1.5 flex items-baseline gap-2">
             <span class="text-[20px] font-bold text-lark-success tabular-nums">{{ kpiStats().totalPresentDays }}</span>
-            <span class="text-[11.5px] text-lark-muted tabular-nums">{{ kpiStats().totalWorkHours | number:'1.0-1' }} giờ làm</span>
+            <span class="text-[12.5px] text-lark-muted tabular-nums">{{ kpiStats().totalWorkHours | number:'1.0-1' }} giờ làm</span>
           </div>
         </div>
 
@@ -143,7 +144,7 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
           </div>
           <div class="mt-1.5 flex items-baseline gap-2">
             <span class="text-[20px] font-bold text-lark-warning tabular-nums">{{ kpiStats().totalLateDays }}</span>
-            <span class="text-[11.5px] text-lark-muted">{{ kpiStats().lateEmployees }} nhân sự</span>
+            <span class="text-[12.5px] text-lark-muted">{{ kpiStats().lateEmployees }} nhân sự</span>
           </div>
         </div>
 
@@ -153,12 +154,12 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
           [ngClass]="quickFilter() === 'leave' ? 'border-purple-500 bg-purple-500/5' : 'border-lark-border hover:border-purple-400/50'"
         >
           <div class="flex items-center justify-between text-[12px] text-lark-subtext">
-            <span>Nghỉ phép · WFH · OT</span>
+            <span>Nghỉ phép · Làm từ xa · Làm thêm giờ</span>
             <lucide-icon [img]="AlertIcon" class="w-4 h-4 text-purple-600"></lucide-icon>
           </div>
           <div class="mt-1.5 flex items-baseline gap-2">
             <span class="text-[20px] font-bold text-purple-600 tabular-nums">{{ kpiStats().totalLeaveDays }}</span>
-            <span class="text-[11.5px] text-lark-muted tabular-nums">WFH: {{ kpiStats().totalWfhDays }} · OT: {{ kpiStats().totalOtHours | number:'1.0-1' }}h</span>
+            <span class="text-[12.5px] text-lark-muted tabular-nums">Làm từ xa: {{ kpiStats().totalWfhDays }} · Làm thêm: {{ kpiStats().totalOtHours | number:'1.0-1' }}h</span>
           </div>
         </div>
       </div>
@@ -236,7 +237,7 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
               >
                 <span>{{ f.label }}</span>
                 <span
-                  class="px-1.5 py-0.2 rounded-full text-[11px] tabular-nums"
+                  class="px-1.5 py-0.2 rounded-full text-[12px] tabular-nums"
                   [ngClass]="quickFilter() === f.key ? 'bg-white/20 text-white' : 'bg-lark-surface text-lark-muted'"
                 >
                   {{ f.count }}
@@ -245,29 +246,29 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
             }
           </div>
 
-          <div class="flex flex-wrap items-center gap-3 text-[11.5px] text-lark-subtext">
+          <div class="flex flex-wrap items-center gap-3 text-[12.5px] text-lark-subtext">
             <span class="inline-flex items-center gap-1.5">
-              <span class="w-5 h-5 rounded-[4px] bg-lark-successBg text-lark-success font-bold flex items-center justify-center text-[10.5px]">✓</span>
+              <span class="w-5 h-5 rounded-[4px] bg-lark-successBg text-lark-success font-bold flex items-center justify-center text-[12px]">✓</span>
               Đủ công
             </span>
             <span class="inline-flex items-center gap-1.5">
-              <span class="w-5 h-5 rounded-[4px] bg-lark-warningBg text-lark-warning font-bold flex items-center justify-center text-[10.5px]">M</span>
+              <span class="w-5 h-5 rounded-[4px] bg-lark-warningBg text-lark-warning font-bold flex items-center justify-center text-[12px]">M</span>
               Đi muộn
             </span>
             <span class="inline-flex items-center gap-1.5">
-              <span class="w-5 h-5 rounded-[4px] bg-purple-100 text-purple-700 font-bold flex items-center justify-center text-[10.5px]">P</span>
+              <span class="w-5 h-5 rounded-[4px] bg-purple-100 text-purple-700 font-bold flex items-center justify-center text-[12px]">P</span>
               Nghỉ phép
             </span>
             <span class="inline-flex items-center gap-1.5">
-              <span class="w-5 h-5 rounded-[4px] bg-lark-infoBg text-lark-primary font-bold flex items-center justify-center text-[10.5px]">W</span>
-              WFH
+              <span class="w-5 h-5 rounded-[4px] bg-lark-infoBg text-lark-primary font-bold flex items-center justify-center text-[12px]">W</span>
+              Làm từ xa
             </span>
             <span class="inline-flex items-center gap-1.5">
-              <span class="w-5 h-5 rounded-[4px] bg-lark-dangerBg text-lark-danger font-bold flex items-center justify-center text-[10.5px]">!</span>
+              <span class="w-5 h-5 rounded-[4px] bg-lark-dangerBg text-lark-danger font-bold flex items-center justify-center text-[12px]">!</span>
               Thiếu công
             </span>
             <span class="inline-flex items-center gap-1.5">
-              <span class="w-5 h-5 rounded-[4px] bg-lark-canvas border border-lark-border text-lark-muted flex items-center justify-center text-[10px]">T7</span>
+              <span class="w-5 h-5 rounded-[4px] bg-lark-canvas border border-lark-border text-lark-muted flex items-center justify-center text-[12px]">T7</span>
               Cuối tuần
             </span>
           </div>
@@ -292,10 +293,10 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
             <table class="w-full text-left border-collapse text-[12px]">
               <thead class="sticky top-0 z-30">
                 <tr class="border-b border-lark-border bg-lark-canvas text-lark-subtext font-semibold">
-                  <th class="py-2 px-3.5 sticky left-0 bg-lark-canvas z-40 min-w-[220px] w-[220px] border-r border-lark-border">
+                  <th class="py-2 px-2.5 md:px-3.5 sticky left-0 bg-lark-canvas z-40 min-w-[132px] w-[132px] md:min-w-[220px] md:w-[220px] border-r border-lark-border">
                     Nhân viên
                   </th>
-                  <th class="py-2 px-2.5 sticky left-[220px] bg-lark-canvas z-40 min-w-[96px] w-[96px] text-center border-r border-lark-border shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)]">
+                  <th class="py-2 px-2.5 sticky left-[132px] md:left-[220px] bg-lark-canvas z-40 min-w-[60px] w-[60px] md:min-w-[96px] md:w-[96px] text-center border-r border-lark-border shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)]">
                     Tổng công
                   </th>
                   @for (d of dayHeaders(); track d) {
@@ -309,8 +310,8 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
                             : 'bg-lark-canvas text-lark-subtext'
                       "
                     >
-                      <div class="text-[12px] font-semibold leading-tight tabular-nums">{{ d < 10 ? '0' + d : d }}</div>
-                      <div class="text-[10px] font-normal mt-0.5" [class.font-semibold]="isToday(d)">
+                      <div class="text-[13px] font-semibold leading-tight tabular-nums">{{ d < 10 ? '0' + d : d }}</div>
+                      <div class="text-[12px] font-normal mt-0.5" [class.font-semibold]="isToday(d)">
                         {{ weekdayLabel(d) }}
                       </div>
                     </th>
@@ -321,16 +322,16 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
                 @for (emp of paginatedEmployees(); track emp.employeeId) {
                   <tr class="group hover:bg-lark-rowHover/60 transition-colors">
                     <!-- Sticky Employee Column -->
-                    <td class="py-2 px-3.5 sticky left-0 bg-lark-surface group-hover:bg-lark-rowHover/60 z-20 border-r border-lark-border transition-colors">
+                    <td class="py-2 px-2.5 md:px-3.5 sticky left-0 bg-lark-surface group-hover:bg-lark-rowHover/60 z-20 border-r border-lark-border transition-colors">
                       <div class="flex items-center gap-2.5">
-                        <span class="w-7 h-7 rounded-full bg-lark-light text-lark-primary text-[11px] font-semibold flex items-center justify-center shrink-0">
+                        <span class="w-7 h-7 rounded-full bg-lark-light text-lark-primary text-[12px] font-semibold hidden md:flex items-center justify-center shrink-0">
                           {{ getInitials(emp.fullName) }}
                         </span>
                         <div class="min-w-0">
-                          <div class="font-medium text-lark-text truncate max-w-[155px]" [title]="emp.fullName">
+                          <div class="font-medium text-lark-text truncate max-w-[108px] md:max-w-[155px]" [title]="emp.fullName">
                             {{ emp.fullName }}
                           </div>
-                          <div class="text-[11px] text-lark-muted truncate max-w-[155px]">
+                          <div class="text-[12px] text-lark-muted truncate max-w-[108px] md:max-w-[155px]">
                             {{ emp.employeeCode }} · {{ emp.departmentName }}
                           </div>
                         </div>
@@ -338,7 +339,7 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
                     </td>
 
                     <!-- Sticky Total Column -->
-                    <td class="py-2 px-2 sticky left-[220px] bg-lark-surface group-hover:bg-lark-rowHover/60 z-20 text-center border-r border-lark-border shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)] transition-colors">
+                    <td class="py-2 px-2 sticky left-[132px] md:left-[220px] bg-lark-surface group-hover:bg-lark-rowHover/60 z-20 text-center border-r border-lark-border shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)] transition-colors">
                       <div
                         class="text-[13.5px] font-bold tabular-nums leading-tight"
                         [ngClass]="emp.presentDays > 0 ? 'text-lark-primary' : 'text-lark-muted'"
@@ -346,16 +347,16 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
                         {{ emp.presentDays }}
                       </div>
                       @if (emp.lateDays > 0 || emp.totalOvertimeHours > 0) {
-                        <div class="mt-0.5 flex items-center justify-center gap-1 text-[10px] tabular-nums">
+                        <div class="mt-0.5 flex flex-wrap items-center justify-center gap-1 text-[12px] tabular-nums whitespace-nowrap">
                           @if (emp.lateDays > 0) {
-                            <span class="px-1 rounded bg-lark-warningBg text-lark-warning font-medium">M:{{ emp.lateDays }}</span>
+                            <span class="px-1 rounded bg-lark-warningBg text-lark-warning font-medium">M {{ emp.lateDays }}</span>
                           }
                           @if (emp.totalOvertimeHours > 0) {
                             <span class="px-1 rounded bg-lark-infoBg text-lark-primary font-medium">+{{ emp.totalOvertimeHours }}h</span>
                           }
                         </div>
                       } @else {
-                        <div class="text-[10px] text-lark-muted">ngày</div>
+                        <div class="text-[12px] text-lark-muted">ngày</div>
                       }
                     </td>
 
@@ -374,7 +375,7 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
                         "
                       >
                         <span
-                          class="w-7 h-7 mx-auto rounded-[6px] flex items-center justify-center font-semibold text-[11px] transition-all hover:ring-2 hover:ring-lark-primary/40"
+                          class="w-8 h-8 mx-auto rounded-[6px] flex items-center justify-center font-semibold text-[13px] transition-all hover:ring-2 hover:ring-lark-primary/40"
                           [ngClass]="cellClass(cell.status)"
                         >
                           {{ cellSymbol(cell.status) }}
@@ -471,13 +472,13 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
               <div class="grid grid-cols-2 gap-2.5">
                 @if (cellInfo.checkInPhotoUrl) {
                   <div>
-                    <div class="text-[11px] text-lark-muted mb-1">Ảnh Check-in</div>
+                    <div class="text-[11px] text-lark-muted mb-1">Ảnh chấm công vào</div>
                     <img [src]="cellInfo.checkInPhotoUrl!" alt="Check-in" class="w-full h-28 object-cover rounded-[6px] border border-lark-border" />
                   </div>
                 }
                 @if (cellInfo.checkOutPhotoUrl) {
                   <div>
-                    <div class="text-[11px] text-lark-muted mb-1">Ảnh Check-out</div>
+                    <div class="text-[11px] text-lark-muted mb-1">Ảnh chấm công ra</div>
                     <img [src]="cellInfo.checkOutPhotoUrl!" alt="Check-out" class="w-full h-28 object-cover rounded-[6px] border border-lark-border" />
                   </div>
                 }
@@ -498,19 +499,19 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent';
             <div>
               <label class="block text-[12px] font-medium mb-1">Trạng thái chấm công</label>
               <select [(ngModel)]="editForm.status" [disabled]="!canManageAttendance()" class="w-full px-3 border border-lark-border bg-lark-surface">
-                <option value="Present">Đủ công (Present)</option>
-                <option value="Late">Đi muộn (Late)</option>
-                <option value="EarlyLeave">Về sớm (EarlyLeave)</option>
-                <option value="WFH">Làm việc từ xa (WFH)</option>
-                <option value="OnLeave">Nghỉ phép (OnLeave)</option>
-                <option value="Absent">Thiếu công / Vắng (Absent)</option>
+                <option value="Present">Đủ công</option>
+                <option value="Late">Đi muộn</option>
+                <option value="EarlyLeave">Về sớm</option>
+                <option value="WFH">Làm việc từ xa</option>
+                <option value="OnLeave">Nghỉ phép</option>
+                <option value="Absent">Thiếu công / Vắng</option>
               </select>
             </div>
 
             <div class="pt-2 flex justify-end gap-2 border-t border-lark-border">
               <lark-button variant="secondary" (click)="editingCell.set(null)">Đóng</lark-button>
               @if (canManageAttendance()) {
-                <lark-button variant="primary" [loading]="savingCell()" (click)="saveCellEdit()">Lưu log công</lark-button>
+                <lark-button variant="primary" [loading]="savingCell()" (click)="saveCellEdit()">Lưu bản ghi chấm công</lark-button>
               }
             </div>
           </div>
@@ -536,7 +537,7 @@ export class AttendanceSummaryComponent implements OnInit {
   readonly XIcon = X;
 
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-  readonly years = [2024, 2025, 2026, 2027];
+  readonly years = [-2, -1, 0, 1].map((n) => new Date().getFullYear() + n);
   private readonly now = new Date();
   selectedMonth = this.now.getMonth() + 1;
   selectedYear = this.now.getFullYear();
@@ -575,15 +576,15 @@ export class AttendanceSummaryComponent implements OnInit {
 
   private readonly searchedEmployees = computed<EmployeeAttendanceSummary[]>(() => {
     const list = this.summary()?.employees ?? [];
-    const q = this.searchQuery().trim().toLowerCase();
+    const q = normalizeText(this.searchQuery());
     if (!q) return list;
-    return list.filter(
-      (e) =>
-        e.fullName.toLowerCase().includes(q) ||
-        e.employeeCode.toLowerCase().includes(q) ||
-        e.departmentName.toLowerCase().includes(q)
-    );
+    return list.filter((e) => normalizeText(`${e.fullName} ${e.employeeCode} ${e.departmentName}`).includes(q));
   });
+
+  /** Người còn việc phải xem lại: có ngày đi muộn, về sớm hoặc thiếu công. */
+  private hasIssue(e: EmployeeAttendanceSummary): boolean {
+    return e.lateDays > 0 || e.days.some((d) => d.status === 'Absent' || d.status === 'Late' || d.status === 'EarlyLeave');
+  }
 
   readonly kpiStats = computed(() => {
     const list = this.searchedEmployees();
@@ -624,6 +625,7 @@ export class AttendanceSummaryComponent implements OnInit {
     const list = this.searchedEmployees();
     return [
       { key: 'all', label: 'Tất cả', count: list.length },
+      { key: 'issue', label: 'Cần xử lý', count: list.filter((e) => this.hasIssue(e)).length },
       { key: 'hasWork', label: 'Có công', count: list.filter((e) => e.presentDays > 0 || e.wfhDays > 0).length },
       { key: 'late', label: 'Đi muộn', count: list.filter((e) => e.lateDays > 0).length },
       { key: 'leave', label: 'Nghỉ phép', count: list.filter((e) => e.days.some((d) => d.status === 'OnLeave')).length },
@@ -634,6 +636,8 @@ export class AttendanceSummaryComponent implements OnInit {
   readonly filteredEmployees = computed<EmployeeAttendanceSummary[]>(() => {
     const list = this.searchedEmployees();
     switch (this.quickFilter()) {
+      case 'issue':
+        return list.filter((e) => this.hasIssue(e));
       case 'hasWork':
         return list.filter((e) => e.presentDays > 0 || e.wfhDays > 0);
       case 'late':
@@ -827,7 +831,7 @@ export class AttendanceSummaryComponent implements OnInit {
       case 'Late': return 'Đi muộn';
       case 'EarlyLeave': return 'Về sớm';
       case 'OnLeave': return 'Nghỉ phép';
-      case 'WFH': return 'WFH';
+      case 'WFH': return 'Làm từ xa';
       case 'Holiday': return 'Ngày lễ';
       case 'Absent': return 'Thiếu công';
       default: return 'Chưa có dữ liệu';

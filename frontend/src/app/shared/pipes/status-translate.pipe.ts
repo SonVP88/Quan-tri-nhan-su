@@ -9,9 +9,19 @@ import { TranslateService } from '@ngx-translate/core';
 export class StatusTranslatePipe implements PipeTransform {
   private readonly translate = inject(TranslateService);
 
-  transform(value?: string | null): string {
+  transform(value?: string | null, group = 'STATUS'): string {
     if (!value) return '';
-    const key = `STATUS.${value}`;
+    if (group === 'ROLE') {
+      // Bước duyệt có thể gồm nhiều vai trò hoặc ghi chú, ví dụ "DirectManager|HR", "HR (Handover)"
+      if (value.includes('|')) return value.split('|').map((v) => this.transform(v.trim(), group)).join(' / ');
+      if (value.endsWith(' (Handover)')) return `${this.transform(value.slice(0, -11), group)} (${this.transform('Handover', group)})`;
+      if (/^Chuy.n ti.p b.i/.test(value)) return this.transform('Forwarded', group);
+    }
+    if (group === 'SOURCE' && value.includes(':')) {
+      const [source, ...detail] = value.split(':');
+      return `${this.transform(source, group)}: ${detail.join(':')}`;
+    }
+    const key = `${group}.${value}`;
     const translated = this.translate.instant(key);
     return translated === key ? value : translated;
   }

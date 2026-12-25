@@ -12,6 +12,10 @@ import {
   OfficeLocationItem
 } from '../../core/models/attendance-leave.model';
 import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModalComponent } from '../../shared/lark-ui';
+import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
+import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
+import { LeaveRolloverComponent } from './leave-rollover.component';
+import { SortHeaderComponent, SortState, sortRows } from '../../shared/components/sort-header.component';
 
 interface WorkShiftItem {
   id: number;
@@ -30,7 +34,7 @@ interface WorkShiftItem {
 @Component({
   selector: 'app-attendance-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkDrawerComponent, LarkModalComponent],
+  imports: [SortHeaderComponent, LeaveRolloverComponent, StatusTranslatePipe, VnDatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkDrawerComponent, LarkModalComponent],
   template: `
     <div class="space-y-5">
       <div>
@@ -156,30 +160,37 @@ interface WorkShiftItem {
 
         <!-- Tab 2: Quản lý Quỹ phép -->
         @if (activeTab() === 'balances') {
+          @if (canRollover()) {
+            <app-leave-rollover (done)="switchToBalances()" />
+          }
           <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse">
+            <table class="card-table w-full text-left border-collapse">
               <thead>
                 <tr class="border-b border-lark-border bg-lark-canvas text-[12px] font-semibold text-lark-subtext">
-                  <th class="py-3 px-4">Nhân viên</th>
+                  <th appSort="employeeCode" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Nhân viên</th>
                   <th class="py-3 px-4">Loại phép</th>
+                  <th class="py-3 px-4 text-right">Định mức cả năm</th>
                   <th class="py-3 px-4 text-right">Phép tích luỹ (đến tháng này)</th>
-                  <th class="py-3 px-4 text-right">Đã dùng</th>
-                  <th class="py-3 px-4 text-right">Còn lại</th>
+                  <th class="py-3 px-4 text-right">Chuyển năm trước</th>
+                  <th appSort="usedDays" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4 text-right">Đã dùng</th>
+                  <th appSort="remainingDays" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4 text-right">Còn lại</th>
                   @if (canManage()) {
                     <th class="py-3 px-4 text-right">Thao tác</th>
                   }
                 </tr>
               </thead>
               <tbody class="divide-y divide-lark-border">
-                @for (b of balances(); track b.id) {
+                @for (b of sortedBalances(); track b.id) {
                   <tr class="h-[48px] hover:bg-[#F7F8FA]">
-                    <td class="py-2 px-4 font-medium text-lark-text">{{ b.employeeCode }} - {{ b.employeeName }}</td>
-                    <td class="py-2 px-4 text-lark-subtext">{{ b.leaveTypeName }}</td>
-                    <td class="py-2 px-4 text-right">{{ b.totalDays }}</td>
-                    <td class="py-2 px-4 text-right text-lark-warning">{{ b.usedDays }}</td>
-                    <td class="py-2 px-4 text-right font-semibold text-lark-primary">{{ b.remainingDays }}</td>
+                    <td class="card-title py-2 px-4 font-medium text-lark-text">{{ b.employeeCode }} - {{ b.employeeName }}</td>
+                    <td data-label="Loại phép" class="py-2 px-4 text-lark-subtext">{{ b.leaveTypeName }}</td>
+                    <td data-label="Định mức cả năm" class="py-2 px-4 text-right">{{ b.annualQuotaDays }}</td>
+                    <td data-label="Tích luỹ đến tháng này" class="py-2 px-4 text-right">{{ b.totalDays }}</td>
+                    <td data-label="Chuyển năm trước" class="py-2 px-4 text-right">{{ b.carriedOverDays }}</td>
+                    <td data-label="Đã dùng" class="py-2 px-4 text-right text-lark-warning">{{ b.usedDays }}</td>
+                    <td data-label="Còn lại" class="py-2 px-4 text-right font-semibold text-lark-primary">{{ b.remainingDays }}</td>
                     @if (canManage()) {
-                      <td class="py-2 px-4 text-right">
+                      <td class="card-full py-2 px-4 text-right">
                         <button
                           type="button"
                           (click)="openAdjustBalance(b)"
@@ -216,7 +227,7 @@ interface WorkShiftItem {
                   </div>
                   <div class="text-lark-subtext">Tên Wi-Fi: <strong>{{ o.wifiLabel || '—' }}</strong></div>
                   <div class="text-[12px] text-lark-muted">
-                    IP / CIDR cho phép: <span class="font-mono text-lark-text">{{ o.allowedIps.join(', ') || 'Chưa cấu hình' }}</span>
+                    Dải IP cho phép: <span class="font-mono text-lark-text">{{ o.allowedIps.join(', ') || 'Chưa cấu hình' }}</span>
                   </div>
                   @if (o.wifiBssids && o.wifiBssids.length > 0) {
                     <div class="text-[12px] text-lark-muted">
@@ -225,7 +236,7 @@ interface WorkShiftItem {
                   }
                   @if (o.latitude && o.longitude) {
                     <div class="text-[12px] text-lark-muted">
-                      Geofence: {{ o.latitude }}, {{ o.longitude }} · bán kính {{ o.radiusMeters }}m
+                      Vị trí: {{ o.latitude }}, {{ o.longitude }} · bán kính {{ o.radiusMeters }}m
                     </div>
                   }
                 </div>
@@ -252,7 +263,7 @@ interface WorkShiftItem {
                 <div>
                   <div class="text-[13px] font-semibold text-lark-text">Nhóm chấm công &amp; phát hiện bất thường</div>
                   <div class="text-[12px] text-lark-subtext mt-0.5">
-                    Mỗi nhân viên thuộc tối đa một nhóm; nhóm có ca riêng, phương thức chấm công riêng và cho phép nhiều phiên check-in/out trong ngày.
+                    Mỗi nhân viên thuộc tối đa một nhóm; nhóm có ca riêng, phương thức chấm công riêng và cho phép nhiều phiên chấm công vào/ra trong ngày.
                   </div>
                 </div>
                 <lark-button variant="secondary" (click)="loadAnomalies()">Kiểm tra bất thường tháng này</lark-button>
@@ -276,9 +287,9 @@ interface WorkShiftItem {
                         <tbody class="divide-y divide-lark-border">
                           @for (a of anomalies(); track a.employeeId + '-' + a.workDate + '-' + a.type) {
                             <tr>
-                              <td class="px-2.5 py-1.5">{{ a.workDate }}</td>
+                              <td class="px-2.5 py-1.5">{{ a.workDate | vnDate }}</td>
                               <td class="px-2.5 py-1.5">{{ a.fullName }} ({{ a.employeeCode }})</td>
-                              <td class="px-2.5 py-1.5">{{ a.type }}</td>
+                              <td class="px-2.5 py-1.5">{{ a.type | statusTranslate: 'ANOMALY' }}</td>
                               <td class="px-2.5 py-1.5 text-lark-subtext">{{ a.detail }}</td>
                             </tr>
                           }
@@ -328,10 +339,10 @@ interface WorkShiftItem {
                       Mạng văn phòng: {{ g.requireOfficeNetwork === false ? 'Tắt' : 'Bật' }}
                     </span>
                     <span class="px-2 py-0.5 rounded-full" [ngClass]="g.allowMultiplePunches ? 'bg-lark-successBg text-lark-success' : 'bg-lark-canvas text-lark-muted'">
-                      Nhiều check-in/out: {{ g.allowMultiplePunches ? 'Bật' : 'Tắt' }}
+                      Nhiều lượt chấm công: {{ g.allowMultiplePunches ? 'Bật' : 'Tắt' }}
                     </span>
                     <span class="px-2 py-0.5 rounded-full" [ngClass]="g.requireOvertimeApproval ? 'bg-[#EBF2FF] text-lark-primary' : 'bg-lark-canvas text-lark-muted'">
-                      OT cần duyệt: {{ g.requireOvertimeApproval ? 'Bật' : 'Tắt' }}
+                      Làm thêm giờ cần duyệt: {{ g.requireOvertimeApproval ? 'Bật' : 'Tắt' }}
                     </span>
                     <span class="px-2 py-0.5 rounded-full bg-lark-canvas text-lark-subtext">
                       {{ g.members.length }} thành viên
@@ -364,7 +375,7 @@ interface WorkShiftItem {
           </div>
           <div>
             <div class="flex items-center justify-between mb-1">
-              <label class="font-medium">Danh sách Public IP / CIDR (cách nhau bởi dấu phẩy) *</label>
+              <label class="font-medium">Danh sách IP công khai / dải IP (cách nhau bởi dấu phẩy) *</label>
               <button type="button" (click)="fillCurrentIp()" class="text-[12px] font-medium text-lark-primary hover:underline">
                 + Lấy IP hiện tại
               </button>
@@ -372,13 +383,13 @@ interface WorkShiftItem {
             <textarea [(ngModel)]="officeForm.allowedIpsText" rows="2" placeholder="127.0.0.1, 14.232.10.5, 192.168.1.0/24" class="w-full p-2.5 border border-lark-border rounded-[6px] font-mono text-[12.5px]"></textarea>
           </div>
           <div>
-            <label class="block font-medium mb-1">Danh sách BSSID Wi-Fi (cách nhau bởi dấu phẩy)</label>
+            <label class="block font-medium mb-1">Mã nhận dạng bộ phát Wi-Fi (BSSID, cách nhau bởi dấu phẩy)</label>
             <textarea [(ngModel)]="officeForm.wifiBssidsText" rows="2" placeholder="AA:BB:CC:DD:EE:FF, 11:22:33:44:55:66" class="w-full p-2.5 border border-lark-border rounded-[6px] font-mono text-[12.5px]"></textarea>
-            <p class="text-[11.5px] text-lark-muted mt-1">Dùng khi thiết bị gửi BSSID Wi-Fi; backend so khớp BSSID cùng IP allowlist.</p>
+            <p class="text-[11.5px] text-lark-muted mt-1">Dùng khi thiết bị gửi kèm mã bộ phát Wi-Fi; hệ thống đối chiếu mã này cùng danh sách IP cho phép.</p>
           </div>
           <div class="grid grid-cols-3 gap-2">
             <div>
-              <label class="block font-medium mb-1">Vĩ độ (geofence)</label>
+              <label class="block font-medium mb-1">Vĩ độ</label>
               <input type="number" step="0.000001" [(ngModel)]="officeForm.latitude" class="w-full px-2.5 border border-lark-border" />
             </div>
             <div>
@@ -447,7 +458,7 @@ interface WorkShiftItem {
               </label>
               <label class="inline-flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" [(ngModel)]="groupForm.allowWfhBypassNetwork" class="rounded border-lark-border text-lark-primary" />
-                Cho phép WFH/Công tác bỏ qua mạng văn phòng
+                Cho phép Làm từ xa/Công tác bỏ qua mạng văn phòng
               </label>
               <label class="inline-flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" [(ngModel)]="groupForm.allowGps" class="rounded border-lark-border text-lark-primary" />
@@ -459,11 +470,11 @@ interface WorkShiftItem {
               </label>
               <label class="inline-flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" [(ngModel)]="groupForm.allowMultiplePunches" class="rounded border-lark-border text-lark-primary" />
-                Cho phép nhiều phiên check-in/out trong ngày
+                Cho phép nhiều phiên chấm công vào/ra trong ngày
               </label>
               <label class="inline-flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" [(ngModel)]="groupForm.requireOvertimeApproval" class="rounded border-lark-border text-lark-primary" />
-                OT phải được phê duyệt mới tính giờ làm thêm
+                Làm thêm giờ phải được phê duyệt mới tính giờ làm thêm
               </label>
               <label class="inline-flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" [(ngModel)]="groupForm.isActive" class="rounded border-lark-border text-lark-primary" />
@@ -500,9 +511,9 @@ interface WorkShiftItem {
           </div>
 
           <div class="p-3 rounded-[8px] border border-lark-border space-y-2">
-            <div class="font-semibold text-lark-text">Lịch phân ca theo tuần (rotation)</div>
+            <div class="font-semibold text-lark-text">Lịch phân ca theo tuần</div>
             <p class="text-[11.5px] text-lark-muted">
-              Nếu bật lịch, nhân viên chỉ check-in theo đúng ca được phân cho ngày hôm đó; bỏ chọn ngày nghỉ sẽ chặn check-in.
+              Nếu bật lịch, nhân viên chỉ chấm công vào theo đúng ca được phân cho ngày hôm đó; bỏ chọn ngày nghỉ sẽ chặn chấm công vào.
             </p>
             <div class="space-y-1.5">
               @for (day of groupForm.schedule; track day.dayOfWeek) {
@@ -621,8 +632,8 @@ interface WorkShiftItem {
                 <div class="flex flex-wrap items-center gap-2 text-[12.5px]">
                   <input type="text" [(ngModel)]="newPolicy.policyName" placeholder="Tên chính sách..." class="h-[32px] px-2.5 border border-lark-border rounded-[6px]" />
                   <select [(ngModel)]="newPolicy.targetEmploymentType" class="h-[32px] px-2 border border-lark-border rounded-[6px]">
-                    <option value="Official">Chính thức (Official)</option>
-                    <option value="Probation">Thử việc (Probation)</option>
+                    <option value="Official">Chính thức</option>
+                    <option value="Probation">Thử việc</option>
                     <option value="">Tất cả</option>
                   </select>
                   <input type="number" [(ngModel)]="newPolicy.annualQuotaDays" placeholder="Ngày/năm" class="w-24 h-[32px] px-2 border border-lark-border rounded-[6px]" />
@@ -646,7 +657,7 @@ interface WorkShiftItem {
                   @for (p of leavePolicies(); track p.id) {
                     <tr>
                       <td class="px-3.5 py-2.5 font-medium text-lark-text">{{ p.policyName }}</td>
-                      <td class="px-3.5 py-2.5">{{ p.targetEmploymentType || 'Tất cả' }}</td>
+                      <td class="px-3.5 py-2.5">{{ (p.targetEmploymentType | statusTranslate) || 'Tất cả' }}</td>
                       <td class="px-3.5 py-2.5">{{ p.leaveTypeName }}</td>
                       <td class="px-3.5 py-2.5">{{ p.annualQuotaDays }} ngày</td>
                       <td class="px-3.5 py-2.5">+{{ p.seniorityBonusDays }} ngày / {{ p.seniorityBonusEveryYears }} năm</td>
@@ -663,7 +674,7 @@ interface WorkShiftItem {
           </div>
 
           <div class="space-y-3">
-            <h3 class="text-[14px] font-semibold text-lark-text">Sổ phép chi tiết (Leave Ledger)</h3>
+            <h3 class="text-[14px] font-semibold text-lark-text">Sổ phép chi tiết</h3>
             <div class="overflow-x-auto border border-lark-border rounded-[6px]">
               <table class="w-full text-left border-collapse text-[12.5px]">
                 <thead class="bg-lark-canvas text-lark-subtext">
@@ -683,7 +694,7 @@ interface WorkShiftItem {
                       <td class="px-3 py-2 text-lark-muted">{{ l.createdAt | date:'dd/MM/yyyy HH:mm' }}</td>
                       <td class="px-3 py-2 font-medium">{{ l.employeeCode }} - {{ l.employeeName }}</td>
                       <td class="px-3 py-2">{{ l.leaveTypeName }}</td>
-                      <td class="px-3 py-2"><span class="px-2 py-0.5 rounded bg-lark-canvas">{{ l.transactionType }}</span></td>
+                      <td class="px-3 py-2"><span class="px-2 py-0.5 rounded bg-lark-canvas">{{ l.transactionType | statusTranslate: 'LEDGER' }}</span></td>
                       <td class="px-3 py-2 font-semibold" [ngClass]="l.deltaDays >= 0 ? 'text-lark-success' : 'text-lark-danger'">
                         {{ l.deltaDays >= 0 ? '+' : '' }}{{ l.deltaDays }}
                       </td>
@@ -726,7 +737,7 @@ interface WorkShiftItem {
               <tbody class="divide-y divide-lark-border">
                 @for (h of holidays(); track h.date) {
                   <tr>
-                    <td class="px-3.5 py-2.5 font-medium text-lark-text">{{ h.date }}</td>
+                    <td class="px-3.5 py-2.5 font-medium text-lark-text">{{ h.date | vnDate }}</td>
                     <td class="px-3.5 py-2.5">{{ h.name }}</td>
                     <td class="px-3.5 py-2.5 text-right">
                       @if (canManage()) {
@@ -786,6 +797,9 @@ export class AttendanceSettingsComponent implements OnInit {
   readonly activeTab = signal<'shifts' | 'balances' | 'offices' | 'groups' | 'policies' | 'holidays'>('shifts');
   readonly shifts = signal<WorkShiftItem[]>([]);
   readonly balances = signal<LeaveBalanceItem[]>([]);
+  readonly sort = signal<SortState>({ by: 'employeeCode', desc: false });
+  readonly sortedBalances = computed(() => sortRows(this.balances(), this.sort()));
+  setSort(sort: SortState): void { this.sort.set(sort); }
   readonly offices = signal<OfficeLocationItem[]>([]);
   readonly groups = signal<AttendanceGroupItem[]>([]);
   readonly leavePolicies = signal<any[]>([]);
@@ -848,6 +862,7 @@ export class AttendanceSettingsComponent implements OnInit {
     { value: 0, label: 'Chủ nhật' }
   ];
 
+  readonly canRollover = computed(() => this.authService.hasPermission('employees.manage'));
   readonly canManage = computed(() =>
     this.authService.hasPermission('attendance.manage') || this.authService.hasPermission('employees.manage'));
 
@@ -1183,7 +1198,7 @@ export class AttendanceSettingsComponent implements OnInit {
   }
 
   openAdjustBalance(b: LeaveBalanceItem): void {
-    this.adjustTotalDays = b.totalDays;
+    this.adjustTotalDays = b.annualQuotaDays;
     this.adjustingBalance.set(b);
   }
 

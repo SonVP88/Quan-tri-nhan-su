@@ -12,6 +12,8 @@ import {
   CalculateLeaveDurationPayload,
   CalculateLeaveDurationResponse,
   LeaveBalanceItem,
+  LeaveCalendarItem,
+  LeaveRolloverPreview,
   LeaveTypeConfigItem,
   LeaveTypeItem,
   MyTimesheetResponse,
@@ -75,10 +77,6 @@ export class AttendanceLeaveService {
 
   getAttendanceGroups(): Observable<ApiResponse<AttendanceGroupItem[]>> {
     return this.http.get<ApiResponse<AttendanceGroupItem[]>>(`${this.baseUrl}/attendance/groups`);
-  }
-
-  getMyAttendanceGroup(): Observable<ApiResponse<AttendanceGroupItem | null>> {
-    return this.http.get<ApiResponse<AttendanceGroupItem | null>>(`${this.baseUrl}/attendance/my-group`);
   }
 
   createAttendanceGroup(payload: Record<string, unknown>): Observable<ApiResponse<AttendanceGroupItem>> {
@@ -156,6 +154,14 @@ export class AttendanceLeaveService {
     return this.http.get<ApiResponse<LeaveBalanceItem[]>>(`${this.baseUrl}/leaves/balances`, { params });
   }
 
+  previewLeaveRollover(fromYear: number, toYear: number): Observable<ApiResponse<LeaveRolloverPreview>> {
+    return this.http.get<ApiResponse<LeaveRolloverPreview>>(`${this.baseUrl}/attendance/leave-balances/rollover-preview`, { params: { fromYear, toYear } });
+  }
+
+  runLeaveRollover(fromYear: number, toYear: number): Observable<ApiResponse<unknown>> {
+    return this.http.post<ApiResponse<unknown>>(`${this.baseUrl}/attendance/leave-balances/rollover`, null, { params: { fromYear, toYear } });
+  }
+
   adjustLeaveBalance(payload: { employeeId: number; leaveTypeId: number; year: number; totalDays: number }): Observable<ApiResponse<LeaveBalanceItem>> {
     return this.http.put<ApiResponse<LeaveBalanceItem>>(`${this.baseUrl}/leaves/balances`, payload);
   }
@@ -196,6 +202,10 @@ export class AttendanceLeaveService {
     if (employeeId) params = params.set('employeeId', String(employeeId));
     if (year) params = params.set('year', String(year));
     return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/leaves/ledger`, { params });
+  }
+
+  getLeaveCalendar(month: number, year: number): Observable<ApiResponse<LeaveCalendarItem[]>> {
+    return this.http.get<ApiResponse<LeaveCalendarItem[]>>(`${this.baseUrl}/leaves/calendar`, { params: { month, year } });
   }
 
   getHolidays(year?: number | null): Observable<ApiResponse<{ date: string; name: string }[]>> {

@@ -151,7 +151,7 @@ public class GlobalSearchController : ControllerBase
             : role.Equals("Manager", StringComparison.OrdinalIgnoreCase) ? "DepartmentSubtree"
             : "All";
         var isAdminOrHr = role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)
-            || role.Equals("HR", StringComparison.OrdinalIgnoreCase)
+            || permissions.Contains(Permissions.EmployeesManage, StringComparer.OrdinalIgnoreCase)
             || (permissions.Contains(Permissions.ApprovalsApprove, StringComparer.OrdinalIgnoreCase)
                 && effectiveScope.Equals("All", StringComparison.OrdinalIgnoreCase));
 

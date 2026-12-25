@@ -120,6 +120,15 @@ public class SystemSettingService : ISystemSettingService
                 }
                 json = JsonSerializer.Serialize(ai, JsonOptions);
             }
+            else if (item.SettingKey == SettingKeys.AutomationRules)
+            {
+                // Bản ghi cũ chưa có các mục mới: trả về kèm giá trị mặc định để màn hình hiển thị đúng.
+                json = JsonSerializer.Serialize(JsonSerializer.Deserialize<AutomationRulesSettings>(json, JsonOptions) ?? new(), JsonOptions);
+            }
+            else if (item.SettingKey == SettingKeys.ApprovalWorkflowRules)
+            {
+                json = JsonSerializer.Serialize(JsonSerializer.Deserialize<ApprovalWorkflowRulesSettings>(json, JsonOptions) ?? new(), JsonOptions);
+            }
             using var doc = JsonDocument.Parse(json);
             result.Add(new SystemSettingItemDto(
                 item.SettingKey,
@@ -145,7 +154,8 @@ public class SystemSettingService : ISystemSettingService
             attendance.RequireLivenessCheck,
             attendance.FaceMatchThreshold,
             approval.Templates,
-            ai.EnabledSkills);
+            ai.EnabledSkills,
+            AiBot.NameOrDefault(ai.BotName));
     }
 
     public async Task<SystemSettingItemDto> UpdateAsync(
@@ -156,7 +166,7 @@ public class SystemSettingService : ISystemSettingService
     {
         var entity = await _dbContext.SystemSettings
             .FirstOrDefaultAsync(s => s.SettingKey == key, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy cấu hình với key '{key}'.");
+            ?? throw new NotFoundException($"Không tìm thấy cấu hình '{key}'.");
 
         var oldJson = entity.ValueJson;
         string normalizedNewJson = ValidateAndNormalize(key, value, oldJson);
@@ -204,7 +214,7 @@ public class SystemSettingService : ISystemSettingService
             case SettingKeys.CompanyProfile:
             {
                 var model = value.Deserialize<CompanyProfileSettings>(JsonOptions)
-                    ?? throw new AppException("Dữ liệu Company.Profile không hợp lệ.");
+                    ?? throw new AppException("Dữ liệu thông tin công ty không hợp lệ.");
                 if (string.IsNullOrWhiteSpace(model.CompanyName))
                     throw new AppException("Tên công ty không được để trống.");
                 return JsonSerializer.Serialize(model, JsonOptions);
@@ -212,11 +222,11 @@ public class SystemSettingService : ISystemSettingService
             case SettingKeys.CompanySmtp:
             {
                 var incoming = value.Deserialize<CompanySmtpSettings>(JsonOptions)
-                    ?? throw new AppException("Dữ liệu Company.Smtp không hợp lệ.");
+                    ?? throw new AppException("Dữ liệu cấu hình email không hợp lệ.");
                 var existing = JsonSerializer.Deserialize<CompanySmtpSettings>(existingJson, JsonOptions) ?? new CompanySmtpSettings();
 
                 if (incoming.Port is <= 0 or > 65535)
-                    throw new AppException("Port SMTP phải trong khoảng 1 - 65535.");
+                    throw new AppException("Cổng SMTP phải trong khoảng 1 - 65535.");
 
                 if (incoming.Password == PasswordMask)
                     incoming.Password = existing.Password;
@@ -228,29 +238,43 @@ public class SystemSettingService : ISystemSettingService
             case SettingKeys.AttendanceRules:
             {
                 var model = value.Deserialize<AttendanceRulesSettings>(JsonOptions)
-                    ?? throw new AppException("Dữ liệu Attendance.Rules không hợp lệ.");
+                    ?? throw new AppException("Dữ liệu quy tắc chấm công không hợp lệ.");
                 if (model.FaceMatchThreshold is < 40m or > 99m)
                     throw new AppException("Ngưỡng khớp khuôn mặt phải từ 40% đến 99%.");
                 if (model.StandardHoursPerDay is <= 0m or > 24m)
                     throw new AppException("Số giờ làm chuẩn phải trong khoảng (0, 24].");
+                if (model.LeaveCarryOverMode is not ("All" or "Limited" or "None"))
+                    throw new AppException("Cách chuyển phép dư không hợp lệ.");
+                if (model.LeaveCarryOverMode == "Limited" && (model.MaxLeaveCarryOverDays is <= 0m or > 60m))
+                    throw new AppException("Số ngày phép chuyển tối đa phải lớn hơn 0 và không quá 60.");
+                if (model.CarryOverExpiry is not ("Never" or "Date"))
+                    throw new AppException("Hạn dùng phép chuyển không hợp lệ.");
+                if (model.CarryOverExpiry == "Date" && !DateOnly.TryParseExact($"2024-{model.CarryOverExpireMonthDay}", "yyyy-MM-dd", out _))
+                    throw new AppException("Hạn dùng phép chuyển phải là một ngày có thật trong năm.");
                 return JsonSerializer.Serialize(model, JsonOptions);
             }
             case SettingKeys.ApprovalWorkflowRules:
             {
                 var model = value.Deserialize<ApprovalWorkflowRulesSettings>(JsonOptions)
-                    ?? throw new AppException("Dữ liệu Approval.WorkflowRules không hợp lệ.");
+                    ?? throw new AppException("Dữ liệu quy trình phê duyệt không hợp lệ.");
                 if (model.LeaveManagerMaxDays < 0 || model.OtManagerMaxHours < 0)
                     throw new AppException("Ngưỡng duyệt không được âm.");
+                if (model.EscalateAfterDays is < 0 or > 30)
+                    throw new AppException("Số ngày chuyển cấp phải từ 0 đến 30.");
                 return JsonSerializer.Serialize(model, JsonOptions);
             }
             case SettingKeys.PayrollRules:
             {
                 var model = value.Deserialize<PayrollRulesSettings>(JsonOptions)
-                    ?? throw new AppException("Dữ liệu Payroll.Rules không hợp lệ.");
+                    ?? throw new AppException("Dữ liệu cấu hình lương không hợp lệ.");
                 if (model.SocialInsuranceRate < 0 || model.HealthInsuranceRate < 0 || model.UnemploymentInsuranceRate < 0)
                     throw new AppException("Tỷ lệ bảo hiểm không được âm.");
                 if (model.ProbationDefaultRate is <= 0 or > 100)
                     throw new AppException("Tỷ lệ lương thử việc mặc định phải từ 1% đến 100%.");
+                if (model.InsuranceMinWorkDays is < 0 or > 31)
+                    throw new AppException("Số công tối thiểu để đóng bảo hiểm phải từ 0 đến 31.");
+                if (model.NetVarianceWarningPercent is <= 0 or > 1000)
+                    throw new AppException("Ngưỡng cảnh báo biến động thực lĩnh phải lớn hơn 0% và không quá 1000%.");
                 if (model.TaxBrackets.Count == 0)
                     throw new AppException("Biểu thuế TNCN phải có ít nhất 1 bậc.");
                 return JsonSerializer.Serialize(model, JsonOptions);
@@ -258,21 +282,36 @@ public class SystemSettingService : ISystemSettingService
             case SettingKeys.AutomationRules:
             {
                 var model = value.Deserialize<AutomationRulesSettings>(JsonOptions)
-                    ?? throw new AppException("Dữ liệu Automation.Rules không hợp lệ.");
+                    ?? throw new AppException("Dữ liệu tự động hóa không hợp lệ.");
                 if (model.DailyJobHour is < 0 or > 23)
-                    throw new AppException("Giờ chạy job tự động phải từ 0 đến 23.");
+                    throw new AppException("Giờ chạy tác vụ tự động phải từ 0 đến 23.");
+                if (model.ProbationDays is < 1 or > 180 || model.ProbationDaysByPosition.Any(r => r.Days is < 1 or > 180))
+                    throw new AppException("Thời hạn thử việc phải từ 1 đến 180 ngày.");
+                if (model.ProbationDaysByPosition.GroupBy(r => r.PositionId).Any(g => g.Key <= 0 || g.Count() > 1))
+                    throw new AppException("Mỗi chức danh chỉ được khai báo một thời hạn thử việc.");
+                foreach (var item in model.LifecycleTemplates)
+                {
+                    item.Title = item.Title?.Trim() ?? "";
+                    if (item.Title.Length is < 1 or > 180)
+                        throw new AppException("Tên việc mẫu phải có từ 1 đến 180 ký tự.");
+                    if (!LifecycleTemplateItem.WorkflowTypes.Contains(item.WorkflowType) || !LifecycleTemplateItem.AssigneeRoles.Contains(item.AssigneeRole))
+                        throw new AppException($"Việc mẫu '{item.Title}' có quy trình hoặc người phụ trách không hợp lệ.");
+                    if (item.DueDays is < -90 or > 180)
+                        throw new AppException($"Hạn của việc mẫu '{item.Title}' phải từ -90 đến 180 ngày.");
+                }
                 return JsonSerializer.Serialize(model, JsonOptions);
             }
             case SettingKeys.AiSettings:
             {
                 var model = value.Deserialize<AiSettingsData>(JsonOptions)
-                    ?? throw new AppException("Dữ liệu AI.Settings không hợp lệ.");
+                    ?? throw new AppException("Dữ liệu cấu hình Trợ lý AI không hợp lệ.");
                 if (model.DailyLimitPerUser <= 0)
                     model.DailyLimitPerUser = 50;
+                model.BotName = AiBot.Validate(model.BotName);
                 return JsonSerializer.Serialize(model, JsonOptions);
             }
             default:
-                throw new AppException($"SettingKey '{key}' không được hỗ trợ.");
+                throw new AppException($"Mục cấu hình '{key}' không được hỗ trợ.");
         }
     }
 

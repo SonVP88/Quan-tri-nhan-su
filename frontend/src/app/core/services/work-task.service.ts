@@ -24,12 +24,6 @@ export class WorkTaskService {
     return this.http.get<ApiResponse<WorkHubLookups>>(`${this.baseUrl}/lookups`);
   }
 
-  // Projects & Phases
-  getProjects(includeInactive = false): Observable<ApiResponse<WorkProject[]>> {
-    const params = new HttpParams().set('includeInactive', String(includeInactive));
-    return this.http.get<ApiResponse<WorkProject[]>>(`${this.baseUrl}/projects`, { params });
-  }
-
   createProject(payload: WorkProjectRequest): Observable<ApiResponse<WorkProject>> {
     return this.http.post<ApiResponse<WorkProject>>(`${this.baseUrl}/projects`, payload);
   }
@@ -131,10 +125,6 @@ export class WorkTaskService {
 
   getDashboard(): Observable<ApiResponse<any>> {
     return this.http.get<ApiResponse<any>>(`${this.baseUrl}/dashboard`);
-  }
-
-  triggerRecurrence(taskId: number): Observable<ApiResponse<WorkTask>> {
-    return this.http.post<ApiResponse<WorkTask>>(`${this.baseUrl}/tasks/${taskId}/trigger-recurrence`, {});
   }
 
   getAutomations(): Observable<ApiResponse<any[]>> {

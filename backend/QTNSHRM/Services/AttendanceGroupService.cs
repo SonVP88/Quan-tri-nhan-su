@@ -101,7 +101,7 @@ public partial class AttendanceService
             .Include(g => g.Schedule)
             .Include(g => g.Members)
             .FirstOrDefaultAsync(g => g.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy nhóm chấm công Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy nhóm chấm công mã {id}.");
 
         var code = request.GroupCode.Trim();
         if (await _dbContext.AttendanceGroups.AnyAsync(g => g.Id != id && g.GroupCode == code, cancellationToken))
@@ -195,7 +195,7 @@ public partial class AttendanceService
             .Include(g => g.Schedule)
             .Include(g => g.Members)
             .FirstOrDefaultAsync(g => g.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy nhóm chấm công Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy nhóm chấm công mã {id}.");
         _dbContext.AttendanceGroupShifts.RemoveRange(group.Shifts);
         _dbContext.AttendanceGroupScheduleDays.RemoveRange(group.Schedule);
         _dbContext.AttendanceGroupMembers.RemoveRange(group.Members);
@@ -311,19 +311,19 @@ public partial class AttendanceService
                     if (date < today)
                         Add(emp, date, "Absent", "Không có dữ liệu chấm công trong ngày làm việc.", "Absent");
                     else if (dayPunches.Any(p => p.CheckOutTime == null))
-                        Add(emp, date, "OpenPunch", "Đang có phiên chấm công chưa check-out.", "Warning");
+                        Add(emp, date, "OpenPunch", "Đang có phiên chấm công chưa chấm công ra.", "Warning");
                     continue;
                 }
 
                 if (log.Status is "OnLeave" or "Holiday") continue;
                 if (!log.CheckInTime.HasValue)
                 {
-                    Add(emp, date, "MissingCheckIn", "Có bản ghi công nhưng thiếu giờ check-in.", "Warning");
+                    Add(emp, date, "MissingCheckIn", "Có bản ghi công nhưng thiếu giờ vào.", "Warning");
                 }
                 if (log.CheckInTime.HasValue && !log.CheckOutTime.HasValue && date < today)
-                    Add(emp, date, "MissingCheckOut", "Chưa có giờ check-out.", "Warning");
+                    Add(emp, date, "MissingCheckOut", "Chưa có giờ ra.", "Warning");
                 if (dayPunches.Any(p => p.CheckOutTime == null))
-                    Add(emp, date, "OpenPunch", "Đang có phiên chấm công chưa check-out.", "Warning");
+                    Add(emp, date, "OpenPunch", "Đang có phiên chấm công chưa chấm công ra.", "Warning");
                 if (log.LateMinutes > 0)
                     Add(emp, date, "Late", $"Đi muộn {log.LateMinutes} phút.", "Late");
                 if (log.EarlyLeaveMins > 0)
@@ -374,7 +374,7 @@ public partial class AttendanceService
                 ? shifts.FirstOrDefault(s => s.Id == scheduleDay.WorkShiftId.Value)
                 : null;
             if (scheduledShift is null)
-                throw new AppException("Ca làm việc theo lịch nhóm không còn hoạt động. Vui lòng liên hệ HR/Admin.");
+                throw new AppException("Ca làm việc theo lịch nhóm không còn hoạt động. Vui lòng liên hệ bộ phận Nhân sự hoặc Quản trị hệ thống.");
             if (requestedShiftId.HasValue && requestedShiftId.Value != scheduledShift.Id)
                 throw new AppException("Ca làm việc được chọn không đúng lịch phân ca của nhóm.");
             return scheduledShift;
@@ -427,14 +427,14 @@ public partial class AttendanceService
         var hasOpenPunch = await _dbContext.AttendancePunches.AnyAsync(p =>
             p.EmployeeId == employee.Id && p.WorkDate == today && p.CheckOutTime == null, cancellationToken);
         if (hasOpenPunch)
-            throw new AppException("Bạn đang trong phiên chấm công chưa check-out. Vui lòng check-out trước khi check-in lại.", 400);
+            throw new AppException("Bạn đang trong phiên chấm công chưa chấm công ra. Vui lòng chấm công ra trước khi chấm công vào lại.", 400);
 
         var hasAnyPunch = await _dbContext.AttendancePunches.AnyAsync(p =>
             p.EmployeeId == employee.Id && p.WorkDate == today, cancellationToken);
         if (!hasAnyPunch && existingLog?.CheckInTime is not null && !existingLog.CheckOutTime.HasValue)
-            throw new AppException("Bạn đang trong phiên chấm công chưa check-out. Vui lòng check-out trước khi check-in lại.", 400);
+            throw new AppException("Bạn đang trong phiên chấm công chưa chấm công ra. Vui lòng chấm công ra trước khi chấm công vào lại.", 400);
         if (!group.AllowMultiplePunches && (hasAnyPunch || existingLog?.CheckInTime is not null))
-            throw new AppException("Nhóm chấm công của bạn không cho phép nhiều phiên check-in/out trong ngày.", 400);
+            throw new AppException("Nhóm chấm công của bạn không cho phép nhiều phiên chấm công vào/ra trong ngày.", 400);
 
         var (clientIp, matchedOffice, hasRemoteApproval) = await ValidateOfficeWifiAndGetMatchAsync(
             employee.Id, today, request.IsWfh, cancellationToken, group,
@@ -518,7 +518,7 @@ public partial class AttendanceService
             }
             else
             {
-                throw new AppException("Bạn chưa check-in hoặc đã check-out hôm nay.", 400);
+                throw new AppException("Bạn chưa chấm công vào hoặc đã chấm công ra hôm nay.", 400);
             }
         }
 
@@ -655,7 +655,7 @@ public partial class AttendanceService
             .Include(g => g.Schedule).ThenInclude(s => s.WorkShift)
             .Include(g => g.Members).ThenInclude(m => m.Employee).ThenInclude(e => e.Department)
             .FirstOrDefaultAsync(g => g.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy nhóm chấm công Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy nhóm chấm công mã {id}.");
     }
 
     private static AttendanceGroupDto MapGroupDto(AttendanceGroup g) => new(

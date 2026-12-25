@@ -36,6 +36,7 @@ public class EmployeeSalaryHistory
     public string EmploymentStatus { get; set; } = "Probation"; // Probation, Official, PartTime
     public decimal BaseSalary { get; set; }
     public decimal InsuranceSalary { get; set; }
+    public decimal? ProbationRate { get; set; } // % lương được hưởng khi EmploymentStatus = Probation
     public string? Reason { get; set; }
     public int? SourceProbationReviewId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

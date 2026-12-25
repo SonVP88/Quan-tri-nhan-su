@@ -1,4 +1,3 @@
-import { CommonModule } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -12,7 +11,7 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, TranslateModule, LucideAngularModule, LarkButtonComponent],
+  imports: [ReactiveFormsModule, TranslateModule, LucideAngularModule, LarkButtonComponent],
   template: `
     <div class="min-h-screen flex bg-lark-canvas">
       <!-- Left Split Panel (#3370FF) -->
@@ -199,11 +198,11 @@ export class LoginComponent {
   readonly errorMessage = signal<string | null>(null);
 
   readonly demoAccounts = [
-    { role: 'SuperAdmin', email: 'tuan.nguyen@larkhrm.vn' },
-    { role: 'HR', email: 'lan.pham@larkhrm.vn' },
-    { role: 'C&B', email: 'linh.hoang@larkhrm.vn' },
-    { role: 'Manager', email: 'anh.vu@larkhrm.vn' },
-    { role: 'Employee', email: 'nam.dang@larkhrm.vn' }
+    { role: 'Quản trị viên cao nhất', email: 'tuan.nguyen@larkhrm.vn' },
+    { role: 'Nhân sự', email: 'lan.pham@larkhrm.vn' },
+    { role: 'Lương & Phúc lợi', email: 'linh.hoang@larkhrm.vn' },
+    { role: 'Quản lý', email: 'anh.vu@larkhrm.vn' },
+    { role: 'Nhân viên', email: 'nam.dang@larkhrm.vn' }
   ];
 
   readonly form = this.fb.nonNullable.group({
@@ -237,7 +236,7 @@ export class LoginComponent {
       },
       error: (err) => {
         this.loading.set(false);
-        this.errorMessage.set(err?.error?.message || 'Không thể kết nối đến máy chủ API.');
+        this.errorMessage.set(err?.error?.message || 'Không thể kết nối đến máy chủ.');
       }
     });
   }

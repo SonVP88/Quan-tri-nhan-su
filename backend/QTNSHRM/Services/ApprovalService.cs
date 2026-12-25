@@ -32,6 +32,7 @@ public interface IApprovalService
     Task<PreviewApprovalFlowResponse> PreviewFlowAsync(PreviewApprovalFlowRequest request, CancellationToken cancellationToken = default);
     Task<ApprovalRequestDto> MarkPaidAsync(int id, MarkPaidRequest request, CancellationToken cancellationToken = default);
     Task<int> RemindAsync(int id, CancellationToken cancellationToken = default);
+    Task<int> EscalateOverdueApprovalsAsync(CancellationToken cancellationToken = default);
     Task<int> RemindOverdueApprovalsAsync(CancellationToken cancellationToken = default);
     Task<FinanceSummaryResponse> GetFinanceSummaryAsync(int? month, int? year, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ApprovalDelegationDto>> GetMyDelegationsAsync(CancellationToken cancellationToken = default);
@@ -49,6 +50,7 @@ public class ApprovalService : IApprovalService
     private readonly ISystemSettingService? _settingService;
     private readonly IMessageLocalizer? _localizer;
     private readonly IOutboxService? _outbox;
+    private readonly IHrAutomationService? _hrAutomation;
 
     public ApprovalService(
         QTNSHRMDbContext dbContext,
@@ -58,7 +60,8 @@ public class ApprovalService : IApprovalService
         IOptions<ApprovalSettings>? approvalSettings = null,
         ISystemSettingService? settingService = null,
         IMessageLocalizer? localizer = null,
-        IOutboxService? outbox = null)
+        IOutboxService? outbox = null,
+        IHrAutomationService? hrAutomation = null)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
@@ -68,6 +71,7 @@ public class ApprovalService : IApprovalService
         _settingService = settingService;
         _localizer = localizer;
         _outbox = outbox;
+        _hrAutomation = hrAutomation;
     }
 
     public async Task<ApprovalCenterResponse> GetApprovalCenterAsync(CancellationToken cancellationToken = default)
@@ -102,8 +106,7 @@ public class ApprovalService : IApprovalService
             .Select(r => MapDto(r, ccUserLookup))
             .ToList();
 
-        var isFinancePayer = _currentUser.Role is "SuperAdmin"
-            || _currentUser.Permissions.Contains(Permissions.PayrollManage, StringComparer.OrdinalIgnoreCase);
+        var isFinancePayer = _currentUser.Has(Permissions.PayrollPay);
         var waitingPayment = isFinancePayer
             ? allRequests
                 .Where(r => r.Category == "Finance" && r.Status == "Approved" && r.PaymentStatus == "Unpaid")
@@ -129,10 +132,9 @@ public class ApprovalService : IApprovalService
             .Include(r => r.Steps)
                 .ThenInclude(s => s.Approver)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy đơn phê duyệt với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy đơn phê duyệt mã {id}.");
 
-        var role = _currentUser.Role;
-        if (role is not ("SuperAdmin" or "HR"))
+        if (!_currentUser.IsHr())
         {
             var empId = _currentUser.EmployeeId;
             var userId = _currentUser.UserId;
@@ -140,7 +142,10 @@ public class ApprovalService : IApprovalService
                 (empId.HasValue && (req.RequesterId == empId.Value || req.Steps.Any(s => s.ApproverId == empId.Value))) ||
                 (userId.HasValue && ParseCcUserIds(req.CcUserIdsJson).Contains(userId.Value));
 
-            if (!isParticipant && string.Equals(role, "Manager", StringComparison.OrdinalIgnoreCase) && empId.HasValue)
+            // Kế toán cần xem đơn tài chính đã duyệt để chi tiền
+            isParticipant = isParticipant || (req.Category == "Finance" && req.Status == "Approved" && _currentUser.Has(Permissions.PayrollPay));
+
+            if (!isParticipant && _currentUser.IsManager() && empId.HasValue)
             {
                 var managedDeptIds = await GetManagedDepartmentIdsAsync(empId.Value, cancellationToken);
                 isParticipant = managedDeptIds.Contains(req.Requester.DepartmentId) || req.Requester.ManagerId == empId.Value;
@@ -162,7 +167,7 @@ public class ApprovalService : IApprovalService
             .Include(r => r.Requester)
             .Include(r => r.Steps)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy đơn với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy đơn mã {id}.");
         if (request.Status != "Pending")
             throw new AppException("Chỉ có thể nhắc đơn đang chờ duyệt.");
         if (request.RequesterId != empId && !string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
@@ -183,6 +188,137 @@ public class ApprovalService : IApprovalService
             .Where(r => r.Status == "Pending" && r.SubmittedAt <= threshold)
             .ToListAsync(cancellationToken);
         return await SendApprovalRemindersAsync(requests, TimeSpan.FromHours(24), cancellationToken);
+    }
+
+    /// <summary>
+    /// Chuyển bước chờ duyệt lên cấp trên khi quá số ngày làm việc cấu hình,
+    /// hoặc ngay lập tức khi người duyệt không còn tài khoản hoạt động.
+    /// </summary>
+    public async Task<int> EscalateOverdueApprovalsAsync(CancellationToken cancellationToken = default)
+    {
+        var limit = (await GetWorkflowRulesAsync(cancellationToken)).EscalateAfterDays;
+        if (limit <= 0) return 0;
+
+        var requests = await _dbContext.ApprovalRequests
+            .Include(r => r.Requester)
+            .Include(r => r.Steps)
+            .Where(r => r.Status == "Pending")
+            .ToListAsync(cancellationToken);
+        if (requests.Count == 0) return 0;
+
+        var employees = await _dbContext.Employees.AsNoTracking()
+            .Select(e => new { e.Id, e.FullName, e.ManagerId, e.DepartmentId, e.Status })
+            .ToDictionaryAsync(e => e.Id, cancellationToken);
+        var departments = await _dbContext.Departments.AsNoTracking()
+            .Select(d => new { d.Id, d.ParentId, d.ManagerId })
+            .ToDictionaryAsync(d => d.Id, cancellationToken);
+        var activeUsers = await _dbContext.Users.AsNoTracking()
+            .Where(u => u.IsActive && u.EmployeeId != null)
+            .Select(u => new { u.Id, EmployeeId = u.EmployeeId!.Value })
+            .ToListAsync(cancellationToken);
+        var directorIds = await _dbContext.Users.AsNoTracking().Where(u => u.IsActive && u.EmployeeId != null)
+            .InRole(UserAccessResolver.Director).OrderBy(u => u.Id).Select(u => u.EmployeeId).ToListAsync(cancellationToken);
+        directorIds.AddRange(await _dbContext.Users.AsNoTracking().Where(u => u.IsActive && u.EmployeeId != null)
+            .InRole(UserAccessResolver.SuperAdmin).OrderBy(u => u.Id).Select(u => u.EmployeeId).ToListAsync(cancellationToken));
+        var activeEmployeeIds = activeUsers.Select(u => u.EmployeeId).ToHashSet();
+
+        var requestIds = requests.Select(r => r.Id.ToString()).ToList();
+        var lastEscalations = (await _dbContext.AuditLogs.AsNoTracking()
+                .Where(a => a.Action == EscalationAction && a.EntityName == "ApprovalRequests" && requestIds.Contains(a.EntityId!))
+                .Select(a => new { a.EntityId, a.CreatedAt })
+                .ToListAsync(cancellationToken))
+            .GroupBy(a => a.EntityId!)
+            .ToDictionary(g => g.Key, g => g.Max(a => a.CreatedAt));
+
+        int? FindSuperior(int approverId, ApprovalRequest request)
+        {
+            bool Usable(int? id) => id.HasValue && id != approverId && id != request.RequesterId
+                && activeEmployeeIds.Contains(id.Value)
+                && employees.TryGetValue(id.Value, out var e) && e.Status != "Resigned";
+
+            // Đi dần theo quản lý trực tiếp, sau đó theo trưởng các phòng ban cấp trên
+            var seen = new HashSet<int> { approverId };
+            var current = employees.GetValueOrDefault(approverId)?.ManagerId;
+            while (current.HasValue && seen.Add(current.Value))
+            {
+                if (Usable(current)) return current;
+                current = employees.GetValueOrDefault(current.Value)?.ManagerId;
+            }
+            var deptSeen = new HashSet<int>();
+            int? deptId = employees.GetValueOrDefault(approverId)?.DepartmentId;
+            while (deptId.HasValue && deptSeen.Add(deptId.Value) && departments.TryGetValue(deptId.Value, out var dept))
+            {
+                if (Usable(dept.ManagerId)) return dept.ManagerId;
+                deptId = dept.ParentId;
+            }
+            return directorIds.FirstOrDefault(Usable);
+        }
+
+        var count = 0;
+        var nowUtc = DateTime.UtcNow;
+        foreach (var request in requests)
+        {
+            var pending = request.Steps.Where(s => s.Status == "Pending").ToList();
+            if (pending.Count == 0) continue;
+            var order = pending.Min(s => s.StepOrder);
+            var waitingSince = request.Steps
+                .Where(s => s.StepOrder < order && s.ActionAt.HasValue)
+                .Select(s => s.ActionAt!.Value)
+                .Append(request.SubmittedAt)
+                .Max();
+            if (lastEscalations.TryGetValue(request.Id.ToString(), out var last) && last > waitingSince)
+                waitingSince = last;
+            var waitedDays = CountWorkingDays(waitingSince, nowUtc);
+
+            foreach (var step in pending.Where(s => s.StepOrder == order))
+            {
+                var approverGone = !activeEmployeeIds.Contains(step.ApproverId);
+                if (!approverGone && waitedDays < limit) continue;
+                var superiorId = FindSuperior(step.ApproverId, request);
+                if (superiorId is null || pending.Any(s => s.StepOrder == order && s.ApproverId == superiorId)) continue;
+
+                var oldApproverId = step.ApproverId;
+                var oldName = employees.GetValueOrDefault(oldApproverId)?.FullName ?? "người duyệt cũ";
+                var newName = employees[superiorId.Value].FullName;
+                var reason = approverGone ? "người duyệt không còn tài khoản hoạt động" : $"đã chờ {waitedDays} ngày làm việc";
+                step.ApproverId = superiorId.Value;
+                _dbContext.AuditLogs.Add(new AuditLog
+                {
+                    Action = EscalationAction,
+                    EntityName = "ApprovalRequests",
+                    EntityId = request.Id.ToString(),
+                    OldValues = JsonSerializer.Serialize(new { ApproverId = oldApproverId, Approver = oldName }),
+                    NewValues = JsonSerializer.Serialize(new { step.ApproverId, Approver = newName, Reason = reason }),
+                    CreatedAt = nowUtc
+                });
+                request.UpdatedAt = nowUtc;
+                await _dbContext.SaveChangesAsync(cancellationToken);
+
+                var url = $"/approvals?requestId={request.Id}";
+                await CreateNotificationForEmployeeAsync(superiorId.Value, "Đơn chuyển cấp cần bạn duyệt",
+                    $"Đơn \"{request.Title}\" của {request.Requester.FullName} chuyển từ {oldName} sang bạn vì {reason}.", "Approval", request.Id, url, cancellationToken);
+                if (!approverGone)
+                    await CreateNotificationForEmployeeAsync(oldApproverId, "Đơn đã chuyển lên cấp trên",
+                        $"Đơn \"{request.Title}\" {reason} nên đã chuyển cho {newName} duyệt.", "Approval", request.Id, url, cancellationToken);
+                await CreateNotificationForEmployeeAsync(request.RequesterId, "Đơn của bạn đã chuyển cấp duyệt",
+                    $"Đơn \"{request.Title}\" đang chờ {newName} duyệt thay {oldName}.", "Approval", request.Id, url, cancellationToken);
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private const string EscalationAction = "ApprovalEscalated";
+
+    /// <summary>Số ngày làm việc trọn vẹn (thứ Hai đến thứ Sáu, giờ Việt Nam) giữa hai thời điểm UTC.</summary>
+    public static int CountWorkingDays(DateTime fromUtc, DateTime toUtc)
+    {
+        var from = fromUtc.AddHours(7);
+        var to = toUtc.AddHours(7);
+        var days = 0;
+        for (var at = from.AddDays(1); at <= to; at = at.AddDays(1))
+            if (at.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)) days++;
+        return days;
     }
 
     private async Task<int> SendApprovalRemindersAsync(
@@ -363,7 +499,7 @@ public class ApprovalService : IApprovalService
 
                     if (TimeOnly.FromDateTime(dayLog.CheckInTime.Value) < morningEnd && !dayLog.CheckOutTime.HasValue &&
                         (session == "FullDay" || session == "Morning"))
-                        throw new BusinessValidationException("session", "Bạn đã check-in buổi sáng, chỉ có thể đăng ký nghỉ buổi Chiều hoặc theo giờ.");
+                        throw new BusinessValidationException("session", "Bạn đã chấm công vào buổi sáng, chỉ có thể đăng ký nghỉ buổi Chiều hoặc theo giờ.");
                 }
 
                 decimal calculatedDays;
@@ -441,7 +577,7 @@ public class ApprovalService : IApprovalService
             case "OT":
             case "OVERTIME":
                 if (!request.WorkDate.HasValue || !request.OtHours.HasValue || request.OtHours.Value <= 0)
-                    throw new AppException("Vui lòng nhập ngày làm thêm và số giờ OT hợp lệ.");
+                    throw new AppException("Vui lòng nhập ngày làm thêm và số giờ làm thêm hợp lệ.");
 
                 await EnsureRangeNotInLockedPayrollAsync(request.WorkDate.Value, request.WorkDate.Value, cancellationToken);
                 await EnsureNoApprovedLeaveOnDateAsync(empId, request.WorkDate.Value, cancellationToken);
@@ -450,7 +586,7 @@ public class ApprovalService : IApprovalService
                 {
                     var attRules = await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken);
                     if (attRules.OtMaxHoursPerDay > 0 && request.OtHours.Value > attRules.OtMaxHoursPerDay)
-                        throw new AppException($"Số giờ OT trong 1 ngày không được vượt quá {attRules.OtMaxHoursPerDay:0.##} giờ theo quy định.");
+                        throw new AppException($"Số giờ làm thêm trong 1 ngày không được vượt quá {attRules.OtMaxHoursPerDay:0.##} giờ theo quy định.");
                 }
 
                 var compType = string.Equals(request.CompensationType, "CompOff", StringComparison.OrdinalIgnoreCase)
@@ -498,7 +634,7 @@ public class ApprovalService : IApprovalService
 
             case "WFH":
             {
-                var start = request.StartDate ?? request.WorkDate ?? throw new AppException("Vui lòng chọn ngày làm việc từ xa (WFH).");
+                var start = request.StartDate ?? request.WorkDate ?? throw new AppException("Vui lòng chọn ngày làm việc từ xa.");
                 var end = request.EndDate ?? start;
                 if (end < start) throw new BusinessValidationException("endDate", "Ngày kết thúc không được nhỏ hơn ngày bắt đầu.");
                 await EnsureRangeNotInLockedPayrollAsync(start, end, cancellationToken);
@@ -707,7 +843,7 @@ public class ApprovalService : IApprovalService
 
         var entity = new ApprovalRequest
         {
-            RequestCode = $"REQ-{request.RequestType.ToUpperInvariant()}-{DateTime.UtcNow:yyyyMMddHHmmss}",
+            RequestCode = $"REQ-{request.RequestType.ToUpperInvariant()}-{VietnamTimeHelper.Now():yyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}",
             RequesterId = empId,
             RequestType = request.RequestType,
             Category = category,
@@ -778,7 +914,7 @@ public class ApprovalService : IApprovalService
             .Include(r => r.Requester)
             .Include(r => r.Steps)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy đơn với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy đơn mã {id}.");
 
         if (request.Status != "Pending")
             throw new AppException("Đơn này đã được xử lý trước đó.");
@@ -868,7 +1004,7 @@ public class ApprovalService : IApprovalService
                 {
                     await CreateNotificationForUserIdAsync(
                         ccUserId,
-                        "Thông báo đơn đã duyệt (CC)",
+                        "Thông báo đơn đã duyệt",
                         $"Đơn '{request.Title}' của {request.Requester.FullName} đã được phê duyệt hoàn tất.",
                         "Approval",
                         request.Id,
@@ -900,7 +1036,7 @@ public class ApprovalService : IApprovalService
             .Include(r => r.Requester)
             .Include(r => r.Steps)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy đơn với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy đơn mã {id}.");
 
         if (request.Status != "Pending")
             throw new AppException("Đơn này đã được xử lý trước đó.");
@@ -983,7 +1119,7 @@ public class ApprovalService : IApprovalService
         var request = await _dbContext.ApprovalRequests
             .Include(r => r.Steps)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy đơn với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy đơn mã {id}.");
 
         if (request.RequesterId != empId && !string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
             throw new ForbiddenException("Bạn chỉ có thể thu hồi đơn của chính mình.");
@@ -1034,7 +1170,7 @@ public class ApprovalService : IApprovalService
         var request = await _dbContext.ApprovalRequests
             .Include(r => r.Steps)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy đơn với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy đơn mã {id}.");
 
         if (request.RequesterId != empId && !string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
             throw new ForbiddenException("Bạn chỉ có thể hủy đơn của chính mình.");
@@ -1174,12 +1310,12 @@ public class ApprovalService : IApprovalService
             .Include(r => r.Requester)
             .Include(r => r.Steps)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy đơn phê duyệt Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy đơn phê duyệt mã {id}.");
 
         if (request.RequesterId != empId)
             throw new ForbiddenException("Chỉ người tạo đơn mới được gửi yêu cầu xin hủy đơn.");
         if (request.Status != "Approved")
-            throw new AppException("Chỉ có thể xin hủy đối với đơn đã được phê duyệt (Approved).");
+            throw new AppException("Chỉ có thể xin hủy đối với đơn đã được phê duyệt.");
         if (request.RevokeStatus is "PendingRevoke" or "Revoked")
             throw new AppException(_localizer?.Get("Approval.AlreadyRevokedOrCancelled") ?? "Đơn này đã được gửi yêu cầu hủy hoặc đã hủy trước đó.");
 
@@ -1211,8 +1347,7 @@ public class ApprovalService : IApprovalService
         if (targetUserIds.Count == 0)
         {
             targetUserIds = await _dbContext.Users.AsNoTracking()
-                .Include(u => u.Role)
-                .Where(u => u.IsActive && u.Role.RoleCode == "HR")
+                .Where(u => u.IsActive).InRole("HR")
                 .Select(u => u.Id)
                 .ToListAsync(cancellationToken);
         }
@@ -1236,7 +1371,6 @@ public class ApprovalService : IApprovalService
     {
         var userId = _currentUser.UserId ?? throw new UnauthorizedException();
         var empId = _currentUser.EmployeeId;
-        var role = _currentUser.Role ?? "";
 
         await using var tx = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
 
@@ -1244,16 +1378,16 @@ public class ApprovalService : IApprovalService
             .Include(r => r.Requester)
             .Include(r => r.Steps)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy đơn phê duyệt Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy đơn phê duyệt mã {id}.");
 
         var isApprover = empId.HasValue && request.Steps.Any(s => s.ApproverId == empId.Value);
-        var isHrOrAdmin = role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase)
-            || _currentUser.Permissions.Contains(Permissions.ApprovalsApprove, StringComparer.OrdinalIgnoreCase);
+        // Quyền duyệt đơn chung không đủ: quản lý phòng khác không được hủy đơn mà họ không duyệt
+        var isHrOrAdmin = _currentUser.IsHr();
 
         if (!isApprover && !isHrOrAdmin)
             throw new ForbiddenException(_localizer?.Get("Approval.ForbiddenRevoke") ?? "Bạn không có quyền xử lý yêu cầu hủy đơn này.");
         if (request.RevokeStatus != "PendingRevoke")
-            throw new AppException(_localizer?.Get("Approval.NotPendingRevoke") ?? "Đơn này không ở trạng thái chờ duyệt hủy (PendingRevoke).");
+            throw new AppException(_localizer?.Get("Approval.NotPendingRevoke") ?? "Đơn này không ở trạng thái chờ duyệt hủy.");
 
         var now = DateTime.UtcNow;
         request.RevokeProcessedByUserId = userId;
@@ -1295,6 +1429,9 @@ public class ApprovalService : IApprovalService
         {
             throw new AppException("Bảng công tháng này đã chốt, không thể hủy đơn.", 400);
         }
+
+        if (request.RequestType == "Resignation" && _hrAutomation is not null)
+            await _hrAutomation.CancelResignationAsync(request, userId, cancellationToken);
 
         request.RevokeStatus = "Revoked";
         request.Status = "Revoked";
@@ -1485,7 +1622,7 @@ public class ApprovalService : IApprovalService
                     : "FullDay";
                 if (exStart <= workDate && workDate <= exEnd && exSession == "FullDay")
                 {
-                    throw new BusinessValidationException("workDate", $"Không thể đăng ký OT vào ngày {workDate:dd/MM/yyyy} vì đã có đơn nghỉ phép cả ngày được duyệt.");
+                    throw new BusinessValidationException("workDate", $"Không thể đăng ký làm thêm giờ vào ngày {workDate:dd/MM/yyyy} vì đã có đơn nghỉ phép cả ngày được duyệt.");
                 }
             }
         }
@@ -1645,7 +1782,7 @@ public class ApprovalService : IApprovalService
                         BalanceAfter = compBalAfter,
                         ReferenceType = "ApprovalRequest",
                         ReferenceId = request.Id,
-                        Note = $"Quy đổi OT {otHours:0.##}h ngày {workDate:dd/MM/yyyy} thành nghỉ bù",
+                        Note = $"Quy đổi làm thêm giờ {otHours:0.##}h ngày {workDate:dd/MM/yyyy} thành nghỉ bù",
                         CreatedByUserId = _currentUser.UserId,
                         CreatedAt = DateTime.UtcNow
                     });
@@ -1663,7 +1800,7 @@ public class ApprovalService : IApprovalService
                             WorkDate = workDate,
                             OvertimeHours = otHours,
                             Status = "Present",
-                            Notes = $"OT theo đơn {request.RequestCode}",
+                            Notes = $"Làm thêm giờ theo đơn {request.RequestCode}",
                             CreatedAt = DateTime.UtcNow
                         });
                     }
@@ -1742,7 +1879,7 @@ public class ApprovalService : IApprovalService
                 var endDate = DateOnly.Parse(root.GetProperty("endDate").GetString()!);
                 var isWfh = string.Equals(request.RequestType, "WFH", StringComparison.OrdinalIgnoreCase);
                 var status = isWfh ? "WFH" : "Present";
-                var note = isWfh ? $"WFH theo đơn {request.RequestCode}" : $"Công tác theo đơn {request.RequestCode}";
+                var note = isWfh ? $"Làm từ xa theo đơn {request.RequestCode}" : $"Công tác theo đơn {request.RequestCode}";
 
                 for (var dt = startDate; dt <= endDate; dt = dt.AddDays(1))
                 {
@@ -1774,6 +1911,13 @@ public class ApprovalService : IApprovalService
                 }
                 break;
             }
+
+            case "Resignation":
+            {
+                if (_hrAutomation is not null)
+                    await _hrAutomation.ApplyApprovedResignationAsync(request, _currentUser.UserId, cancellationToken);
+                break;
+            }
         }
 
         if (request.Category == "Finance")
@@ -1781,10 +1925,14 @@ public class ApprovalService : IApprovalService
             request.PaymentStatus = "Unpaid";
             var cbEmployeeIds = await _dbContext.Users
                 .AsNoTracking()
-                .Include(u => u.Role)
-                .Where(u => u.Role.RoleCode == "CB" && u.EmployeeId != null && u.IsActive)
+                .Where(u => u.EmployeeId != null && u.IsActive).InRole("Accountant")
                 .Select(u => u.EmployeeId!.Value)
                 .ToListAsync(cancellationToken);
+            if (cbEmployeeIds.Count == 0)
+                cbEmployeeIds = await _dbContext.Users.AsNoTracking()
+                    .Where(u => u.EmployeeId != null && u.IsActive).InRole("CB")
+                    .Select(u => u.EmployeeId!.Value)
+                    .ToListAsync(cancellationToken);
 
             foreach (var cbEmpId in cbEmployeeIds.Distinct())
             {
@@ -1867,18 +2015,17 @@ public class ApprovalService : IApprovalService
 
     public async Task<ApprovalRequestDto> MarkPaidAsync(int id, MarkPaidRequest request, CancellationToken cancellationToken = default)
     {
-        if (_currentUser.Role != "SuperAdmin"
-            && !_currentUser.Permissions.Contains(Permissions.PayrollManage, StringComparer.OrdinalIgnoreCase))
-            throw new ForbiddenException("Chỉ người có quyền quản lý bảng lương mới có thể xác nhận chi tiền.");
+        if (!_currentUser.Has(Permissions.PayrollPay))
+            throw new ForbiddenException("Chỉ Kế toán mới có thể xác nhận chi tiền.");
 
         var entity = await _dbContext.ApprovalRequests
             .Include(r => r.Requester)
             .Include(r => r.Steps)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy đơn với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy đơn mã {id}.");
 
         if (entity.Status != "Approved" || entity.PaymentStatus != "Unpaid")
-            throw new AppException("Chỉ có thể xác nhận chi tiền cho đơn đã duyệt và đang chờ chi (Unpaid).");
+            throw new AppException("Chỉ có thể xác nhận chi tiền cho đơn đã duyệt và đang chờ chi.");
 
         var oldStatus = entity.PaymentStatus;
         entity.PaymentStatus = "Paid";
@@ -1905,7 +2052,7 @@ public class ApprovalService : IApprovalService
         await CreateNotificationForEmployeeAsync(
             entity.RequesterId,
             "Khoản chi đã được thanh toán",
-            $"Đơn '{entity.Title}' ({entity.TotalAmount ?? 0:N0} VNĐ) đã được kế toán/C&B xác nhận chi tiền.",
+            $"Đơn '{entity.Title}' ({entity.TotalAmount ?? 0:N0} VNĐ) đã được kế toán/bộ phận Lương & Phúc lợi xác nhận chi tiền.",
             "Finance",
             entity.Id,
             "/approvals",
@@ -1969,7 +2116,7 @@ public class ApprovalService : IApprovalService
                     break;
                 case "date":
                     if (!DateOnly.TryParse(value, out _))
-                        throw new AppException($"'{label}' phải là ngày hợp lệ (yyyy-MM-dd).");
+                        throw new AppException($"'{label}' phải là ngày hợp lệ (năm-tháng-ngày).");
                     break;
                 case "select":
                     if (field.Options is { Count: > 0 } &&
@@ -1990,17 +2137,29 @@ public class ApprovalService : IApprovalService
         CancellationToken cancellationToken)
     {
         var empId = requester.Id;
-        var roleUsers = await _dbContext.Users
+        var roleUsers = (await _dbContext.Users
             .AsNoTracking()
-            .Include(u => u.Role)
-            .Where(u => u.EmployeeId != null && u.IsActive &&
-                        (u.Role.RoleCode == "HR" || u.Role.RoleCode == "CB" || u.Role.RoleCode == "SuperAdmin"))
-            .Select(u => new { u.Id, u.Role.RoleCode, EmployeeId = u.EmployeeId!.Value })
-            .ToListAsync(cancellationToken);
+            .Where(u => u.EmployeeId != null && u.IsActive)
+            .InRole("HR", "CB", UserAccessResolver.Director, UserAccessResolver.SuperAdmin)
+            .OrderBy(u => u.Id)
+            .Select(u => new
+            {
+                u.Id,
+                EmployeeId = u.EmployeeId!.Value,
+                u.Role.RoleCode,
+                Extra = u.ExtraRoles.Where(x => x.Role.IsActive).Select(x => x.Role.RoleCode).ToList()
+            })
+            .ToListAsync(cancellationToken))
+            // Có nhiều người cùng vai trò thì ưu tiên người không phải người gửi đơn
+            .OrderBy(u => u.EmployeeId == empId)
+            .ToList();
 
-        var hrUser = roleUsers.FirstOrDefault(u => u.RoleCode == "HR");
-        var cbUser = roleUsers.FirstOrDefault(u => u.RoleCode == "CB");
-        var superAdminUser = roleUsers.FirstOrDefault(u => u.RoleCode == "SuperAdmin");
+        var hrUser = roleUsers.FirstOrDefault(u => u.RoleCode == "HR") ?? roleUsers.FirstOrDefault(u => u.Extra.Contains("HR"));
+        var cbUser = roleUsers.FirstOrDefault(u => u.RoleCode == "CB") ?? roleUsers.FirstOrDefault(u => u.Extra.Contains("CB"));
+        // Cấp duyệt cao nhất là Giám đốc; công ty chưa gán Giám đốc thì dùng SuperAdmin như trước
+        var directorUser = roleUsers.FirstOrDefault(u => u.RoleCode == UserAccessResolver.Director || u.Extra.Contains(UserAccessResolver.Director));
+        var superAdminUser = directorUser ?? roleUsers.FirstOrDefault(u => u.RoleCode == UserAccessResolver.SuperAdmin);
+        var execRole = directorUser is null ? UserAccessResolver.SuperAdmin : UserAccessResolver.Director;
 
         var hrEmpId = hrUser?.EmployeeId ?? 0;
         var cbEmpId = cbUser?.EmployeeId ?? 0;
@@ -2033,7 +2192,7 @@ public class ApprovalService : IApprovalService
                     else if (deptHeadEmpId > 0 && deptHeadEmpId != empId)
                         group.Add((deptHeadEmpId, "DepartmentHead"));
                     else if (saEmpId > 0 && saEmpId != empId)
-                        group.Add((saEmpId, "SuperAdmin"));
+                        group.Add((saEmpId, execRole));
                     else if (hrEmpId > 0 && hrEmpId != empId)
                         group.Add((hrEmpId, "HR"));
                 }
@@ -2046,14 +2205,14 @@ public class ApprovalService : IApprovalService
                     else if (hrEmpId > 0 && hrEmpId != empId)
                         group.Add((hrEmpId, "HR"));
                     else if (saEmpId > 0 && saEmpId != empId)
-                        group.Add((saEmpId, "SuperAdmin"));
+                        group.Add((saEmpId, execRole));
                 }
                 else if (string.Equals(roleName, "HR", StringComparison.OrdinalIgnoreCase) && hrEmpId > 0)
                     group.Add((hrEmpId, "HR"));
                 else if (string.Equals(roleName, "CB", StringComparison.OrdinalIgnoreCase) && cbEmpId > 0)
                     group.Add((cbEmpId, "CB"));
-                else if (string.Equals(roleName, "SuperAdmin", StringComparison.OrdinalIgnoreCase) && saEmpId > 0)
-                    group.Add((saEmpId, "SuperAdmin"));
+                else if (IsExecutiveRole(roleName) && saEmpId > 0)
+                    group.Add((saEmpId, execRole));
             }
             if (group.Count > 0)
                 rawGroups.Add(group);
@@ -2083,7 +2242,7 @@ public class ApprovalService : IApprovalService
                     autoCcUserIds.Add(hrUser.Id);
                 else if (string.Equals(ccRole, "CB", StringComparison.OrdinalIgnoreCase) && cbUser is not null)
                     autoCcUserIds.Add(cbUser.Id);
-                else if (string.Equals(ccRole, "SuperAdmin", StringComparison.OrdinalIgnoreCase) && superAdminUser is not null)
+                else if (IsExecutiveRole(ccRole) && superAdminUser is not null)
                     autoCcUserIds.Add(superAdminUser.Id);
             }
         }
@@ -2113,7 +2272,7 @@ public class ApprovalService : IApprovalService
             {
                 AddRoleStep("DirectManager");
                 if (cbEmpId > 0) AddRaw(cbEmpId, "CB");
-                if (amount > _settings.Tier2AmountLimit && saEmpId > 0) AddRaw(saEmpId, "SuperAdmin");
+                if (amount > _settings.Tier2AmountLimit && saEmpId > 0) AddRaw(saEmpId, execRole);
                 else if (amount > _settings.Tier1AmountLimit && hrEmpId > 0) AddRaw(hrEmpId, "HR");
             }
         }
@@ -2134,7 +2293,7 @@ public class ApprovalService : IApprovalService
                 var needsExec = amount > rules.BusinessTripAmountThreshold || (leaveOrTripDays ?? 0m) > rules.BusinessTripDaysThreshold;
                 foreach (var role in configuredSteps)
                 {
-                    if (string.Equals(role, "SuperAdmin", StringComparison.OrdinalIgnoreCase) && !needsExec && configuredSteps.Count > 1)
+                    if (IsExecutiveRole(role) && !needsExec && configuredSteps.Count > 1)
                         continue;
                     AddRoleStep(role);
                 }
@@ -2175,12 +2334,12 @@ public class ApprovalService : IApprovalService
                 case "BusinessTrip":
                     if (hrEmpId > 0) AddRaw(hrEmpId, "HR");
                     if ((amount > rules.BusinessTripAmountThreshold || (leaveOrTripDays ?? 0m) > rules.BusinessTripDaysThreshold) && saEmpId > 0)
-                        AddRaw(saEmpId, "SuperAdmin");
+                        AddRaw(saEmpId, execRole);
                     break;
                 case "Recruitment":
                 case "Resignation":
                     if (hrEmpId > 0) AddRaw(hrEmpId, "HR");
-                    if (saEmpId > 0) AddRaw(saEmpId, "SuperAdmin");
+                    if (saEmpId > 0) AddRaw(saEmpId, execRole);
                     break;
                 case "General":
                     if (optionalSecondApproverId.HasValue && optionalSecondApproverId.Value > 0 && optionalSecondApproverId.Value != empId)
@@ -2246,12 +2405,16 @@ public class ApprovalService : IApprovalService
         if (deduped.Count == 0)
         {
             var fallbackId = saEmpId > 0 && saEmpId != empId ? saEmpId : (hrEmpId > 0 && hrEmpId != empId ? hrEmpId : empId);
-            var fallbackRole = fallbackId == saEmpId ? "SuperAdmin" : (fallbackId == hrEmpId ? "HR" : "DirectManager");
+            var fallbackRole = fallbackId == saEmpId ? execRole : (fallbackId == hrEmpId ? "HR" : "DirectManager");
             deduped.Add((1, fallbackId, fallbackRole));
         }
 
         return (deduped, autoCcUserIds.Distinct().ToList());
     }
+
+    private static bool IsExecutiveRole(string role) =>
+        role.Equals(UserAccessResolver.SuperAdmin, StringComparison.OrdinalIgnoreCase)
+        || role.Equals(UserAccessResolver.Director, StringComparison.OrdinalIgnoreCase);
 
     private async Task<ApprovalWorkflowRulesSettings> GetWorkflowRulesAsync(CancellationToken cancellationToken)
     {
@@ -2340,11 +2503,11 @@ public class ApprovalService : IApprovalService
                 key.Equals("identityIssueDate", StringComparison.OrdinalIgnoreCase))
             {
                 if (newValue is not null && !DateOnly.TryParse(newValue, out _))
-                    throw new AppException($"{label} phải có định dạng yyyy-MM-dd.");
+                    throw new AppException($"{label} phải có định dạng năm-tháng-ngày.");
             }
             if (key.Equals("gender", StringComparison.OrdinalIgnoreCase) && newValue is not null &&
                 newValue is not ("Male" or "Female" or "Other"))
-                throw new AppException("Giới tính phải là Male, Female hoặc Other.");
+                throw new AppException("Giới tính phải là Nam, Nữ hoặc Khác.");
             if (newValue is { Length: > 1000 })
                 throw new AppException($"{label} quá dài (tối đa 1000 ký tự).");
             changes.Add((key, label, oldValue, newValue));
@@ -2434,7 +2597,7 @@ public class ApprovalService : IApprovalService
 
         var oldApproverId = currentStep.ApproverId;
         currentStep.ApproverId = target.Id;
-        currentStep.StepRole = $"Chuyển tiếp bởi NV #{oldApproverId}";
+        currentStep.StepRole = "Forwarded";
         request.UpdatedAt = DateTime.UtcNow;
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -2619,7 +2782,7 @@ public class ApprovalService : IApprovalService
         if (!_currentUser.Permissions.Contains(Permissions.EmployeesManage, StringComparer.OrdinalIgnoreCase)
             && !_currentUser.Permissions.Contains(Permissions.SystemRolesManage, StringComparer.OrdinalIgnoreCase)
             && !string.Equals(_currentUser.Role, "SuperAdmin", StringComparison.OrdinalIgnoreCase))
-            throw new ForbiddenException("Chỉ HR/Quản trị hệ thống mới có quyền bàn giao đơn phê duyệt.");
+            throw new ForbiddenException("Chỉ Nhân sự/Quản trị hệ thống mới có quyền bàn giao đơn phê duyệt.");
         if (handoverRequest.FromEmployeeId == handoverRequest.ToEmployeeId)
             throw new AppException("Người nhận bàn giao phải khác người bàn giao.");
 
@@ -2690,7 +2853,7 @@ public class ApprovalService : IApprovalService
             .Include(r => r.Requester)
             .Include(r => r.Steps)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy đơn với Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy đơn mã {id}.");
         if (request.Status != "Pending")
             throw new AppException("Chỉ thao tác được trên đơn đang chờ duyệt.");
         return request;
@@ -2742,11 +2905,10 @@ public class ApprovalService : IApprovalService
 
         foreach (var trigger in triggers)
         {
-            var roleCodes = trigger.Roles.Where(r => !string.IsNullOrWhiteSpace(r)).Distinct().ToList();
+            var roleCodes = trigger.Roles.Where(r => !string.IsNullOrWhiteSpace(r)).Distinct().ToArray();
             var targetUserIds = await _dbContext.Users
                 .AsNoTracking()
-                .Include(u => u.Role)
-                .Where(u => u.IsActive && roleCodes.Contains(u.Role.RoleCode))
+                .Where(u => u.IsActive).InRole(roleCodes)
                 .Select(u => u.Id)
                 .ToListAsync(cancellationToken);
 
@@ -2904,7 +3066,7 @@ public class ApprovalService : IApprovalService
     public async Task<IReadOnlyList<ApprovalDelegationDto>> GetMyDelegationsAsync(CancellationToken cancellationToken = default)
     {
         var userId = _currentUser.UserId ?? throw new ForbiddenException("Chưa xác thực người dùng.");
-        var isPrivileged = _currentUser.Role is "SuperAdmin" or "HR";
+        var isPrivileged = _currentUser.IsHr();
 
         var query = _dbContext.ApprovalDelegations
             .AsNoTracking()
@@ -2934,6 +3096,14 @@ public class ApprovalService : IApprovalService
             throw new AppException("Không thể tự ủy quyền cho chính mình.");
         if (request.EndDate < request.StartDate)
             throw new AppException("Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.");
+        if (request.EndDate < DateOnly.FromDateTime(VietnamTimeHelper.Now()))
+            throw new AppException("Khoảng thời gian ủy quyền đã qua.");
+        if (_settingService is not null
+            && !(await _settingService.GetAsync<ApprovalWorkflowRulesSettings>(SettingKeys.ApprovalWorkflowRules, cancellationToken)).AllowDelegation)
+            throw new AppException("Công ty đang tắt ủy quyền duyệt. Hãy liên hệ quản trị hệ thống để bật.");
+        if (await _dbContext.ApprovalDelegations.AnyAsync(
+                d => d.FromUserId == userId && d.IsActive && d.StartDate <= request.EndDate && request.StartDate <= d.EndDate, cancellationToken))
+            throw new AppException("Bạn đã có ủy quyền trong khoảng thời gian này. Hãy hủy ủy quyền cũ trước.");
 
         var toUserExists = await _dbContext.Users.AnyAsync(u => u.Id == request.ToUserId && u.IsActive, cancellationToken);
         if (!toUserExists)
@@ -2972,9 +3142,9 @@ public class ApprovalService : IApprovalService
     {
         var userId = _currentUser.UserId ?? throw new ForbiddenException("Chưa xác thực người dùng.");
         var entity = await _dbContext.ApprovalDelegations.FirstOrDefaultAsync(d => d.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy cấu hình ủy quyền Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy cấu hình ủy quyền mã {id}.");
 
-        if (entity.FromUserId != userId && _currentUser.Role is not ("SuperAdmin" or "HR"))
+        if (entity.FromUserId != userId && !_currentUser.IsHr())
             throw new ForbiddenException("Bạn không có quyền xóa ủy quyền này.");
 
         _dbContext.ApprovalDelegations.Remove(entity);
@@ -3055,7 +3225,7 @@ public class ApprovalService : IApprovalService
         var isApprove = string.Equals(request.Action, "Approve", StringComparison.OrdinalIgnoreCase);
         var isReject = string.Equals(request.Action, "Reject", StringComparison.OrdinalIgnoreCase);
         if (!isApprove && !isReject)
-            throw new AppException("Hành động không hợp lệ. Chỉ chấp nhận Approve hoặc Reject.");
+            throw new AppException("Hành động không hợp lệ. Chỉ được duyệt hoặc từ chối.");
 
         var distinctIds = request.RequestIds.Distinct().ToList();
         var codesMap = await _dbContext.ApprovalRequests

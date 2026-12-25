@@ -6,17 +6,18 @@ import { PayrollService } from '../../core/services/payroll.service';
 import { ToastService } from '../../core/services/toast.service';
 import { PayslipFeedbackMessage, PayslipItem } from '../../core/models/payroll.model';
 import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmptyStateComponent, LarkModalComponent, LarkSkeletonComponent } from '../../shared/lark-ui';
+import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 
 @Component({
   selector: 'app-my-payslips',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkDrawerComponent, LarkEmptyStateComponent, LarkModalComponent, LarkSkeletonComponent],
+  imports: [StatusTranslatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkDrawerComponent, LarkEmptyStateComponent, LarkModalComponent, LarkSkeletonComponent],
   template: `
-    <div class="space-y-5 max-w-4xl mx-auto">
+    <div class="space-y-5">
       <!-- Header & Controls -->
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
+      <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 print:hidden">
         <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Phiếu lương của tôi (ESS)</h1>
+          <h1 class="text-[18px] font-semibold text-lark-text">Phiếu lương của tôi</h1>
           <p class="text-[13px] text-lark-subtext mt-0.5">
             Chi tiết thu nhập, bảo hiểm, thuế TNCN và tải phiếu lương PDF
           </p>
@@ -65,7 +66,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmpty
         <div class="bg-lark-surface border border-lark-border rounded-[8px]">
           <lark-empty-state
             title="Chưa có phiếu lương nào được phát hành"
-            description="Khi C&amp;B phát hành bảng lương hàng tháng, phiếu lương của bạn sẽ hiển thị tại đây."
+            description="Khi bộ phận Lương &amp; Phúc lợi phát hành bảng lương hàng tháng, phiếu lương của bạn sẽ hiển thị tại đây."
           ></lark-empty-state>
         </div>
       } @else if (selectedPayslip()) {
@@ -76,7 +77,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmpty
             <div>
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="text-[12px] font-semibold uppercase tracking-wider text-lark-primary">QTNSHRM · PHIẾU LƯƠNG</span>
-                <lark-badge variant="success">{{ selectedPayslip()!.status }}</lark-badge>
+                <lark-badge variant="success">{{ selectedPayslip()!.status | statusTranslate }}</lark-badge>
                 <lark-badge variant="info">{{ salaryModeLabel(selectedPayslip()!) }}</lark-badge>
               </div>
               <h2 class="text-[20px] font-bold text-lark-text mt-1">
@@ -89,7 +90,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmpty
             </div>
 
             <div class="sm:text-right">
-              <div class="text-[12px] text-lark-muted">Thực lĩnh (Net Salary)</div>
+              <div class="text-[12px] text-lark-muted">Thực lĩnh</div>
               <div class="text-[28px] font-bold text-lark-primary tabular-nums mt-0.5">
                 {{ formatMoney(selectedPayslip()!.netSalary) }}
               </div>
@@ -97,7 +98,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmpty
           </div>
 
           <!-- 2 Columns: Thu nhập (+) vs Khấu trừ (-) -->
-          <div class="p-6 grid grid-cols-1 md:grid-cols-2 gap-8 text-[13px]">
+          <div class="p-6 grid grid-cols-1 md:grid-cols-2 gap-8 xl:gap-16 text-[13px]">
             <!-- Thu nhập (+) -->
             <div class="space-y-3">
               <h3 class="text-[14px] font-semibold text-lark-success pb-2 border-b border-lark-border">
@@ -108,7 +109,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmpty
                 <span class="font-medium tabular-nums">{{ formatMoney(selectedPayslip()!.baseSalary) }}</span>
               </div>
               <div class="flex justify-between">
-                <span class="text-lark-subtext">Tiền tăng ca ({{ selectedPayslip()!.overtimeHours }}h OT)</span>
+                <span class="text-lark-subtext">Tiền tăng ca ({{ selectedPayslip()!.overtimeHours }} giờ)</span>
                 <span class="font-medium tabular-nums">{{ formatMoney(selectedPayslip()!.overtimePay) }}</span>
               </div>
               <div class="flex justify-between">
@@ -120,7 +121,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmpty
                 <span class="font-medium tabular-nums">{{ formatMoney(selectedPayslip()!.bonus) }}</span>
               </div>
               <div class="flex justify-between pt-3 border-t border-lark-border font-semibold text-lark-text">
-                <span>Tổng thu nhập (Gross)</span>
+                <span>Tổng thu nhập</span>
                 <span class="tabular-nums">{{ formatMoney(selectedPayslip()!.grossSalary) }}</span>
               </div>
             </div>
@@ -143,11 +144,11 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmpty
                 <span class="font-medium tabular-nums">{{ formatMoney(selectedPayslip()!.bhtN_Employee, '-') }}</span>
               </div>
               <div class="flex justify-between">
-                <span class="text-lark-subtext">Giảm trừ gia cảnh (Bản thân + NPT)</span>
+                <span class="text-lark-subtext">Giảm trừ gia cảnh (Bản thân + người phụ thuộc)</span>
                 <span class="text-lark-muted tabular-nums">{{ formatMoney(selectedPayslip()!.personalDeduction + selectedPayslip()!.dependentDeduction) }}</span>
               </div>
               <div class="flex justify-between">
-                <span class="text-lark-subtext">Thuế TNCN (Lũy tiến 7 bậc)</span>
+                <span class="text-lark-subtext">Thuế TNCN (lũy tiến từng phần)</span>
                 <span class="font-medium text-lark-warning tabular-nums">{{ formatMoney(selectedPayslip()!.piT_Tax, '-') }}</span>
               </div>
               <div class="flex justify-between">
@@ -203,7 +204,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmpty
       <!-- Feedback Drawer -->
       <lark-drawer
         [open]="showFeedbackDrawer()"
-        title="Thắc mắc phiếu lương với C&B"
+        title="Thắc mắc phiếu lương với bộ phận Lương & Phúc lợi"
         [subtitle]="selectedPayslip() ? ('Tháng ' + selectedPayslip()!.month + '/' + selectedPayslip()!.year) : ''"
         size="520px"
         (closed)="showFeedbackDrawer.set(false)"
@@ -211,14 +212,14 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmpty
         <div class="space-y-4 text-[13px]">
           @if (feedbackMessages().length === 0) {
             <div class="p-4 rounded-[8px] bg-lark-canvas text-lark-subtext text-center">
-              Chưa có trao đổi nào. Nhập câu hỏi bên dưới để gửi tới bộ phận C&amp;B.
+              Chưa có trao đổi nào. Nhập câu hỏi bên dưới để gửi tới bộ phận Lương &amp; Phúc lợi.
             </div>
           } @else {
             <div class="space-y-2.5 max-h-[380px] overflow-y-auto">
               @for (msg of feedbackMessages(); track $index) {
                 <div class="p-3 rounded-[8px] border border-lark-border bg-lark-canvas/40">
                   <div class="flex items-center justify-between text-[11.5px] text-lark-subtext mb-1">
-                    <strong>{{ msg.senderName }} ({{ msg.senderRole }})</strong>
+                    <strong>{{ msg.senderName }} ({{ msg.senderRole | statusTranslate: 'ROLE' }})</strong>
                     <span>{{ msg.createdAt | date:'dd/MM HH:mm' }}</span>
                   </div>
                   <div class="text-lark-text">{{ msg.message }}</div>
@@ -231,7 +232,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmpty
             <textarea
               [(ngModel)]="feedbackText"
               rows="3"
-                placeholder="Nhập thắc mắc về ngày công, OT, phụ cấp hoặc thuế TNCN..."
+                placeholder="Nhập thắc mắc về ngày công, làm thêm giờ, phụ cấp hoặc thuế TNCN..."
               class="w-full p-2.5 border border-lark-border rounded-[6px]"
             ></textarea>
             <div class="flex justify-end">
@@ -278,7 +279,7 @@ export class MyPayslipsComponent implements OnInit {
           this.feedbackText = '';
           this.selectedPayslip.set(res.data);
           this.payslips.update((list) => list.map((x) => (x.id === res.data.id ? res.data : x)));
-          this.toastService.show('Đã gửi', 'Thắc mắc của bạn đã được gửi tới bộ phận C&B.', 'success');
+          this.toastService.show('Đã gửi', 'Thắc mắc của bạn đã được gửi tới bộ phận Lương & Phúc lợi.', 'success');
         }
       },
       error: () => this.sendingFeedback.set(false)
@@ -304,9 +305,9 @@ export class MyPayslipsComponent implements OnInit {
 
   salaryModeLabel(ps: PayslipItem): string {
     if (ps.employmentTypeSnapshot === 'Probation') return 'Thử việc';
-    if (ps.employmentTypeSnapshot === 'PartTime') return 'Part-time';
+    if (ps.employmentTypeSnapshot === 'PartTime') return 'Bán thời gian';
     if (ps.employmentTypeSnapshot === 'Intern') return 'Thực tập';
-    return `Chính thức - ${ps.salaryTypeSnapshot || 'Gross'}`;
+    return `Chính thức - ${ps.salaryTypeSnapshot === 'Net' ? 'Lương thực nhận' : 'Lương gộp'}`;
   }
 
   ngOnInit(): void {

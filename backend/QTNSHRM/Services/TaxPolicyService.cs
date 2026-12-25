@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using QTNSHRM.Common;
 using QTNSHRM.Context;
 using QTNSHRM.Data;
+using QTNSHRM.Models;
 using QTNSHRM.Provider;
 
 namespace QTNSHRM.Services;
@@ -21,7 +22,8 @@ public record CreateTaxPolicyRequest(
     decimal SocialInsuranceCap,
     decimal UnemploymentInsuranceCap,
     string EmployeeRatesJson,
-    string EmployerRatesJson
+    string EmployerRatesJson,
+    bool OvertimeFullyExempt = false
 );
 
 public record UpsertTaxProfileRequest(string? TaxCode, bool HasCommitment08, int? Commitment08Year, string? Commitment08DocUrl);
@@ -68,42 +70,34 @@ public class TaxPolicyService : ITaxPolicyService
     private readonly QTNSHRMDbContext _db;
     private readonly ICurrentUserProvider _currentUser;
     private readonly IMessageLocalizer? _localizer;
+    private readonly ISystemSettingService? _settingService;
 
-    public TaxPolicyService(QTNSHRMDbContext db, ICurrentUserProvider currentUser, IMessageLocalizer? localizer = null)
+    public TaxPolicyService(QTNSHRMDbContext db, ICurrentUserProvider currentUser, IMessageLocalizer? localizer = null, ISystemSettingService? settingService = null)
     {
         _db = db;
         _currentUser = currentUser;
         _localizer = localizer;
+        _settingService = settingService;
     }
 
-    private string Role => (_currentUser.Role ?? "").Trim();
-    private bool IsSuperAdmin => Role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase);
-    private bool IsAccountingTeam => Role.Equals("Accountant", StringComparison.OrdinalIgnoreCase)
-        || Role.Equals("CB", StringComparison.OrdinalIgnoreCase)
-        || IsSuperAdmin;
-    private bool IsHr => Role.Equals("HR", StringComparison.OrdinalIgnoreCase);
+    private bool IsAccountingTeam => _currentUser.Has(Permissions.PayrollManage) || _currentUser.Has(Permissions.PayrollPay);
+    private bool IsHr => _currentUser.IsHr();
 
-    private void RequireAccountingOrSuperAdmin()
+    private void RequireAccounting()
     {
         if (!IsAccountingTeam)
             throw new ForbiddenException(_localizer?.Get("Auth.Forbidden") ?? "Bạn không có quyền truy cập nghiệp vụ bảng lương/thuế.");
     }
 
-    private void RequireSuperAdminOnly()
+    private void RequirePayrollManager()
     {
-        if (!IsSuperAdmin)
-            throw new ForbiddenException(_localizer?.Get("Auth.Forbidden") ?? "Chỉ SuperAdmin mới có quyền thực hiện thao tác này.");
+        if (!_currentUser.Has(Permissions.PayrollManage))
+            throw new ForbiddenException(_localizer?.Get("Auth.Forbidden") ?? "Chỉ người phụ trách tính lương mới có quyền thực hiện thao tác này.");
     }
 
     public async Task EnsureSchemaAsync(CancellationToken ct = default)
     {
         await _db.Database.ExecuteSqlRawAsync(@"
-IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE RoleCode = 'Accountant')
-BEGIN
-    INSERT INTO dbo.Roles (RoleCode, RoleName, Description, DataScope, IsActive, CreatedAt)
-    VALUES ('Accountant', N'Kế toán tiền lương', N'Quản lý bảng lương, bảo hiểm, thuế TNCN và xuất báo cáo', 'All', 1, GETUTCDATE());
-END
-
 IF COL_LENGTH('dbo.AuditLogs', 'IsAdminOverride') IS NULL
     ALTER TABLE dbo.AuditLogs ADD IsAdminOverride BIT NOT NULL DEFAULT 0;
 
@@ -180,6 +174,9 @@ BEGIN
     );
 END
 
+IF COL_LENGTH('dbo.TaxInsurancePolicies', 'OvertimeFullyExempt') IS NULL
+    ALTER TABLE dbo.TaxInsurancePolicies ADD OvertimeFullyExempt BIT NOT NULL DEFAULT 0;
+
 IF OBJECT_ID('dbo.EmployeeTaxProfiles', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.EmployeeTaxProfiles (
@@ -229,6 +226,11 @@ BEGIN
 END
 ", ct);
 
+        await SeedHistory.RunOnceAsync(_db, "TaxPolicies", () => SeedDefaultPoliciesAsync(ct), ct);
+    }
+
+    private async Task SeedDefaultPoliciesAsync(CancellationToken ct)
+    {
         if (!await _db.TaxInsurancePolicies.AnyAsync(ct))
         {
             _db.TaxInsurancePolicies.Add(new TaxInsurancePolicy
@@ -251,11 +253,49 @@ END
             });
             await _db.SaveChangesAsync(ct);
         }
+
+        await EnsurePolicies2026Async(ct);
+    }
+
+    /// <summary>
+    /// Bổ sung chính sách năm 2026 khi hệ thống chưa có phiên bản nào hiệu lực từ 01/01/2026.
+    /// Không sửa các phiên bản đã có hoặc do quản trị viên tự tạo.
+    /// </summary>
+    public async Task EnsurePolicies2026Async(CancellationToken ct = default)
+    {
+        var taxYearStart = new DateOnly(2026, 1, 1);
+        if (await _db.TaxInsurancePolicies.AnyAsync(p => p.EffectiveFrom >= taxYearStart, ct)) return;
+
+        TaxInsurancePolicy Create(string name, DateOnly from, decimal flatThreshold, decimal lunchCap, decimal socialCap) => new()
+        {
+            VersionName = name,
+            EffectiveFrom = from,
+            IsActive = true,
+            PersonalDeduction = 15_500_000m,
+            DependentDeduction = 6_200_000m,
+            TaxBracketsJson = JsonSerializer.Serialize(TaxCalculationEngine.Brackets2026()),
+            FlatTaxThreshold = flatThreshold,
+            FlatTaxRate = 10.00m,
+            LunchAllowanceTaxFreeCap = lunchCap,
+            PhoneAllowanceTaxFreeCap = 500_000m,
+            OvertimeFullyExempt = true,
+            SocialInsuranceCap = socialCap,
+            UnemploymentInsuranceCap = 106_200_000m, // 20 x lương tối thiểu vùng I (5.310.000)
+            EmployeeRatesJson = JsonSerializer.Serialize(new EmployeeInsuranceRates(0.08m, 0.015m, 0.01m)),
+            EmployerRatesJson = JsonSerializer.Serialize(new EmployerInsuranceRates(0.175m, 0.03m, 0.01m, 0.02m)),
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _db.TaxInsurancePolicies.AddRange(
+            Create("Luat109-2026-H1", taxYearStart, 2_000_000m, 730_000m, 46_800_000m),
+            // Từ 01/07/2026: ngưỡng khấu trừ 10% là 5 triệu, tiền ăn 1,2 triệu, trần BHXH 20 x 2.530.000
+            Create("Luat109-2026-H2", new DateOnly(2026, 7, 1), 5_000_000m, 1_200_000m, 50_600_000m));
+        await _db.SaveChangesAsync(ct);
     }
 
     public async Task<List<TaxInsurancePolicy>> GetPoliciesAsync(CancellationToken ct = default)
     {
-        RequireAccountingOrSuperAdmin();
+        RequireAccounting();
         return await _db.TaxInsurancePolicies.AsNoTracking()
             .OrderByDescending(p => p.EffectiveFrom).ThenByDescending(p => p.Id)
             .ToListAsync(ct);
@@ -263,7 +303,7 @@ END
 
     public async Task<TaxInsurancePolicy> CreatePolicyAsync(CreateTaxPolicyRequest req, CancellationToken ct = default)
     {
-        RequireSuperAdminOnly();
+        RequirePayrollManager();
         if (string.IsNullOrWhiteSpace(req.VersionName))
             throw new BusinessValidationException("versionName", "Tên phiên bản chính sách không được để trống.");
 
@@ -279,6 +319,7 @@ END
             FlatTaxRate = req.FlatTaxRate,
             LunchAllowanceTaxFreeCap = req.LunchAllowanceTaxFreeCap,
             PhoneAllowanceTaxFreeCap = req.PhoneAllowanceTaxFreeCap,
+            OvertimeFullyExempt = req.OvertimeFullyExempt,
             SocialInsuranceCap = req.SocialInsuranceCap,
             UnemploymentInsuranceCap = req.UnemploymentInsuranceCap,
             EmployeeRatesJson = req.EmployeeRatesJson,
@@ -293,7 +334,7 @@ END
 
     public async Task<TaxInsurancePolicy> UpdatePolicyAsync(int id, CreateTaxPolicyRequest req, CancellationToken ct = default)
     {
-        RequireSuperAdminOnly();
+        RequirePayrollManager();
         var policy = await _db.TaxInsurancePolicies.FirstOrDefaultAsync(p => p.Id == id, ct)
             ?? throw new NotFoundException("Không tìm thấy chính sách thuế/BHXH.");
 
@@ -309,6 +350,7 @@ END
         policy.FlatTaxRate = req.FlatTaxRate;
         policy.LunchAllowanceTaxFreeCap = req.LunchAllowanceTaxFreeCap;
         policy.PhoneAllowanceTaxFreeCap = req.PhoneAllowanceTaxFreeCap;
+        policy.OvertimeFullyExempt = req.OvertimeFullyExempt;
         policy.SocialInsuranceCap = req.SocialInsuranceCap;
         policy.UnemploymentInsuranceCap = req.UnemploymentInsuranceCap;
         policy.EmployeeRatesJson = req.EmployeeRatesJson;
@@ -319,7 +361,7 @@ END
 
     public async Task DeletePolicyAsync(int id, CancellationToken ct = default)
     {
-        RequireSuperAdminOnly();
+        RequirePayrollManager();
         var policy = await _db.TaxInsurancePolicies.FirstOrDefaultAsync(p => p.Id == id, ct)
             ?? throw new NotFoundException("Không tìm thấy chính sách thuế/BHXH.");
 
@@ -372,9 +414,9 @@ END
 
     public async Task<EmployeeTaxProfile> VerifyTaxProfileAsync(int employeeId, string status, CancellationToken ct = default)
     {
-        RequireAccountingOrSuperAdmin();
+        RequireAccounting();
         if (status is not ("Verified" or "Rejected"))
-            throw new BusinessValidationException("status", "Trạng thái xác minh phải là Verified hoặc Rejected.");
+            throw new BusinessValidationException("status", "Trạng thái xác minh phải là Đã xác minh hoặc Từ chối.");
 
         var profile = await _db.EmployeeTaxProfiles.FirstOrDefaultAsync(p => p.EmployeeId == employeeId, ct)
             ?? throw new NotFoundException("Nhân viên chưa có hồ sơ thuế.");
@@ -440,9 +482,9 @@ END
 
     public async Task<EmployeeDependent> VerifyDependentAsync(int id, string status, CancellationToken ct = default)
     {
-        RequireAccountingOrSuperAdmin();
+        RequireAccounting();
         if (status is not ("Verified" or "Rejected"))
-            throw new BusinessValidationException("status", "Trạng thái xác minh phải là Verified hoặc Rejected.");
+            throw new BusinessValidationException("status", "Trạng thái xác minh phải là Đã xác minh hoặc Từ chối.");
 
         var dep = await _db.EmployeeDependents.FirstOrDefaultAsync(d => d.Id == id, ct)
             ?? throw new NotFoundException("Không tìm thấy người phụ thuộc.");
@@ -456,7 +498,7 @@ END
 
     public async Task<List<PayrollAdjustment>> GetAdjustmentsAsync(int periodId, CancellationToken ct = default)
     {
-        RequireAccountingOrSuperAdmin();
+        RequireAccounting();
         return await _db.PayrollAdjustments.AsNoTracking()
             .Where(a => a.PayrollPeriodId == periodId)
             .OrderByDescending(a => a.Id)
@@ -465,7 +507,7 @@ END
 
     public async Task<PayrollAdjustment> AddAdjustmentAsync(int periodId, CreatePayrollAdjustmentRequest req, CancellationToken ct = default)
     {
-        RequireAccountingOrSuperAdmin();
+        RequirePayrollManager();
         var period = await _db.PayrollPeriods.FirstOrDefaultAsync(p => p.Id == periodId, ct)
             ?? throw new NotFoundException("Không tìm thấy kỳ lương.");
         if (period.Status is "PendingApproval" or "Approved" or "Paid" or "TaxFiled" or "Locked" or "Closed")
@@ -494,7 +536,7 @@ END
 
     public async Task DeleteAdjustmentAsync(int id, CancellationToken ct = default)
     {
-        RequireAccountingOrSuperAdmin();
+        RequirePayrollManager();
         var adj = await _db.PayrollAdjustments.FirstOrDefaultAsync(a => a.Id == id, ct)
             ?? throw new NotFoundException("Không tìm thấy điều chỉnh.");
         var period = await _db.PayrollPeriods.FirstAsync(p => p.Id == adj.PayrollPeriodId, ct);
@@ -507,7 +549,7 @@ END
 
     public async Task<PreFlightCheckResult> PreFlightCheckAsync(int periodId, CancellationToken ct = default)
     {
-        RequireAccountingOrSuperAdmin();
+        RequireAccounting();
         var period = await _db.PayrollPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.Id == periodId, ct)
             ?? throw new NotFoundException("Không tìm thấy kỳ lương.");
 
@@ -517,7 +559,7 @@ END
         var isAttLocked = await _db.AttendancePeriods.AsNoTracking()
             .AnyAsync(ap => ap.Year == period.Year && ap.Month == period.Month && ap.Status == "Locked", ct);
         if (!isAttLocked)
-            blocking.Add($"Bảng công tháng {period.Month:00}/{period.Year} chưa ở trạng thái Locked.");
+            blocking.Add($"Bảng công tháng {period.Month:00}/{period.Year} chưa được chốt.");
 
         var slips = await _db.Payslips.AsNoTracking()
             .Include(p => p.Employee)
@@ -534,17 +576,31 @@ END
 
         var prevMonth = period.Month == 1 ? 12 : period.Month - 1;
         var prevYear = period.Month == 1 ? period.Year - 1 : period.Year;
-        var prevSlips = await _db.Payslips.AsNoTracking()
-            .Where(p => p.PayrollPeriod.Year == prevYear && p.PayrollPeriod.Month == prevMonth)
+        var prevSlips = (await _db.Payslips.AsNoTracking()
+                .Where(p => p.PayrollPeriod.Year == prevYear && p.PayrollPeriod.Month == prevMonth)
+                .Select(p => new { p.EmployeeId, p.NetSalary })
+                .ToListAsync(ct))
             .GroupBy(p => p.EmployeeId)
-            .ToDictionaryAsync(g => g.Key, g => g.First().NetSalary, ct);
+            .ToDictionary(g => g.Key, g => g.First().NetSalary);
+
+        var varianceLimit = _settingService is null
+            ? new PayrollRulesSettings().NetVarianceWarningPercent
+            : (await _settingService.GetAsync<PayrollRulesSettings>(SettingKeys.PayrollRules, ct)).NetVarianceWarningPercent;
+
+        var loggedEmployeeIds = (await _db.AttendanceLogs.AsNoTracking()
+            .Where(a => empIds.Contains(a.EmployeeId) && a.WorkDate >= period.StartDate && a.WorkDate <= period.EndDate)
+            .Select(a => a.EmployeeId)
+            .Distinct()
+            .ToListAsync(ct)).ToHashSet();
 
         foreach (var s in slips)
         {
+            if (s.ActualWorkDays > 0 && !loggedEmployeeIds.Contains(s.EmployeeId))
+                warnings.Add($"{s.Employee.EmployeeCode} ({s.Employee.FullName}): Không có bản ghi chấm công nào trong kỳ nhưng đang được tính {s.ActualWorkDays:0.##} công.");
             if (s.NetSalary < 0)
                 blocking.Add($"{s.Employee.EmployeeCode} ({s.Employee.FullName}): Thực lĩnh bị âm ({s.NetSalary:N0} ₫).");
             if (s.NetSalaryOverride.HasValue && s.NetSalaryOverride.Value > s.GrossSalary)
-                blocking.Add($"{s.Employee.EmployeeCode} ({s.Employee.FullName}): Thực nhận điều chỉnh lớn hơn lương Gross.");
+                blocking.Add($"{s.Employee.EmployeeCode} ({s.Employee.FullName}): Thực nhận điều chỉnh lớn hơn tổng thu nhập.");
 
             if (string.IsNullOrWhiteSpace(s.Employee.BankAccountNo))
                 blocking.Add($"{s.Employee.EmployeeCode} ({s.Employee.FullName}): Thiếu số tài khoản ngân hàng.");
@@ -555,12 +611,12 @@ END
                 warnings.Add($"{s.Employee.EmployeeCode} ({s.Employee.FullName}): Thiếu mã số thuế cá nhân.");
 
             if ((tp?.HasCommitment08 ?? false) && string.IsNullOrWhiteSpace(tp?.Commitment08DocUrl))
-                warnings.Add($"{s.Employee.EmployeeCode} ({s.Employee.FullName}): Đã đăng ký Cam kết 08 nhưng thiếu file chứng từ.");
+                warnings.Add($"{s.Employee.EmployeeCode} ({s.Employee.FullName}): Đã đăng ký Cam kết 08 nhưng thiếu tệp chứng từ.");
 
             if (prevSlips.TryGetValue(s.EmployeeId, out var prevNet) && prevNet > 0)
             {
                 var diffRatio = Math.Abs(s.NetSalary - prevNet) / prevNet;
-                if (diffRatio > 0.25m)
+                if (diffRatio * 100m > varianceLimit)
                     warnings.Add($"{s.Employee.EmployeeCode} ({s.Employee.FullName}): Thực lĩnh biến động {diffRatio * 100:0.#}% so với tháng trước.");
             }
         }
@@ -570,7 +626,8 @@ END
 
     public async Task<PayrollPeriod> EmergencyUnlockAsync(int periodId, string reason, CancellationToken ct = default)
     {
-        RequireSuperAdminOnly();
+        if (!_currentUser.Has(Permissions.PayrollApprove))
+            throw new ForbiddenException(_localizer?.Get("Auth.Forbidden") ?? "Chỉ người duyệt lương mới được mở khóa kỳ lương.");
         if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 10)
             throw new BusinessValidationException("reason", "Mở khóa khẩn cấp kỳ lương bắt buộc phải nhập lý do tối thiểu 10 ký tự.");
 
@@ -599,8 +656,7 @@ END
         });
 
         var accountingUids = await _db.Users.AsNoTracking()
-            .Include(u => u.Role)
-            .Where(u => u.IsActive && (u.Role.RoleCode == "Accountant" || u.Role.RoleCode == "CB"))
+            .Where(u => u.IsActive).InRole("Accountant", "CB")
             .Select(u => u.Id)
             .ToListAsync(ct);
 
@@ -610,7 +666,7 @@ END
             {
                 UserId = uid,
                 Title = $"Cảnh báo mở khóa khẩn cấp kỳ lương {period.Month:00}/{period.Year}",
-                Message = $"SuperAdmin đã mở khóa kỳ lương {period.PeriodCode} từ trạng thái {oldStatus}. Lý do: {reason.Trim()}",
+                Message = $"Quản trị viên cao nhất đã mở khóa kỳ lương {period.PeriodCode} từ trạng thái {oldStatus}. Lý do: {reason.Trim()}",
                 Type = "PayrollAlert",
                 ReferenceId = period.Id,
                 ActionUrl = $"/payroll/periods/{period.Id}",
@@ -624,12 +680,12 @@ END
 
     public async Task<PayrollPeriod> MarkTaxFiledAsync(int periodId, string? paymentReference, CancellationToken ct = default)
     {
-        RequireAccountingOrSuperAdmin();
+        RequireAccounting();
         var period = await _db.PayrollPeriods.FirstOrDefaultAsync(p => p.Id == periodId, ct)
             ?? throw new NotFoundException("Không tìm thấy kỳ lương.");
 
         if (!period.Status.Equals("Paid", StringComparison.OrdinalIgnoreCase) && !period.Status.Equals("Approved", StringComparison.OrdinalIgnoreCase))
-            throw new BusinessValidationException("status", "Chỉ có thể chốt kê khai thuế (TaxFiled) khi kỳ lương đã Approved hoặc Paid.");
+            throw new BusinessValidationException("status", "Chỉ có thể chốt kê khai thuế khi kỳ lương đã duyệt hoặc đã chi trả.");
 
         period.Status = "TaxFiled";
         period.IsTaxFiled = true;
@@ -645,14 +701,14 @@ END
 
     public async Task<byte[]> ExportTaxDeclarationExcelAsync(int periodId, CancellationToken ct = default)
     {
-        RequireAccountingOrSuperAdmin();
+        RequireAccounting();
         var period = await _db.PayrollPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.Id == periodId, ct)
             ?? throw new NotFoundException("Không tìm thấy kỳ lương.");
         var slips = await _db.Payslips.AsNoTracking().Include(p => p.Employee).Where(p => p.PayrollPeriodId == periodId).ToListAsync(ct);
 
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("ToKhaiTNCN");
-        var headers = new[] { "Mã NV", "Họ tên", "MST", "Phương pháp thuế", "Tổng thu nhập", "Miễn thuế", "Thu nhập chịu thuế", "Giảm trừ bản thân", "Giảm trừ NPT", "Thu nhập tính thuế", "Thuế TNCN" };
+        var headers = new[] { "Mã NV", "Họ tên", "MST", "Phương pháp thuế", "Tổng thu nhập", "Miễn thuế", "Thu nhập chịu thuế", "Giảm trừ bản thân", "Giảm trừ người phụ thuộc", "Thu nhập tính thuế", "Thuế TNCN" };
         for (int i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
 
         int row = 2;
@@ -680,12 +736,12 @@ END
 
     public async Task<byte[]> ExportInsuranceSummaryExcelAsync(int periodId, CancellationToken ct = default)
     {
-        RequireAccountingOrSuperAdmin();
+        RequireAccounting();
         var slips = await _db.Payslips.AsNoTracking().Include(p => p.Employee).Where(p => p.PayrollPeriodId == periodId).ToListAsync(ct);
 
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("TongHopBHXH");
-        var headers = new[] { "Mã NV", "Họ tên", "Lương đóng BH", "NV BHXH", "NV BHYT", "NV BHTN", "DN BHXH", "DN BHYT", "DN BHTN", "KPCĐ", "Tổng chi phí DN" };
+        var headers = new[] { "Mã NV", "Họ tên", "Lương đóng bảo hiểm", "NV BHXH", "NV BHYT", "NV BHTN", "DN BHXH", "DN BHYT", "DN BHTN", "KPCĐ", "Tổng chi phí doanh nghiệp" };
         for (int i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
 
         int row = 2;
@@ -713,12 +769,12 @@ END
 
     public async Task<byte[]> ExportBankTransferExcelAsync(int periodId, CancellationToken ct = default)
     {
-        RequireAccountingOrSuperAdmin();
+        RequireAccounting();
         var period = await _db.PayrollPeriods.AsNoTracking().FirstOrDefaultAsync(p => p.Id == periodId, ct)
             ?? throw new NotFoundException("Không tìm thấy kỳ lương.");
 
         if (period.Status is not ("Approved" or "Paid" or "TaxFiled"))
-            throw new BusinessValidationException("status", "Chỉ được xuất file chuyển khoản ngân hàng khi kỳ lương đã Approved, Paid hoặc TaxFiled.");
+            throw new BusinessValidationException("status", "Chỉ được xuất tệp chuyển khoản ngân hàng khi kỳ lương đã duyệt, đã chi trả hoặc đã chốt thuế.");
 
         var slips = await _db.Payslips.AsNoTracking().Include(p => p.Employee).Where(p => p.PayrollPeriodId == periodId).ToListAsync(ct);
 

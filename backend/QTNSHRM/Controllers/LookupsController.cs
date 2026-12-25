@@ -48,7 +48,7 @@ public class LookupsController : ControllerBase
     {
         var items = await _dbContext.Roles
             .AsNoTracking()
-            .Where(r => r.IsActive)
+            .Where(r => r.IsActive && (r.RoleCode == "Employee" || !UserAccessResolver.NotAssignable.Contains(r.RoleCode)))
             .OrderBy(r => r.Id)
             .Select(r => new { r.Id, r.RoleCode, r.RoleName })
             .ToListAsync(cancellationToken);

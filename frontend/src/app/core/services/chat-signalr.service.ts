@@ -205,7 +205,7 @@ export class ChatSignalRService {
     mentionBot = false
   ): Promise<void> {
     if (this.hubConnection?.state !== signalR.HubConnectionState.Connected) {
-      throw new Error('Kết nối Chat Real-time đang gián đoạn, vui lòng thử lại.');
+      throw new Error('Kết nối tin nhắn đang gián đoạn, vui lòng thử lại.');
     }
     await this.hubConnection.invoke(
       'SendMessage',
@@ -428,7 +428,7 @@ export class ChatSignalRService {
     }
     this.roomRemoved$.next(roomId);
     if (existed) {
-      this.toastService.show('Thông báo nhóm chat', toastMsg, 'info', 5000);
+      this.toastService.show('Thông báo nhóm trò chuyện', toastMsg, 'info', 5000);
     }
   }
 

@@ -97,7 +97,7 @@ public class WorkShiftsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var entity = await _dbContext.WorkShifts.FirstOrDefaultAsync(w => w.Id == id, cancellationToken)
-            ?? throw new NotFoundException($"Không tìm thấy ca làm việc Id = {id}.");
+            ?? throw new NotFoundException($"Không tìm thấy ca làm việc mã {id}.");
 
         entity.ShiftName = request.ShiftName.Trim();
         entity.StartTime = TimeOnly.Parse(request.StartTime);

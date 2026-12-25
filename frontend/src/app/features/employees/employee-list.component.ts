@@ -1,8 +1,8 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { Download, LucideAngularModule, MoreHorizontal, Plus, Search, Upload, X } from 'lucide-angular';
+import { Download, LucideAngularModule, MoreHorizontal, Plus, Search, Upload } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { ToastService } from '../../core/services/toast.service';
@@ -24,11 +24,19 @@ import {
   LarkModalComponent,
   LarkSkeletonComponent
 } from '../../shared/lark-ui';
+import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
+import { ConfirmModalComponent } from '../../shared/components/confirm-modal/confirm-modal.component';
+import { saveBlob } from '../../shared/utils/download';
+import { SortHeaderComponent, SortState } from '../../shared/components/sort-header.component';
+import { ViewState } from '../../shared/utils/view-state';
 
 @Component({
   selector: 'app-employee-list',
   standalone: true,
   imports: [
+    SortHeaderComponent,
+    ConfirmModalComponent,
+    VnDatePipe,
     CommonModule,
     FormsModule,
     ReactiveFormsModule,
@@ -45,7 +53,7 @@ import {
     <div class="space-y-4">
       <!-- Page Title -->
       <div>
-        <h1 class="text-[18px] font-semibold text-lark-text">Hồ sơ nhân viên (Lark People)</h1>
+        <h1 class="text-[18px] font-semibold text-lark-text">Hồ sơ nhân viên</h1>
         <p class="text-[13px] text-lark-subtext mt-0.5">
           Quản lý danh sách nhân sự, phân quyền theo vai trò và xem hồ sơ 360°
         </p>
@@ -54,12 +62,13 @@ import {
       <!-- Filter Bar -->
       <div class="bg-lark-surface border border-lark-border rounded-[8px] p-3.5 flex flex-wrap items-center justify-between gap-3">
         <!-- Left Filters -->
-        <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
+        <div class="flex flex-wrap items-center gap-2.5 w-full xl:w-auto xl:flex-1">
           <div class="relative w-full sm:w-64">
             <lucide-icon [img]="SearchIcon" class="w-4 h-4 text-lark-muted absolute left-3 top-1/2 -translate-y-1/2"></lucide-icon>
             <input
               type="text"
               [(ngModel)]="searchTerm"
+              (ngModelChange)="searchSoon()"
               (keyup.enter)="applyFilters()"
               placeholder="Tìm tên, mã NV, email..."
               class="w-full h-[36px] pl-9 pr-3 text-[13px] bg-lark-canvas border border-transparent rounded-[6px] focus:bg-white focus:border-lark-primary focus:outline-none"
@@ -87,6 +96,9 @@ import {
             <option value="Official">Chính thức</option>
             <option value="Resigned">Đã nghỉ</option>
           </select>
+          @if (searchTerm || selectedDepartmentId || selectedStatus) {
+            <button type="button" (click)="clearFilters()" class="h-[36px] px-2 text-[13px] text-lark-primary hover:underline">Xóa lọc</button>
+          }
         </div>
 
         <!-- Right Actions -->
@@ -96,14 +108,14 @@ import {
               type="button"
               (click)="downloadTemplate()"
               class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5"
-              title="Tải file Excel mẫu"
+              title="Tải tệp Excel mẫu"
             >
               <lucide-icon [img]="DownloadIcon" class="w-3.5 h-3.5"></lucide-icon>
               Mẫu Excel
             </button>
             <label class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5 cursor-pointer">
               <lucide-icon [img]="UploadIcon" class="w-3.5 h-3.5"></lucide-icon>
-              Import Excel
+              Nhập từ Excel
               <input type="file" accept=".xlsx" class="hidden" (change)="onImportExcel($event)" />
             </label>
           }
@@ -129,17 +141,17 @@ import {
       <!-- Data Table -->
       <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
         <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse">
+          <table class="card-table w-full text-left border-collapse">
             <thead>
               <tr class="border-b border-lark-border bg-lark-canvas text-[12px] font-semibold text-lark-subtext">
-                <th class="py-3 px-4">Nhân viên</th>
-                <th class="py-3 px-4">Phòng ban</th>
-                <th class="py-3 px-4">Chức danh</th>
+                <th appSort="fullName" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Nhân viên</th>
+                <th appSort="departmentName" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Phòng ban</th>
+                <th appSort="positionName" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Chức danh</th>
                 <th class="py-3 px-4">Quản lý trực tiếp</th>
-                <th class="py-3 px-4">Ngày vào làm</th>
-                <th class="py-3 px-4">Trạng thái</th>
-                @if (!isManagerRole()) {
-                  <th class="py-3 px-4 text-right">Lương cơ bản</th>
+                <th appSort="hireDate" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Ngày vào làm</th>
+                <th appSort="status" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Trạng thái</th>
+                @if (!hideSalary()) {
+                  <th appSort="baseSalary" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4 text-right">Lương cơ bản</th>
                 }
                 <th class="py-3 px-4 text-right w-16">Hành động</th>
               </tr>
@@ -147,13 +159,13 @@ import {
             <tbody class="divide-y divide-lark-border">
               @if (loading()) {
                 <tr>
-                  <td [attr.colspan]="isManagerRole() ? 7 : 8" class="p-0">
+                  <td [attr.colspan]="hideSalary() ? 7 : 8" class="card-full p-0">
                     <lark-skeleton [rows]="6"></lark-skeleton>
                   </td>
                 </tr>
               } @else if (employees().length === 0) {
                 <tr>
-                  <td [attr.colspan]="isManagerRole() ? 7 : 8" class="p-0">
+                  <td [attr.colspan]="hideSalary() ? 7 : 8" class="card-full p-0">
                     <lark-empty-state
                       title="Không tìm thấy nhân viên"
                       description="Thử thay đổi từ khóa tìm kiếm hoặc bộ lọc phòng ban/trạng thái."
@@ -166,7 +178,7 @@ import {
                     (click)="openEmployee360(emp.id)"
                     class="h-[52px] hover:bg-[#F7F8FA] cursor-pointer transition-colors"
                   >
-                    <td class="py-2 px-4">
+                    <td class="card-title py-2 px-4">
                       <div class="flex items-center gap-3">
                         <div class="w-8 h-8 rounded-full bg-lark-primary/15 text-lark-primary font-semibold text-[12px] flex items-center justify-center shrink-0">
                           {{ getInitials(emp.fullName) }}
@@ -177,21 +189,21 @@ import {
                         </div>
                       </div>
                     </td>
-                    <td class="py-2 px-4 text-lark-subtext">{{ emp.departmentName }}</td>
-                    <td class="py-2 px-4 text-lark-subtext">{{ emp.positionName }}</td>
-                    <td class="py-2 px-4 text-lark-subtext">{{ emp.managerName || '—' }}</td>
-                    <td class="py-2 px-4 text-lark-subtext">{{ emp.hireDate }}</td>
-                    <td class="py-2 px-4">
+                    <td data-label="Phòng ban" class="py-2 px-4 text-lark-subtext">{{ emp.departmentName }}</td>
+                    <td data-label="Chức danh" class="py-2 px-4 text-lark-subtext">{{ emp.positionName }}</td>
+                    <td data-label="Quản lý" class="py-2 px-4 text-lark-subtext">{{ emp.managerName || '—' }}</td>
+                    <td data-label="Ngày vào làm" class="py-2 px-4 text-lark-subtext">{{ emp.hireDate | vnDate }}</td>
+                    <td data-label="Trạng thái" class="py-2 px-4">
                       <lark-badge [variant]="statusVariant(emp.status)">
                         {{ statusLabel(emp.status) }}
                       </lark-badge>
                     </td>
-                    @if (!isManagerRole()) {
-                      <td class="py-2 px-4 text-right font-medium text-lark-text">
+                    @if (!hideSalary()) {
+                      <td data-label="Lương cơ bản" class="py-2 px-4 text-right font-medium text-lark-text whitespace-nowrap tabular-nums">
                         {{ emp.baseSalary != null ? (emp.baseSalary | number:'1.0-0') + ' ₫' : '—' }}
                       </td>
                     }
-                    <td class="py-2 px-4 text-right relative" (click)="$event.stopPropagation()">
+                    <td class="card-menu py-2 px-4 text-right relative" (click)="$event.stopPropagation()">
                       <button
                         type="button"
                         (click)="toggleMenu(emp.id)"
@@ -211,7 +223,7 @@ import {
                           @if (canManage() && emp.status !== 'Resigned') {
                             <button
                               type="button"
-                              (click)="resignEmployee(emp)"
+                              (click)="openMenuId.set(null); resigning.set(emp)"
                               class="w-full px-3.5 py-2 text-[12.5px] text-lark-danger hover:bg-lark-dangerBg/40"
                             >
                               Đánh dấu nghỉ việc
@@ -325,21 +337,21 @@ import {
             <div>
               <label class="block font-medium mb-1">Loại hình nhân sự</label>
               <select formControlName="employmentType" class="w-full px-3 border border-lark-border">
-                <option value="Official">Chính thức (Official)</option>
-                <option value="Probation">Thử việc (Probation)</option>
-                <option value="PartTime">Bán thời gian (Part-time)</option>
-                <option value="Intern">Thực tập sinh (Intern)</option>
+                <option value="Official">Chính thức</option>
+                <option value="Probation">Thử việc</option>
+                <option value="PartTime">Bán thời gian</option>
+                <option value="Intern">Thực tập sinh</option>
               </select>
             </div>
             <div>
               <label class="block font-medium mb-1">Hình thức lương</label>
               <select formControlName="salaryType" class="w-full px-3 border border-lark-border">
-                <option value="Gross">Lương Gross</option>
-                <option value="Net">Lương Net</option>
+                <option value="Gross">Lương gộp (chưa trừ bảo hiểm, thuế)</option>
+                <option value="Net">Lương thực nhận</option>
               </select>
             </div>
             <div>
-              <label class="block font-medium mb-1">Lương đóng BHXH (để trống = Lương CB)</label>
+              <label class="block font-medium mb-1">Lương đóng BHXH (để trống = Lương cơ bản)</label>
               <input formControlName="insuranceSalary" type="number" class="w-full px-3 border border-lark-border" />
               <app-field-error [control]="createForm.controls.insuranceSalary" />
             </div>
@@ -350,7 +362,7 @@ import {
             <div class="sm:col-span-2">
               <label class="inline-flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" formControlName="hasTaxCommitment08" class="rounded border-lark-border text-lark-primary" />
-                Có Cam kết 08 (miễn tạm khấu trừ thuế 10% cho thử việc / Part-time)
+                Có Cam kết 08 (miễn tạm khấu trừ thuế 10% cho thử việc / bán thời gian)
               </label>
             </div>
             <div class="sm:col-span-2 p-3 rounded-[8px] border border-lark-border bg-lark-canvas/40 space-y-2.5">
@@ -358,12 +370,12 @@ import {
                 <input type="checkbox" formControlName="autoCreateAccount" class="rounded border-lark-border text-lark-primary" />
                 Tự động tạo tài khoản đăng nhập &amp; cấp mật khẩu tạm
               </label>
-              @if (createForm.controls.autoCreateAccount.value) {
+              @if (createForm.controls.autoCreateAccount.value && canAssignRole()) {
                 <div>
-                  <label class="block text-[12px] text-lark-subtext mb-1">Vai trò hệ thống (Role)</label>
+                  <label class="block text-[12px] text-lark-subtext mb-1">Vai trò hệ thống</label>
                   <select formControlName="roleId" class="w-full px-3 border border-lark-border bg-white">
                     @for (r of roleLookups(); track r.id) {
-                      <option [ngValue]="r.id">{{ r.roleName }} ({{ r.roleCode }})</option>
+                      <option [ngValue]="r.id">{{ r.roleName }}</option>
                     }
                   </select>
                 </div>
@@ -381,7 +393,7 @@ import {
       <!-- Import Result Modal -->
       <lark-modal
         [open]="!!importResult()"
-        title="Kết quả Import Excel"
+        title="Kết quả nhập Excel"
         maxWidth="500px"
         (closed)="importResult.set(null)"
       >
@@ -419,16 +431,25 @@ import {
               <div>Mật khẩu tạm thời: <strong class="font-mono text-lark-primary text-[14px]">{{ provisionedAccount()!.temporaryPassword }}</strong></div>
             </div>
             <div class="flex justify-end gap-2 pt-1">
-              <lark-button variant="secondary" (click)="copyCredentials()">Copy thông tin</lark-button>
+              <lark-button variant="secondary" (click)="copyCredentials()">Sao chép thông tin</lark-button>
               <lark-button variant="primary" (click)="provisionedAccount.set(null)">Đã lưu</lark-button>
             </div>
           </div>
         }
       </lark-modal>
+      <app-confirm-modal
+        [open]="!!resigning()"
+        title="Đánh dấu nghỉ việc"
+        [message]="(resigning()?.fullName ?? '') + ' sẽ chuyển sang trạng thái Đã nghỉ và tài khoản bị khóa. Bạn chắc chắn chứ?'"
+        confirmLabel="Đánh dấu nghỉ việc"
+        [danger]="true"
+        (confirmed)="resignEmployee()"
+        (cancelled)="resigning.set(null)"
+      ></app-confirm-modal>
     </div>
   `
 })
-export class EmployeeListComponent implements OnInit {
+export class EmployeeListComponent implements OnInit, OnDestroy {
   private readonly coreHrService = inject(CoreHrService);
   private readonly authService = inject(AuthService);
   private readonly toastService = inject(ToastService);
@@ -440,7 +461,6 @@ export class EmployeeListComponent implements OnInit {
   readonly DownloadIcon = Download;
   readonly UploadIcon = Upload;
   readonly MoreIcon = MoreHorizontal;
-  readonly XIcon = X;
 
   readonly employees = signal<EmployeeListItem[]>([]);
   readonly departments = signal<Department[]>([]);
@@ -463,8 +483,11 @@ export class EmployeeListComponent implements OnInit {
   searchTerm = '';
   selectedDepartmentId: number | null = null;
   selectedStatus = '';
+  readonly exporting = signal(false);
+  readonly resigning = signal<EmployeeListItem | null>(null);
 
-  readonly isManagerRole = computed(() => this.authService.userRole() === 'Manager');
+  readonly hideSalary = computed(() => !this.authService.canSeeSalaries());
+  readonly canAssignRole = computed(() => this.authService.hasPermission('system.roles_manage'));
   readonly canManage = computed(() => this.authService.hasPermission('employees.manage'));
 
   readonly createForm = this.fb.nonNullable.group({
@@ -487,7 +510,40 @@ export class EmployeeListComponent implements OnInit {
     roleId: [5]
   }, { validators: [insuranceSalaryValidator('baseSalary', 'insuranceSalary')] });
 
+  readonly sort = signal<SortState>({ by: 'employeeCode', desc: false });
+  private readonly viewState = new ViewState<{ search: string; dept: number | null; status: string; sort: SortState; page: number }>(this.authService, 'nhan-vien');
+
+  setSort(sort: SortState): void {
+    this.sort.set(sort);
+    this.applyFilters();
+  }
+
+  private searchTimer?: ReturnType<typeof setTimeout>;
+
+  /** Tìm ngay khi gõ, chờ ngừng gõ một chút để không gọi máy chủ liên tục. */
+  searchSoon(): void {
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.applyFilters(), 350);
+  }
+
+  ngOnDestroy(): void {
+    clearTimeout(this.searchTimer);
+  }
+
+  clearFilters(): void {
+    this.searchTerm = '';
+    this.selectedDepartmentId = null;
+    this.selectedStatus = '';
+    this.applyFilters();
+  }
+
   ngOnInit(): void {
+    const saved = this.viewState.load();
+    this.searchTerm = saved.search ?? '';
+    this.selectedDepartmentId = saved.dept ?? null;
+    this.selectedStatus = saved.status ?? '';
+    if (saved.sort) this.sort.set(saved.sort);
+    if (saved.page) this.page.set(saved.page);
     this.coreHrService.getDepartments().subscribe((res) => {
       if (res.success) this.departments.set(res.data);
     });
@@ -502,6 +558,7 @@ export class EmployeeListComponent implements OnInit {
   }
 
   applyFilters(): void {
+    clearTimeout(this.searchTimer);
     this.page.set(1);
     this.loadEmployees();
   }
@@ -513,12 +570,15 @@ export class EmployeeListComponent implements OnInit {
 
   loadEmployees(): void {
     this.loading.set(true);
+    this.viewState.save({ search: this.searchTerm, dept: this.selectedDepartmentId, status: this.selectedStatus, sort: this.sort(), page: this.page() });
     this.coreHrService.getEmployees({
       page: this.page(),
       pageSize: this.pageSize,
       search: this.searchTerm,
       departmentId: this.selectedDepartmentId,
-      status: this.selectedStatus
+      status: this.selectedStatus,
+      sortBy: this.sort().by,
+      sortDesc: this.sort().desc
     }).subscribe({
       next: (res) => {
         this.loading.set(false);
@@ -526,6 +586,8 @@ export class EmployeeListComponent implements OnInit {
           this.employees.set(res.data.items);
           this.totalCount.set(res.data.totalCount);
           this.totalPages.set(res.data.totalPages);
+          // Trang đã nhớ có thể không còn sau khi danh sách ngắn lại.
+          if (res.data.items.length === 0 && this.page() > 1) this.applyFilters();
         }
       },
       error: () => this.loading.set(false)
@@ -541,15 +603,18 @@ export class EmployeeListComponent implements OnInit {
     this.openMenuId.update((curr) => (curr === id ? null : id));
   }
 
-  resignEmployee(emp: EmployeeListItem): void {
-    this.openMenuId.set(null);
+  resignEmployee(): void {
+    const emp = this.resigning();
+    if (!emp) return;
+    this.resigning.set(null);
     this.coreHrService.deleteEmployee(emp.id).subscribe({
       next: (res) => {
         if (res.success) {
           this.toastService.show('Đã cập nhật', res.message, 'success');
           this.loadEmployees();
         }
-      }
+      },
+      error: (err) => this.toastService.show('Lỗi', err?.error?.message || 'Không cập nhật được.', 'danger')
     });
   }
 
@@ -564,12 +629,7 @@ export class EmployeeListComponent implements OnInit {
 
   downloadTemplate(): void {
     this.coreHrService.downloadEmployeeTemplate().subscribe((blob) => {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'Mau_Import_NhanVien.xlsx';
-      a.click();
-      URL.revokeObjectURL(url);
+      saveBlob(blob, 'Mau_Import_NhanVien.xlsx');
     });
   }
 
@@ -583,30 +643,33 @@ export class EmployeeListComponent implements OnInit {
         input.value = '';
         if (res.success) {
           this.importResult.set(res.data);
-          this.toastService.show('Import Excel', res.message, res.data.failedCount > 0 ? 'warning' : 'success');
+          this.toastService.show('Nhập từ Excel', res.message, res.data.failedCount > 0 ? 'warning' : 'success');
           this.loadEmployees();
         }
       },
       error: (err) => {
         input.value = '';
-        this.toastService.show('Lỗi Import', err?.error?.message || 'File Excel không hợp lệ.', 'danger');
+        this.toastService.show('Lỗi nhập', err?.error?.message || 'Tệp Excel không hợp lệ.', 'danger');
       }
     });
   }
 
   exportExcel(): void {
-    const rows = this.employees().map((e) => [
-      e.employeeCode, e.fullName, e.email, e.departmentName, e.positionName, e.managerName ?? '', e.hireDate, e.status
-    ]);
-    const header = ['Mã NV', 'Họ tên', 'Email', 'Phòng ban', 'Chức danh', 'Quản lý', 'Ngày vào làm', 'Trạng thái'];
-    const csv = '\uFEFF' + [header, ...rows].map((r) => r.map((v) => `"${v}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'DanhSachNhanVien.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    if (this.exporting()) return;
+    this.exporting.set(true);
+    this.coreHrService.exportEmployees({
+      search: this.searchTerm, departmentId: this.selectedDepartmentId, status: this.selectedStatus,
+      sortBy: this.sort().by, sortDesc: this.sort().desc
+    }).subscribe({
+      next: (blob) => {
+        this.exporting.set(false);
+        saveBlob(blob, 'DanhSachNhanVien.xlsx');
+      },
+      error: () => {
+        this.exporting.set(false);
+        this.toastService.show('Lỗi', 'Không xuất được danh sách nhân viên.', 'danger');
+      }
+    });
   }
 
   submitCreate(): void {
@@ -641,7 +704,7 @@ export class EmployeeListComponent implements OnInit {
     const acc = this.provisionedAccount();
     if (!acc) return;
     navigator.clipboard?.writeText(`Email: ${acc.email}\nMật khẩu tạm: ${acc.temporaryPassword}`);
-    this.toastService.show('Đã copy', 'Đã sao chép thông tin đăng nhập.', 'info');
+    this.toastService.show('Đã sao chép', 'Đã sao chép thông tin đăng nhập.', 'info');
   }
 
   getInitials(name: string): string {

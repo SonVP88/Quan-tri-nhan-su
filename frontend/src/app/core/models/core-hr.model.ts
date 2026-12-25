@@ -188,6 +188,18 @@ export interface ContractItem {
   fileUrl?: string;
   notes?: string;
   daysRemaining?: number | null;
+  hasSuccessor?: boolean;
+}
+
+export interface RenewContractPayload {
+  contractNumber: string;
+  contractType: string;
+  startDate: string;
+  endDate: string | null;
+  baseSalary: number;
+  allowanceAmount: number;
+  signedDate: string | null;
+  notes: string | null;
 }
 
 export interface PositionLookup {

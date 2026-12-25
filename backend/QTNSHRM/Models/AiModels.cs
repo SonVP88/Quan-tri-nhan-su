@@ -27,6 +27,8 @@ public class AiSettingsData
         "nghi-phep", "hoan-ung", "tra-luong", "duyet-don", "soat-luong", "nhac-viec", "hoi-quy-che", "giao-viec"
     };
     public int DailyLimitPerUser { get; set; } = 50;
+    /// <summary>Tên hiển thị của AI Agent trong Tin nhắn, cũng là tên để nhắc tới bằng @.</summary>
+    public string BotName { get; set; } = QTNSHRM.Common.AiBot.DefaultName;
 }
 
 public record AiProviderDto(
@@ -62,7 +64,8 @@ public record UpdateAiGeneralSettingsRequest(
     string ExecutionMode,
     bool EnableAutoFailover,
     List<string> EnabledSkills,
-    int DailyLimitPerUser
+    int DailyLimitPerUser,
+    string? BotName = null
 );
 
 public record AiGeneralSettingsDto(
@@ -70,7 +73,8 @@ public record AiGeneralSettingsDto(
     bool EnableAutoFailover,
     List<string> EnabledSkills,
     int DailyLimitPerUser,
-    IReadOnlyList<AiProviderDto> Providers
+    IReadOnlyList<AiProviderDto> Providers,
+    string BotName
 );
 
 public record TestAiProviderResultDto(

@@ -182,7 +182,7 @@ public class ChatTaskService : IChatTaskService
             var isMember = await _db.ChatRoomMembers.AsNoTracking()
                 .AnyAsync(m => m.RoomId == request.SourceRoomId.Value && m.UserId == creatorUserId, ct);
             if (!isMember)
-                throw new ForbiddenException("Bạn không phải thành viên của phòng chat này.");
+                throw new ForbiddenException("Bạn không phải thành viên của phòng trò chuyện này.");
         }
 
         var now = DateTime.UtcNow;

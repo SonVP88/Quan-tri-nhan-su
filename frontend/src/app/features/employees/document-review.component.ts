@@ -7,15 +7,16 @@ import { EmployeeDocumentItem } from '../../core/models/self-service.model';
 import { SelfServiceService } from '../../core/services/self-service.service';
 import { ToastService } from '../../core/services/toast.service';
 import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent } from '../../shared/lark-ui';
+import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
 
 type DocumentStatusFilter = 'Pending' | 'Approved' | 'Rejected' | 'All';
 
 @Component({
   selector: 'app-document-review',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent],
+  imports: [VnDatePipe, CommonModule, FormsModule, LucideAngularModule, LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent],
   template: `
-    <div class="space-y-5 max-w-5xl mx-auto">
+    <div class="space-y-5">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 class="text-[18px] font-semibold text-lark-text">Duyệt tài liệu nhân viên</h1>
@@ -57,7 +58,7 @@ type DocumentStatusFilter = 'Pending' | 'Approved' | 'Rejected' | 'All';
             type="text"
             [ngModel]="searchTerm()"
             (ngModelChange)="searchTerm.set($event)"
-            placeholder="Tìm theo tên nhân viên, mã NV, phòng ban, tên file..."
+            placeholder="Tìm theo tên nhân viên, mã NV, phòng ban, tên tệp..."
             class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] text-[12.5px]"
           />
         </div>
@@ -98,7 +99,7 @@ type DocumentStatusFilter = 'Pending' | 'Approved' | 'Rejected' | 'All';
                     <div class="text-[12.5px] font-medium text-lark-text mt-1 truncate">{{ doc.fileName }}</div>
                     <div class="text-[11.5px] text-lark-muted">
                       {{ fileSizeLabel(doc.fileSize) }}
-                      @if (doc.expiryDate) { · Hết hạn: {{ doc.expiryDate }} }
+                      @if (doc.expiryDate) { · Hết hạn: {{ doc.expiryDate | vnDate }} }
                     </div>
                     @if (doc.status !== 'Pending') {
                       <div class="mt-1.5 text-[11.5px] text-lark-subtext">

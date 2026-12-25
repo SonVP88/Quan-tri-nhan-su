@@ -19,7 +19,6 @@ public interface IAttendancePeriodService
     Task<AttendancePeriodSummaryDto> LockPeriodAsync(int year, int month, CancellationToken ct = default);
     Task<AttendancePeriodSummaryDto> UnlockPeriodAsync(int year, int month, UnlockAttendancePeriodRequest request, CancellationToken ct = default);
     Task<bool> IsLockedAsync(int year, int month, CancellationToken ct = default);
-    Task EnsureDateNotLockedAsync(DateOnly date, CancellationToken ct = default);
 }
 
 public class AttendancePeriodService : IAttendancePeriodService
@@ -90,6 +89,10 @@ public class AttendancePeriodService : IAttendancePeriodService
             );
             """,
             """
+            IF COL_LENGTH('dbo.EmployeeSalaryHistories', 'ProbationRate') IS NULL
+            ALTER TABLE dbo.EmployeeSalaryHistories ADD ProbationRate DECIMAL(5,2) NULL;
+            """,
+            """
             IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EmployeeSalaryHistories_Emp_Date' AND object_id = OBJECT_ID('dbo.EmployeeSalaryHistories'))
             CREATE NONCLUSTERED INDEX IX_EmployeeSalaryHistories_Emp_Date ON dbo.EmployeeSalaryHistories(EmployeeId, EffectiveDate);
             """,
@@ -110,21 +113,6 @@ public class AttendancePeriodService : IAttendancePeriodService
                 ALTER TABLE dbo.Users ADD PreferredLanguage NVARCHAR(10) NOT NULL CONSTRAINT DF_Users_PreferredLanguage DEFAULT (N'vi');
             IF COL_LENGTH('dbo.Users', 'TokenVersion') IS NULL
                 ALTER TABLE dbo.Users ADD TokenVersion INT NOT NULL CONSTRAINT DF_Users_TokenVersion DEFAULT (0);
-            UPDATE dbo.Roles
-            SET DataScope = CASE RoleCode
-                WHEN N'SuperAdmin' THEN N'All'
-                WHEN N'HR' THEN N'All'
-                WHEN N'CB' THEN N'All'
-                WHEN N'Manager' THEN N'DepartmentSubtree'
-                WHEN N'Employee' THEN N'Self'
-                WHEN N'Director' THEN N'All'
-                WHEN N'Accountant' THEN N'All'
-                WHEN N'Leader' THEN N'DepartmentSubtree'
-                WHEN N'ITAdmin' THEN N'All'
-                ELSE DataScope
-            END
-            WHERE PermissionsJson IS NULL AND DataScope = N'Self'
-              AND RoleCode IN (N'SuperAdmin', N'HR', N'CB', N'Manager', N'Employee', N'Director', N'Accountant', N'Leader', N'ITAdmin');
             IF COL_LENGTH('dbo.ApprovalRequests', 'RevokeStatus') IS NULL
                 ALTER TABLE dbo.ApprovalRequests ADD RevokeStatus NVARCHAR(30) NOT NULL CONSTRAINT DF_ApprovalRequests_RevokeStatus DEFAULT N'None';
             IF COL_LENGTH('dbo.ApprovalRequests', 'RevokeReason') IS NULL
@@ -281,7 +269,7 @@ public class AttendancePeriodService : IAttendancePeriodService
                 uid,
                 "AttendanceConfirm",
                 $"Đối soát bảng công tháng {month:00}/{year}",
-                $"Bộ phận Nhân sự/C&B đã mở đối soát công tháng {month:00}/{year}. Vui lòng kiểm tra và xác nhận.",
+                $"Bộ phận Nhân sự/bộ phận Lương & Phúc lợi đã mở đối soát công tháng {month:00}/{year}. Vui lòng kiểm tra và xác nhận.",
                 "/attendance/my-timesheet",
                 period.Id,
                 ct);
@@ -322,8 +310,7 @@ public class AttendancePeriodService : IAttendancePeriodService
             var empName = await _db.Employees.AsNoTracking().Where(e => e.Id == empId).Select(e => e.FullName).FirstOrDefaultAsync(ct) ?? $"NV #{empId}";
             var hrCbUserIds = await _db.Users
                 .AsNoTracking()
-                .Include(u => u.Role)
-                .Where(u => u.IsActive && (u.Role.RoleCode == "HR" || u.Role.RoleCode == "CB"))
+                .Where(u => u.IsActive).InRole("HR", "CB")
                 .Select(u => u.Id)
                 .ToListAsync(ct);
 
@@ -418,12 +405,6 @@ public class AttendancePeriodService : IAttendancePeriodService
         return await _db.AttendancePeriods
             .AsNoTracking()
             .AnyAsync(p => p.Year == year && p.Month == month && p.Status == "Locked", ct);
-    }
-
-    public async Task EnsureDateNotLockedAsync(DateOnly date, CancellationToken ct = default)
-    {
-        if (await IsLockedAsync(date.Year, date.Month, ct))
-            throw new AppException($"Bảng công tháng {date.Month:00}/{date.Year} đã chốt (Locked), không thể chỉnh sửa chấm công hoặc đơn từ phát sinh trong tháng này.");
     }
 
     private void RequireHrCbOrAdmin()
