@@ -23,8 +23,9 @@ export interface LarkTab<K extends string = string> {
     <nav
       [attr.aria-label]="label || null"
       class="flex overflow-x-auto overflow-y-hidden custom-scrollbar"
-      [class]="kind === 'main' ? 'gap-6' : 'gap-1'"
-      [class.justify-around]="stretch"
+      [class]="kind === 'main' ? 'gap-x-6' : 'gap-1'"
+      [class.justify-around]="stretch && tabs.length <= 4"
+      [class.flex-wrap]="stretch && tabs.length > 4"
     >
       @for (tab of tabs; track tab.key) {
         <button
@@ -54,6 +55,7 @@ export class LarkTabsComponent<K extends string> {
   @Input({ required: true }) active!: K;
   @Input() kind: 'main' | 'filter' = 'main';
   @Input() label = '';
+  /** Trải đều trong khung hẹp; nhiều hơn 4 mục thì xuống dòng để không mục nào bị khuất. */
   @Input() stretch = false;
   @Output() activeChange = new EventEmitter<K>();
 

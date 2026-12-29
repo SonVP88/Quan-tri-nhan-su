@@ -137,12 +137,12 @@ interface CalendarDayCell {
       <!-- Calendar -->
       <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
         <div class="grid grid-cols-7 border-b border-lark-border bg-lark-canvas text-center text-[12px] font-semibold text-lark-subtext">
-          <div class="py-2.5">Thứ 2</div>
-          <div class="py-2.5">Thứ 3</div>
-          <div class="py-2.5">Thứ 4</div>
-          <div class="py-2.5">Thứ 5</div>
-          <div class="py-2.5">Thứ 6</div>
-          <div class="py-2.5 text-lark-muted">Thứ 7</div>
+          <div class="py-2.5"><span class="sm:hidden">T2</span><span class="hidden sm:inline">Thứ 2</span></div>
+          <div class="py-2.5"><span class="sm:hidden">T3</span><span class="hidden sm:inline">Thứ 3</span></div>
+          <div class="py-2.5"><span class="sm:hidden">T4</span><span class="hidden sm:inline">Thứ 4</span></div>
+          <div class="py-2.5"><span class="sm:hidden">T5</span><span class="hidden sm:inline">Thứ 5</span></div>
+          <div class="py-2.5"><span class="sm:hidden">T6</span><span class="hidden sm:inline">Thứ 6</span></div>
+          <div class="py-2.5 text-lark-muted"><span class="sm:hidden">T7</span><span class="hidden sm:inline">Thứ 7</span></div>
           <div class="py-2.5 text-lark-muted"><span class="sm:hidden">CN</span><span class="hidden sm:inline">Chủ nhật</span></div>
         </div>
 
@@ -163,8 +163,9 @@ interface CalendarDayCell {
           <div class="grid grid-cols-7 divide-x divide-y divide-lark-border">
             @for (cell of calendarCells(); track $index) {
               <div
-                class="min-h-[98px] p-2.5 transition-colors flex flex-col"
+                class="relative min-h-[66px] sm:min-h-[98px] p-1.5 sm:p-2.5 transition-colors flex flex-col"
                 [ngClass]="cellBackgroundClass(cell)"
+                [class.max-sm:!bg-lark-light]="!!cell.day && cell.dateStr === selectedDate()"
               >
                 @if (cell.day) {
                   <div class="flex items-start justify-between gap-1">
@@ -181,75 +182,103 @@ interface CalendarDayCell {
                     }
                   </div>
 
+                  <!-- Điện thoại: ô chỉ hiện giờ vào, giờ ra; chạm vào ô để xem đủ ở khung bên dưới. -->
+                  <button type="button" (click)="selectDay(cell, dayPanel)" class="sm:hidden absolute inset-0" [attr.aria-label]="'Xem ngày ' + cell.day" [attr.aria-pressed]="cell.dateStr === selectedDate()"></button>
                   @if (cell.log) {
-                    <div class="mt-1.5 space-y-0.5 text-[12px]">
-                      @if (cell.meta?.correction; as fix) {
-                        <div class="pb-1 mb-1 border-b border-dashed border-lark-border text-lark-subtext" title="Giờ chấm công ban đầu">
-                          @if (fix.originalCheckIn || fix.originalCheckOut) {
-                            <div class="tabular-nums">
-                              {{ fix.originalCheckIn ? (fix.originalCheckIn | date:'HH:mm') : '—' }} - {{ fix.originalCheckOut ? (fix.originalCheckOut | date:'HH:mm') : '—' }}
-                            </div>
-                            @if (fix.originalLateMinutes > 0) { <div class="text-[12px] text-lark-warning">Đi muộn {{ fix.originalLateMinutes }} phút</div> }
-                            @if (fix.originalEarlyLeaveMins > 0) { <div class="text-[12px] text-lark-warning">Về sớm {{ fix.originalEarlyLeaveMins }} phút</div> }
-                          } @else {
-                            <div>Không chấm công</div>
-                          }
-                        </div>
-                        <div class="text-[12px] font-medium text-lark-primary" [title]="'Theo đơn ' + fix.requestCode">Cập nhật do sửa chấm công</div>
-                      }
-                      <div class="text-lark-text font-medium tabular-nums">
-                        <span class="block sm:inline">{{ cell.log.checkInTime ? (cell.log.checkInTime | date:'HH:mm') : '—' }}</span>
-                        <span class="hidden sm:inline"> - </span>
-                        <span class="block sm:inline">{{ cell.log.checkOutTime ? (cell.log.checkOutTime | date:'HH:mm') : '—' }}</span>
-                      </div>
-                      <!-- Điện thoại: ngày đủ công đã có chấm xanh, bỏ chữ cho đỡ chật -->
-                      <div class="text-[12px] font-medium" [class.max-sm:hidden]="logDisplayStatus(cell) === 'Đủ công'" [ngClass]="logStatusClass(cell)">
-                        {{ logDisplayStatus(cell) }}@if (cell.log.lateMinutes > 0) { {{ cell.log.lateMinutes }} phút }
-                      </div>
-                      @if (cell.meta?.hasPendingExplanation) {
-                        <div class="inline-flex items-center gap-1 text-[12px] font-medium text-amber-600" title="Bảng công giữ nguyên cho tới khi đơn được duyệt xong">
-                          <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>Chờ duyệt sửa công
-                        </div>
-                      } @else if (canFixLog(cell)) {
-                        <button
-                          type="button"
-                          (click)="openFixLogDrawer(cell)"
-                          class="text-[12px] font-medium text-lark-primary hover:underline inline-flex items-center gap-1"
-                        >
-                          <lucide-icon [img]="FileCheckIcon" class="w-3 h-3"></lucide-icon>
-                          Xin sửa công
-                        </button>
-                      }
+                    <div class="sm:hidden mt-1 text-[12px] leading-tight font-medium tabular-nums tracking-tight">
+                      <div>{{ cell.log.checkInTime ? (cell.log.checkInTime | date:'HH:mm') : '—' }}</div>
+                      <div>{{ cell.log.checkOutTime ? (cell.log.checkOutTime | date:'HH:mm') : '—' }}</div>
                     </div>
-                  } @else if (cell.meta?.isHoliday) {
-                    <div class="mt-2 text-[12px] text-lark-subtext truncate" [title]="cell.meta?.holidayName || 'Nghỉ lễ'">
-                      {{ cell.meta?.holidayName || 'Nghỉ lễ' }}
-                    </div>
-                  } @else if (isPastMissing(cell) && cell.meta?.hasPendingExplanation) {
-                    <div class="mt-2 text-[12px] font-medium text-lark-warning leading-snug">Chờ duyệt giải trình</div>
-                  } @else if (isPastMissing(cell)) {
-                    <div class="mt-2 space-y-1">
-                      <div class="text-[12px] font-medium text-lark-danger">Thiếu công</div>
-                      <button
-                        type="button"
-                        (click)="openExplainDrawer(cell.dateStr)"
-                        class="text-[12px] font-medium text-lark-primary hover:underline inline-flex items-center gap-1"
-                      >
-                        <lucide-icon [img]="FileCheckIcon" class="w-3 h-3"></lucide-icon>
-                        Giải trình
-                      </button>
-                    </div>
-                  } @else if (isToday(cell) && cell.meta?.isWorkingDay) {
-                    <div class="mt-2 text-[12px] text-lark-subtext">Chưa chấm công</div>
-                  } @else if (!cell.meta?.isWorkingDay && !cell.isWeekend && cell.meta?.isEmploymentDay && !cell.meta?.isHoliday) {
-                    <div class="mt-2 text-[12px] text-lark-muted">Ngày nghỉ</div>
                   }
+                  <div class="hidden sm:block">
+                    <ng-container *ngTemplateOutlet="dayBody; context: { $implicit: cell }"></ng-container>
+                  </div>
                 }
               </div>
             }
           </div>
         }
       </div>
+
+      <div #dayPanel class="sm:hidden bg-lark-surface border border-lark-border rounded-[8px] px-4 py-3" data-testid="day-panel">
+        @if (selectedCell(); as cell) {
+          <div class="text-[13px] font-semibold text-lark-text">{{ formatDateLong(cell.dateStr) }}</div>
+          <ng-container *ngTemplateOutlet="dayBody; context: { $implicit: cell }"></ng-container>
+          @if (!cell.log && cell.isWeekend) { <div class="mt-2 text-[12px] text-lark-muted">Cuối tuần</div> }
+        } @else {
+          <div class="text-[13px] text-lark-subtext">Chạm vào một ngày để xem chi tiết và gửi đơn.</div>
+        }
+      </div>
+
+      <ng-template #dayBody let-cell>
+              @for (permit of cell.meta?.permits ?? []; track permit.requestCode) {
+                <div data-testid="permit" class="mt-1 text-[12px] font-medium leading-snug" [ngClass]="permit.isApproved ? 'text-lark-primary' : 'text-lark-warning'" [title]="'Theo đơn ' + permit.requestCode">
+                  {{ permit.isApproved ? 'Được' : 'Chờ duyệt' }} {{ permit.subType === 'EarlyLeave' ? 'về sớm' : 'đi muộn' }} {{ permit.minutes }} phút
+                </div>
+              }
+              @if (cell.log) {
+                <div class="mt-1.5 space-y-0.5 text-[12px]">
+                  @if (cell.meta?.correction; as fix) {
+                    <div class="pb-1 mb-1 border-b border-dashed border-lark-border text-lark-subtext" title="Giờ chấm công ban đầu">
+                      @if (fix.originalCheckIn || fix.originalCheckOut) {
+                        <div class="tabular-nums">
+                          {{ fix.originalCheckIn ? (fix.originalCheckIn | date:'HH:mm') : '—' }} - {{ fix.originalCheckOut ? (fix.originalCheckOut | date:'HH:mm') : '—' }}
+                        </div>
+                        @if (fix.originalLateMinutes > 0) { <div class="text-[12px] text-lark-warning">Đi muộn {{ fix.originalLateMinutes }} phút</div> }
+                        @if (fix.originalEarlyLeaveMins > 0) { <div class="text-[12px] text-lark-warning">Về sớm {{ fix.originalEarlyLeaveMins }} phút</div> }
+                      } @else {
+                        <div>Không chấm công</div>
+                      }
+                    </div>
+                    <div class="text-[12px] font-medium text-lark-primary" [title]="'Theo đơn ' + fix.requestCode">Cập nhật do sửa chấm công</div>
+                  }
+                  <div class="text-lark-text font-medium tabular-nums">
+                    <span>{{ cell.log.checkInTime ? (cell.log.checkInTime | date:'HH:mm') : '—' }}</span>
+                    <span> - </span>
+                    <span>{{ cell.log.checkOutTime ? (cell.log.checkOutTime | date:'HH:mm') : '—' }}</span>
+                  </div>
+                  <div class="text-[12px] font-medium" [ngClass]="logStatusClass(cell)">
+                    {{ logDisplayStatus(cell) }}@if (cell.log.lateMinutes > 0) { {{ cell.log.lateMinutes }} phút }
+                  </div>
+                  @if (cell.meta?.hasPendingExplanation) {
+                    <div class="inline-flex items-center gap-1 text-[12px] font-medium text-amber-600" title="Bảng công giữ nguyên cho tới khi đơn được duyệt xong">
+                      <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>Chờ duyệt sửa công
+                    </div>
+                  } @else if (canFixLog(cell)) {
+                    <button
+                      type="button"
+                      (click)="openFixLogDrawer(cell)"
+                      class="text-[12px] font-medium text-lark-primary hover:underline inline-flex items-center gap-1"
+                    >
+                      <lucide-icon [img]="FileCheckIcon" class="w-3 h-3"></lucide-icon>
+                      Xin sửa công
+                    </button>
+                  }
+                </div>
+              } @else if (cell.meta?.isHoliday) {
+                <div class="mt-2 text-[12px] text-lark-subtext truncate" [title]="cell.meta?.holidayName || 'Nghỉ lễ'">
+                  {{ cell.meta?.holidayName || 'Nghỉ lễ' }}
+                </div>
+              } @else if (isPastMissing(cell) && cell.meta?.hasPendingExplanation) {
+                <div class="mt-2 text-[12px] font-medium text-lark-warning leading-snug">Chờ duyệt giải trình</div>
+              } @else if (isPastMissing(cell)) {
+                <div class="mt-2 space-y-1">
+                  <div class="text-[12px] font-medium text-lark-danger">Thiếu công</div>
+                  <button
+                    type="button"
+                    (click)="openExplainDrawer(cell.dateStr)"
+                    class="text-[12px] font-medium text-lark-primary hover:underline inline-flex items-center gap-1"
+                  >
+                    <lucide-icon [img]="FileCheckIcon" class="w-3 h-3"></lucide-icon>
+                    Giải trình
+                  </button>
+                </div>
+              } @else if (isToday(cell) && cell.meta?.isWorkingDay) {
+                <div class="mt-2 text-[12px] text-lark-subtext">Chưa chấm công</div>
+              } @else if (!cell.meta?.isWorkingDay && !cell.isWeekend && cell.meta?.isEmploymentDay && !cell.meta?.isHoliday) {
+                <div class="mt-2 text-[12px] text-lark-muted">Ngày nghỉ</div>
+              }
+      </ng-template>
 
       <!-- Drawer: Gửi giải trình công -->
       <lark-drawer
@@ -414,6 +443,14 @@ export class MyTimesheetComponent implements OnInit {
     }
     return cells;
   });
+
+  readonly selectedDate = signal(this.localDateString(new Date()));
+  readonly selectedCell = computed(() => this.calendarCells().find((cell) => cell.day && cell.dateStr === this.selectedDate()) ?? null);
+
+  selectDay(cell: CalendarDayCell, panel: HTMLElement): void {
+    this.selectedDate.set(cell.dateStr);
+    setTimeout(() => panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  }
 
   ngOnInit(): void {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((q) => {

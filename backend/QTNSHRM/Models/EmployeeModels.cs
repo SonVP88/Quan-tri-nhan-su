@@ -69,7 +69,8 @@ public record ProvisionedAccountDto(
 
 public record RegisterFaceRequest(
     string PhotoBase64,
-    double[] FaceDescriptor
+    /// <summary>Nhìn thẳng, quay trái, quay phải.</summary>
+    double[][] FaceDescriptors
 );
 
 public record FaceRegistrationStatusDto(

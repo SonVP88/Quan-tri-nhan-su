@@ -132,7 +132,7 @@ import { LarkPageHeaderComponent, LarkSkeletonComponent } from '../../shared/lar
             <h2 class="text-[14px] font-semibold text-lark-text">Danh mục loại phép</h2>
           </div>
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-[13px]">
+            <table class="card-table w-full text-left text-[13px]">
               <thead>
                 <tr class="border-b border-lark-border bg-lark-canvas/60 text-[12px] text-lark-muted">
                   <th class="py-2.5 px-4">Mã</th>
@@ -145,11 +145,11 @@ import { LarkPageHeaderComponent, LarkSkeletonComponent } from '../../shared/lar
               <tbody class="divide-y divide-lark-border">
                 @for (lt of leaveTypes(); track lt.id) {
                   <tr>
-                    <td class="py-3 px-4 font-semibold text-lark-primary">{{ lt.leaveTypeCode }}</td>
-                    <td class="py-3 px-4 font-medium text-lark-text">{{ lt.leaveTypeName }}</td>
-                    <td class="py-3 px-4 text-right">{{ lt.defaultDaysPerYear }} ngày</td>
-                    <td class="py-3 px-4">{{ lt.isPaid ? 'Có lương' : 'Không lương' }}</td>
-                    <td class="py-3 px-4 text-lark-subtext">{{ lt.requiresAttachment ? 'Bắt buộc' : 'Không' }}</td>
+                    <td data-label="Mã" class="max-md:!hidden py-3 px-4 font-semibold text-lark-primary">{{ lt.leaveTypeCode }}</td>
+                    <td class="card-title py-3 px-4 font-medium text-lark-text">{{ lt.leaveTypeName }}</td>
+                    <td data-label="Mặc định/năm" class="py-3 px-4 text-right">{{ lt.defaultDaysPerYear }} ngày</td>
+                    <td data-label="Chế độ" class="py-3 px-4">{{ lt.isPaid ? 'Có lương' : 'Không lương' }}</td>
+                    <td data-label="Đính kèm" class="py-3 px-4 text-lark-subtext">{{ lt.requiresAttachment ? 'Bắt buộc' : 'Không' }}</td>
                   </tr>
                 }
               </tbody>

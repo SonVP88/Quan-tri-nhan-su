@@ -148,7 +148,7 @@ import { ViewState } from '../../shared/utils/view-state';
 
       <!-- Data Table -->
       <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto relative">
           <table class="card-table w-full text-left border-collapse">
             <thead>
               <tr class="border-b border-lark-border bg-lark-canvas text-[12px] font-semibold text-lark-subtext">

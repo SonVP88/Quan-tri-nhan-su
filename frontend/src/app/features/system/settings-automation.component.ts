@@ -92,7 +92,7 @@ import { AuditLogItem, AuditDiffRow, RawAuditDiff, isAuditRecord } from './syste
                     <div><span class="font-semibold">{{ group.label }}</span> <span class="ml-1.5 text-[12px] text-lark-subtext">{{ group.hint }}</span></div>
                     @for (item of templatesOf(group.type); track item) {
                       <div class="flex flex-wrap items-center gap-2" data-testid="lifecycle-template">
-                        <input [(ngModel)]="item.title" (input)="host.markDirty()" maxlength="180" placeholder="Tên việc" aria-label="Tên việc" class="flex-1 min-w-[220px] px-3 border border-lark-border" />
+                        <input [(ngModel)]="item.title" (input)="host.markDirty()" maxlength="180" placeholder="Tên việc" aria-label="Tên việc" class="flex-1 min-w-[180px] px-3 border border-lark-border" />
                         <select [(ngModel)]="item.assigneeRole" (change)="host.markDirty()" aria-label="Người phụ trách" class="px-3 border border-lark-border bg-white">
                           @for (r of assigneeRoles; track r.value) { <option [ngValue]="r.value">{{ r.label }}</option> }
                         </select>
@@ -116,8 +116,8 @@ import { AuditLogItem, AuditDiffRow, RawAuditDiff, isAuditRecord } from './syste
                   Mỗi dòng ghi lại ai đã thao tác gì và khi nào. Bấm “Xem chi tiết” để xem các trường thay đổi; dữ liệu nhạy cảm được ẩn.
                 </p>
                 <div class="flex flex-wrap items-center gap-2.5">
-                  <input [(ngModel)]="host.auditFilter.userEmail" placeholder="Lọc theo email người sửa..." class="h-[34px] px-3 border border-lark-border w-52" />
-                  <select [(ngModel)]="host.auditFilter.entityName" class="h-[34px] px-3 border border-lark-border bg-white">
+                  <input [(ngModel)]="host.auditFilter.userEmail" placeholder="Lọc theo email người sửa..." class="h-[34px] px-3 border border-lark-border w-full sm:w-52" />
+                  <select [(ngModel)]="host.auditFilter.entityName" class="h-[34px] px-3 border border-lark-border bg-white w-full sm:w-auto">
                     <option value="">Tất cả đối tượng</option>
                     <option value="SystemSettings">Cấu hình hệ thống</option>
                     <option value="Employees">Hồ sơ nhân viên</option>
@@ -126,13 +126,13 @@ import { AuditLogItem, AuditDiffRow, RawAuditDiff, isAuditRecord } from './syste
                     <option value="Payslips">Phiếu lương</option>
                     <option value="User">Tài khoản người dùng</option>
                   </select>
-                  <input type="date" [(ngModel)]="host.auditFilter.fromDate" class="h-[34px] px-3 border border-lark-border" />
-                  <input type="date" [(ngModel)]="host.auditFilter.toDate" class="h-[34px] px-3 border border-lark-border" />
+                  <input type="date" [(ngModel)]="host.auditFilter.fromDate" class="h-[34px] px-3 border border-lark-border flex-1 min-w-[130px] sm:flex-none" />
+                  <input type="date" [(ngModel)]="host.auditFilter.toDate" class="h-[34px] px-3 border border-lark-border flex-1 min-w-[130px] sm:flex-none" />
                   <lark-button variant="secondary" (click)="host.loadAuditLogs(true)">Lọc dữ liệu</lark-button>
                 </div>
 
                 <div class="border border-lark-border rounded-[8px] overflow-hidden">
-                  <table class="w-full text-left border-collapse text-[13px]">
+                  <table class="card-table w-full text-left border-collapse text-[13px]">
                     <thead>
                       <tr class="border-b border-lark-border bg-lark-canvas font-semibold text-lark-subtext">
                         <th class="py-2.5 px-4">Thời gian</th>
@@ -145,16 +145,16 @@ import { AuditLogItem, AuditDiffRow, RawAuditDiff, isAuditRecord } from './syste
                     <tbody class="divide-y divide-lark-border">
                       @for (log of host.auditLogs(); track log.id) {
                         <tr (click)="selectedAuditLog.set(log)" class="h-[44px] hover:bg-[#F7F8FA] cursor-pointer">
-                          <td class="py-2 px-4 text-lark-subtext">{{ log.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
-                          <td class="py-2 px-4 font-medium">{{ log.userEmail }}</td>
-                          <td class="py-2 px-4">
+                          <td data-label="Thời gian" class="py-2 px-4 text-lark-subtext">{{ log.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</td>
+                          <td data-label="Người thực hiện" class="py-2 px-4 font-medium">{{ log.userEmail }}</td>
+                          <td data-label="Hành động" class="py-2 px-4">
                             <lark-badge [variant]="auditActionVariant(log.action)">{{ auditActionLabel(log.action) }}</lark-badge>
                           </td>
-                          <td class="py-2 px-4">
+                          <td class="card-title py-2 px-4">
                             <div class="font-medium text-lark-text">{{ auditEntityLabel(log) }}</div>
                             <div class="text-[12px] text-lark-muted mt-0.5">{{ auditRowSummaries().get(log.id) }}</div>
                           </td>
-                          <td class="py-2 px-4 text-right text-lark-primary font-medium whitespace-nowrap">Xem chi tiết →</td>
+                          <td class="card-full py-2 px-4 text-right text-lark-primary font-medium whitespace-nowrap">Xem chi tiết →</td>
                         </tr>
                       }
                       @if (host.auditLogs().length === 0) {

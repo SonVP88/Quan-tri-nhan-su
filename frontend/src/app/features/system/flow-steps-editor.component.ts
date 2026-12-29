@@ -23,7 +23,7 @@ export const APPROVER_ROLES = [
     @for (step of steps; track $index; let i = $index) {
       <div class="ml-[15px] h-9 border-l-2 border-lark-border flex items-center">
         <button type="button" (click)="insert(i)" [attr.aria-label]="'Chèn bước trước bước ' + (i + 1)" title="Chèn bước vào đây"
-          class="-ml-[11px] w-5 h-5 rounded-full bg-lark-surface border border-lark-border text-lark-muted hover:border-lark-primary hover:text-lark-primary flex items-center justify-center">
+          class="relative after:absolute after:-inset-2 -ml-[11px] w-5 h-5 rounded-full bg-lark-surface border border-lark-border text-lark-muted hover:border-lark-primary hover:text-lark-primary flex items-center justify-center">
           <lucide-icon [img]="PlusIcon" class="w-3 h-3"></lucide-icon>
         </button>
       </div>

@@ -380,7 +380,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-if (!app.Environment.IsDevelopment())
+if (app.Configuration.GetValue("Server:ForceHttpsRedirection", false))
 {
     app.UseHttpsRedirection();
 }
@@ -395,6 +395,7 @@ app.Use(async (context, next) =>
     await next();
 });
 app.UseForwardedHeaders();
+app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseCors("AllowFrontend");
 app.UseRateLimiter();
@@ -410,5 +411,11 @@ app.MapGet("/health", () => Results.Ok(new
 app.MapControllers();
 app.MapHub<NotificationHub>("/hubs/notifications");
 app.MapHub<ChatHub>("/hubs/chat");
+
+// Phục vụ SPA Angular khi đã build vào wwwroot (chạy 1 cổng duy nhất qua Cloudflare Tunnel / Nginx)
+if (File.Exists(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "index.html")))
+{
+    app.MapFallbackToFile("index.html");
+}
 
 app.Run();

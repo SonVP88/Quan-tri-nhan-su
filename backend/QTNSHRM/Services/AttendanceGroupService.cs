@@ -585,13 +585,14 @@ public partial class AttendanceService
             workHours += CalculatePunchWorkHours(punch, shift, today);
         workHours = Math.Round(workHours, 2);
 
-        var shiftStart = today.ToDateTime(shift.StartTime);
+        var (lateAllowed, earlyAllowed) = await LateEarlyPermits.GetAllowanceAsync(_dbContext, employee.Id, today, cancellationToken);
+        var shiftStart = today.ToDateTime(shift.StartTime).AddMinutes(lateAllowed);
         var graceDeadline = shiftStart.AddMinutes(shift.GraceMinutes);
         var lateMinutes = 0;
         if (!first.IsWfh && first.CheckInTime > graceDeadline)
             lateMinutes = (int)Math.Ceiling((first.CheckInTime - shiftStart).TotalMinutes);
 
-        var shiftEnd = today.ToDateTime(shift.EndTime);
+        var shiftEnd = today.ToDateTime(shift.EndTime).AddMinutes(-earlyAllowed);
         var earlyLeaveMins = 0;
         if (!hasOpen && !last.IsWfh && last.CheckOutTime.HasValue && last.CheckOutTime.Value < shiftEnd)
             earlyLeaveMins = (int)Math.Ceiling((shiftEnd - last.CheckOutTime.Value).TotalMinutes);

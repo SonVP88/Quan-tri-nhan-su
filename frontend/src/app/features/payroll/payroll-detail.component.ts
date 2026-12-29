@@ -271,7 +271,7 @@ function groupPreFlightMessages(section: string, messages: string[]): PreFlightG
             <table class="w-full text-left border-collapse text-[13px]">
               <thead>
                 <tr class="border-b border-lark-border bg-lark-canvas text-[12px] font-semibold text-lark-subtext">
-                  <th class="py-3 px-4 sticky left-0 bg-lark-canvas z-20 min-w-[200px] border-r border-lark-border">Nhân viên</th>
+                  <th class="py-3 px-4 sticky left-0 bg-lark-canvas z-20 min-w-[170px] sm:min-w-[200px] border-r border-lark-border">Nhân viên</th>
                   <th class="py-3 px-2 text-right">Công / Làm thêm</th>
                   <th class="py-3 px-2 text-right">Lương cơ bản</th>
                   <th class="py-3 px-2 text-right">Phụ cấp</th>
@@ -281,7 +281,7 @@ function groupPreFlightMessages(section: string, messages: string[]): PreFlightG
                   <th class="py-3 px-2 text-right">BH (10.5%)</th>
                   <th class="py-3 px-2 text-right">Thuế TNCN</th>
                   <th class="py-3 px-2 text-right">Khấu trừ khác</th>
-                  <th class="py-3 px-4 sticky right-0 bg-lark-canvas z-20 min-w-[120px] text-right border-l border-lark-border">Thực lĩnh</th>
+                  <th class="py-3 px-4 sm:sticky right-0 bg-lark-canvas z-20 min-w-[120px] text-right border-l border-lark-border">Thực lĩnh</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-lark-border">
@@ -290,7 +290,8 @@ function groupPreFlightMessages(section: string, messages: string[]): PreFlightG
                     <td class="py-2 px-4 sticky left-0 bg-white z-10 border-r border-lark-border">
                       <div class="font-medium text-lark-text">{{ ps.employeeName }}</div>
                       <div class="text-[12px] text-lark-muted">{{ ps.employeeCode }} · {{ ps.departmentName }}</div>
-                      <div class="mt-0.5 flex items-center gap-1.5">
+                      <div class="sm:hidden mt-0.5 font-bold text-lark-primary tabular-nums">{{ ps.netSalary | number:'1.0-0' }} ₫</div>
+                      <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
                         <span class="px-1.5 py-0.2 rounded bg-lark-canvas border border-lark-border text-[12px] font-medium text-lark-subtext">
                           {{ salaryModeLabel(ps) }}
                         </span>
@@ -351,7 +352,7 @@ function groupPreFlightMessages(section: string, messages: string[]): PreFlightG
                     >
                       {{ ps.otherDeductions | number:'1.0-0' }} ₫
                     </td>
-                    <td class="py-2 px-4 sticky right-0 bg-white z-10 text-right border-l border-lark-border font-bold text-[#3370FF] tabular-nums">
+                    <td class="py-2 px-4 sm:sticky right-0 bg-white z-10 text-right border-l border-lark-border font-bold text-[#3370FF] tabular-nums">
                       {{ ps.netSalary | number:'1.0-0' }} ₫
                       @if (ps.netSalaryOverride != null) {
                         <span class="block text-[12px] font-medium text-lark-warning" [title]="ps.netSalaryOverrideReason || 'Kế toán điều chỉnh thực nhận'">Kế toán điều chỉnh</span>

@@ -303,8 +303,62 @@ lucide-icon.absolute>svg {
   transform: none;
 }
 
+/* Màn cảm ứng: chữ trong ô nhập từ 16px (nhỏ hơn thì iPhone tự phóng to trang) và nút đủ lớn để chạm. */
+@media (pointer: coarse) {
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+
+  select {
+    min-height: 36px;
+  }
+
+  /* .h-5 là công tắc bật tắt, giữ nguyên hình. */
+  a.w-9.h-9,
+  button:not(.h-5) {
+    min-height: 36px;
+    min-width: 36px;
+  }
+
+  button>lucide-icon:only-child>svg {
+    margin-inline: auto;
+  }
+
+  /* Nút chỉ hiện khi rê chuột thì trên màn cảm ứng phải hiện sẵn. */
+  .group-hover\:opacity-100 {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 639px) {
+
+  /* Số ô thống kê lẻ thì ô cuối trải hết hàng. */
+  .grid-cols-2:has(>* lark-stat, >lark-stat)>:last-child:nth-child(odd) {
+    grid-column: span 2;
+  }
+
+  [drawer-footer] {
+    padding: 10px 16px;
+  }
+}
+
 /* Bảng danh sách: trên điện thoại mỗi dòng thành một thẻ, tên cột lấy từ data-label. */
 @media (max-width: 767px) {
+
+  /* Bảng nhiều cột thì vuốt ngang, không ép tiêu đề xuống nhiều dòng. */
+  table:not(.card-table) th {
+    white-space: nowrap;
+  }
 
   .card-table,
   .card-table tbody {
@@ -351,6 +405,11 @@ lucide-icon.absolute>svg {
     display: block;
     text-align: left;
     padding: 0 0 6px;
+  }
+
+  /* Nhãn dài thì cột nội dung vẫn đủ chỗ. */
+  .card-table tbody td[data-label]::before {
+    max-width: 45vw;
   }
 
   .card-table tbody td.card-full {

@@ -41,7 +41,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
                 <lark-skeleton [rows]="5"></lark-skeleton>
               } @else {
                 <div class="overflow-x-auto border border-lark-border rounded-[8px]">
-                  <table class="w-full text-left border-collapse">
+                  <table class="card-table w-full text-left border-collapse">
                     <thead class="bg-lark-canvas/60 text-lark-subtext text-[12px]">
                       <tr class="border-b border-lark-border">
                         <th class="py-2.5 px-3">{{ 'LEAVE_TYPES.COL_NAME' | translate }}</th>
@@ -58,16 +58,16 @@ import type { SystemSettingsComponent } from './system-settings.component';
                     <tbody class="divide-y divide-lark-border">
                       @for (lt of host.adminLeaveTypes(); track lt.id) {
                         <tr class="hover:bg-lark-canvas/40" [class.opacity-50]="!lt.isActive">
-                          <td class="py-2.5 px-3">
+                          <td class="card-title py-2.5 px-3">
                             <div class="font-medium text-lark-text">{{ lt.nameVi }}</div>
                             @if (languageService.currentLang() === 'en') { <div class="text-[12px] text-lark-muted">{{ lt.nameEn }}</div> }
                           </td>
-                          <td class="py-2.5 px-3 font-mono text-[12px] text-lark-primary">{{ lt.code }}</td>
-                          <td class="py-2.5 px-3">{{ minUnitLabel(lt.minUnit) | translate }}</td>
-                          <td class="py-2.5 px-3 text-[12px]">
+                          <td [attr.data-label]="'LEAVE_TYPES.COL_CODE' | translate" class="py-2.5 px-3 font-mono text-[12px] text-lark-primary">{{ lt.code }}</td>
+                          <td [attr.data-label]="'LEAVE_TYPES.COL_MIN_UNIT' | translate" class="py-2.5 px-3">{{ minUnitLabel(lt.minUnit) | translate }}</td>
+                          <td [attr.data-label]="'LEAVE_TYPES.COL_COUNT_METHOD' | translate" class="py-2.5 px-3 text-[12px]">
                             {{ (lt.countMethod === 'CalendarDays' ? 'LEAVE_TYPES.COUNT_CALENDAR' : 'LEAVE_TYPES.COUNT_WORKING') | translate }}
                           </td>
-                          <td class="py-2.5 px-3">
+                          <td [attr.data-label]="'LEAVE_TYPES.COL_SCOPE' | translate" class="py-2.5 px-3">
                             <div class="flex flex-wrap gap-1">
                               @if (lt.genderRestriction === 'Female') {
                                 <lark-badge variant="warning">{{ 'LEAVE_TYPES.SCOPE_FEMALE' | translate }}</lark-badge>
@@ -82,12 +82,12 @@ import type { SystemSettingsComponent } from './system-settings.component';
                               }
                             </div>
                           </td>
-                          <td class="py-2.5 px-3">
+                          <td [attr.data-label]="'LEAVE_TYPES.COL_PAID' | translate" class="py-2.5 px-3">
                             <lark-badge [variant]="lt.isPaid ? 'success' : 'neutral'">
                               {{ (lt.isPaid ? 'LEAVE_TYPES.PAID_YES' : 'LEAVE_TYPES.PAID_NO') | translate }}
                             </lark-badge>
                           </td>
-                          <td class="py-2.5 px-3 text-[12px]">
+                          <td [attr.data-label]="'LEAVE_TYPES.COL_DOC' | translate" class="py-2.5 px-3 text-[12px]">
                             @if (lt.requireDocThresholdDays === null || lt.requireDocThresholdDays === undefined) {
                               <span class="text-lark-muted">{{ 'LEAVE_TYPES.DOC_NONE' | translate }}</span>
                             } @else if (lt.requireDocThresholdDays === 0) {
@@ -96,7 +96,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
                               <span class="text-lark-primary font-medium">{{ 'LEAVE_TYPES.DOC_THRESHOLD' | translate:{ days: lt.requireDocThresholdDays } }}</span>
                             }
                           </td>
-                          <td class="py-2.5 px-3 text-center">
+                          <td [attr.data-label]="'LEAVE_TYPES.COL_STATUS' | translate" class="py-2.5 px-3 text-center">
                             <input
                               type="checkbox"
                               [checked]="lt.isActive"
@@ -105,7 +105,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
                               class="w-4 h-4 accent-lark-primary cursor-pointer"
                             />
                           </td>
-                          <td class="py-2.5 px-3 text-right">
+                          <td [attr.data-label]="'LEAVE_TYPES.COL_ACTION' | translate" class="py-2.5 px-3 text-right">
                             <button
                               type="button"
                               (click)="openLeaveTypeDrawer(lt)"

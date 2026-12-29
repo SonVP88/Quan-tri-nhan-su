@@ -36,13 +36,14 @@ public interface IApprovalService
     Task<int> RemindAsync(int id, CancellationToken cancellationToken = default);
     Task<int> EscalateOverdueApprovalsAsync(CancellationToken cancellationToken = default);
     Task<int> RemindOverdueApprovalsAsync(CancellationToken cancellationToken = default);
+    Task<int> RemindOpenAdvancesAsync(CancellationToken cancellationToken = default);
     Task<FinanceSummaryResponse> GetFinanceSummaryAsync(int? month, int? year, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ApprovalDelegationDto>> GetMyDelegationsAsync(CancellationToken cancellationToken = default);
     Task<ApprovalDelegationDto> CreateDelegationAsync(UpsertDelegationRequest request, CancellationToken cancellationToken = default);
     Task DeleteDelegationAsync(int id, CancellationToken cancellationToken = default);
 }
 
-public class ApprovalService : IApprovalService
+public partial class ApprovalService : IApprovalService
 {
     private readonly QTNSHRMDbContext _dbContext;
     private readonly ICurrentUserProvider _currentUser;
@@ -92,27 +93,30 @@ public class ApprovalService : IApprovalService
 
         var ccUserLookup = await LoadCcUserLookupAsync(allRequests, cancellationToken);
 
+        var settlements = MapSettlements(allRequests);
+        ApprovalRequestDto ToDto(ApprovalRequest r) => MapDto(r, ccUserLookup) with { Advance = DescribeAdvance(r, settlements) };
+
         var myRequests = allRequests
             .Where(r => r.RequesterId == empId)
-            .Select(r => MapDto(r, ccUserLookup))
+            .Select(ToDto)
             .ToList();
 
         var pendingMyApproval = allRequests
             .Where(r => r.Status == "Pending" &&
                         r.Steps.Any(s => s.ApproverId == empId && s.Status == "Pending"))
-            .Select(r => MapDto(r, ccUserLookup))
+            .Select(ToDto)
             .ToList();
 
         var processedByMe = allRequests
             .Where(r => r.Steps.Any(s => s.ApproverId == empId && (s.Status == "Approved" || s.Status == "Rejected")))
-            .Select(r => MapDto(r, ccUserLookup))
+            .Select(ToDto)
             .ToList();
 
         var isFinancePayer = _currentUser.Has(Permissions.PayrollPay);
         var waitingPayment = isFinancePayer
             ? allRequests
                 .Where(r => r.Category == "Finance" && r.Status == "Approved" && r.PaymentStatus == "Unpaid")
-                .Select(r => MapDto(r, ccUserLookup))
+                .Select(ToDto)
                 .ToList()
             : new List<ApprovalRequestDto>();
 
@@ -125,7 +129,13 @@ public class ApprovalService : IApprovalService
             PendingRevokes: allRequests
                 .Where(r => r.RevokeStatus == "PendingRevoke" && r.RequesterId != empId &&
                             (_currentUser.IsHr() || r.Steps.Any(s => s.ApproverId == empId)))
-                .Select(r => MapDto(r, ccUserLookup))
+                .Select(ToDto)
+                .ToList(),
+            OpenAdvances: allRequests
+                .Where(r => (isFinancePayer || r.RequesterId == empId) &&
+                            DescribeAdvance(r, settlements) is { State: not "Settled" })
+                .Select(ToDto)
+                .OrderBy(r => r.Advance!.DueDate ?? DateOnly.MaxValue)
                 .ToList()
         );
     }
@@ -163,7 +173,10 @@ public class ApprovalService : IApprovalService
         }
 
         var ccUserLookup = await LoadCcUserLookupAsync(new[] { req }, cancellationToken);
-        return MapDto(req, ccUserLookup);
+        var dto = MapDto(req, ccUserLookup);
+        return req.RequestType == "CashAdvance"
+            ? dto with { Advance = DescribeAdvance(req, await LoadSettlementsAsync(new[] { req.RequesterId }, cancellationToken)) }
+            : dto;
     }
 
     public async Task<int> RemindAsync(int id, CancellationToken cancellationToken = default)
@@ -616,12 +629,7 @@ public class ApprovalService : IApprovalService
 
                 await EnsureRangeNotInLockedPayrollAsync(request.WorkDate.Value, request.WorkDate.Value, cancellationToken);
 
-                payloadJson = JsonSerializer.Serialize(new
-                {
-                    workDate = request.WorkDate.Value.ToString("yyyy-MM-dd"),
-                    subType = request.SubType ?? "Late",
-                    minutes = request.Minutes.Value
-                });
+                payloadJson = await BuildLateEarlyPayloadAsync(empId, request, cancellationToken);
                 break;
 
             case "AttendanceFix":
@@ -700,21 +708,16 @@ public class ApprovalService : IApprovalService
             case "Reimbursement":
             {
                 var items = NormalizeExpenseItems(request.Items);
-                if (items.Count == 0 || items.Any(i => i.Amount <= 0))
+                // Tạm ứng không dùng đến thì hoàn ứng không có dòng chi nào, trả lại toàn bộ.
+                if (items.Any(i => i.Amount <= 0) || (items.Count == 0 && request.AdvanceRequestId is null))
                     throw new BusinessValidationException("items", "Đơn tài chính bắt buộc có ít nhất 1 dòng chi tiết với số tiền > 0.");
                 var itemsSum = items.Sum(i => i.Amount);
                 if (request.TotalAmount.HasValue && Math.Abs(request.TotalAmount.Value - itemsSum) > 0.01m)
                     throw new BusinessValidationException("totalAmount", "Tổng số tiền đơn tài chính phải khớp chính xác tổng các dòng chi tiết.");
-                if (request.Attachments is null || request.Attachments.Count == 0)
+                if (items.Count > 0 && request.Attachments is not { Count: > 0 })
                     throw new BusinessValidationException("attachments", "Đơn hoàn ứng bắt buộc phải có ít nhất 1 tệp chứng từ đính kèm.");
                 totalAmount = itemsSum;
-                payloadJson = JsonSerializer.Serialize(new
-                {
-                    bankName = request.BankName?.Trim() ?? "",
-                    bankAccountNo = request.BankAccountNo?.Trim() ?? "",
-                    accountHolder = request.AccountHolder?.Trim() ?? "",
-                    items
-                });
+                payloadJson = await BuildReimbursementPayloadAsync(empId, request, items, cancellationToken);
                 break;
             }
 
@@ -726,13 +729,17 @@ public class ApprovalService : IApprovalService
                 var itemsSum = items.Sum(i => i.Amount);
                 if (request.TotalAmount.HasValue && Math.Abs(request.TotalAmount.Value - itemsSum) > 0.01m)
                     throw new BusinessValidationException("totalAmount", "Tổng số tiền đơn tài chính phải khớp chính xác tổng các dòng chi tiết.");
+                if (request.ExpectedDate < DateOnly.FromDateTime(VietnamTimeHelper.Now()))
+                    throw new BusinessValidationException("expectedDate", "Hạn hoàn ứng không được là ngày đã qua.");
                 totalAmount = itemsSum;
+                var unsettled = await GetUnsettledAdvanceTotalAsync(empId, cancellationToken);
                 payloadJson = JsonSerializer.Serialize(new
                 {
                     expectedDate = request.ExpectedDate?.ToString("yyyy-MM-dd") ?? "",
                     bankName = request.BankName?.Trim() ?? "",
                     bankAccountNo = request.BankAccountNo?.Trim() ?? "",
                     accountHolder = request.AccountHolder?.Trim() ?? "",
+                    unsettledAdvanceAmount = unsettled > 0 ? unsettled : (decimal?)null,
                     items
                 });
                 break;
@@ -939,7 +946,9 @@ public class ApprovalService : IApprovalService
 
         await EnsureRequestDatesNotInLockedPayrollAsync(request, cancellationToken);
 
-        var decisionNote = IsAttendanceFix(request) ? ApplyApprovedAttendanceTimes(request, approvedAttendance) : null;
+        var decisionNote = IsAttendanceFix(request) ? ApplyApprovedAttendanceTimes(request, approvedAttendance)
+            : request.RequestType == LateEarlyPermits.RequestType ? ApplyApprovedMinutes(request, approvedAttendance?.Minutes)
+            : null;
 
         currentStep.Status = "Approved";
         currentStep.Comment = JoinComment(decisionNote, comment);
@@ -1246,6 +1255,11 @@ public class ApprovalService : IApprovalService
                 await RestoreAttendanceBeforeFixAsync(request, cancellationToken);
                 break;
 
+            case LateEarlyPermits.RequestType:
+                if (Date("workDate") is { } permitDate)
+                    await RecalculateLateEarlyAsync(request.RequesterId, permitDate, cancellationToken, request.Id);
+                break;
+
             case "Leave":
             case "LEAVE":
             {
@@ -1340,12 +1354,8 @@ public class ApprovalService : IApprovalService
                 _dbContext.AttendanceLogs.Remove(log);
                 continue;
             }
-            var (expectedStart, expectedEnd) = await GetExpectedHoursAsync(log.EmployeeId, log.WorkShift, log.WorkDate, cancellationToken, request.Id);
-            log.LateMinutes = checkIn > expectedStart.AddMinutes(log.WorkShift.GraceMinutes)
-                ? (int)Math.Ceiling((checkIn - expectedStart).TotalMinutes) : 0;
-            log.EarlyLeaveMins = log.CheckOutTime < expectedEnd ? (int)Math.Ceiling((expectedEnd - log.CheckOutTime.Value).TotalMinutes) : 0;
+            await SetLateEarlyAsync(log, cancellationToken, request.Id);
             log.WorkHours = log.CheckOutTime is { } checkOut ? CalculateFixWorkHours(checkIn, checkOut, log.WorkShift) : 0m;
-            log.Status = log.LateMinutes > 0 ? "Late" : log.EarlyLeaveMins > 0 ? "EarlyLeave" : "Present";
             if (log.Notes?.Contains(code) == true) log.Notes = null;
             log.UpdatedAt = DateTime.UtcNow;
         }
@@ -1759,7 +1769,8 @@ public class ApprovalService : IApprovalService
             else if (hours > 0 && leave.LeaveEndTime >= shift.EndTime)
                 end = end.AddHours(-hours);
         }
-        return (start, end);
+        var (lateAllowed, earlyAllowed) = await LateEarlyPermits.GetAllowanceAsync(_dbContext, employeeId, workDate, cancellationToken, excludeRequestId);
+        return (start.AddMinutes(lateAllowed), end.AddMinutes(-earlyAllowed));
     }
 
     /// <summary>Mức đang có hiệu lực trên đơn: giờ người duyệt đã chốt, nếu chưa chốt thì là giờ nhân viên xin.</summary>
@@ -1789,8 +1800,72 @@ public class ApprovalService : IApprovalService
         return $"[Chốt giờ được duyệt: {checkIn:HH:mm} – {checkOut:HH:mm}]";
     }
 
+    private async Task<string> BuildLateEarlyPayloadAsync(int employeeId, CreateApprovalRequestDto request, CancellationToken cancellationToken)
+    {
+        var workDate = request.WorkDate!.Value;
+        var subType = string.Equals(request.SubType, "EarlyLeave", StringComparison.OrdinalIgnoreCase) ? "EarlyLeave" : "Late";
+        if (request.Minutes > LateEarlyPermits.MaxMinutes)
+            throw new BusinessValidationException("minutes", $"Số phút không được vượt quá {LateEarlyPermits.MaxMinutes}.");
+
+        var permits = await LateEarlyPermits.LoadAsync(_dbContext, employeeId, workDate, workDate, cancellationToken, includePending: true);
+        if (permits.GetValueOrDefault(workDate)?.FirstOrDefault(p => p.SubType == subType) is { } existing)
+            throw new BusinessValidationException("workDate",
+                $"Ngày {workDate:dd/MM/yyyy} đã có đơn {(subType == "Late" ? "đi muộn" : "về sớm")} {existing.RequestCode}.");
+
+        var log = await _dbContext.AttendanceLogs.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.EmployeeId == employeeId && a.WorkDate == workDate, cancellationToken);
+        return JsonSerializer.Serialize(new
+        {
+            workDate = workDate.ToString("yyyy-MM-dd"),
+            subType,
+            minutes = request.Minutes!.Value,
+            actualTime = (subType == "Late" ? log?.CheckInTime : log?.CheckOutTime)?.ToString("HH:mm"),
+            actualMinutes = subType == "Late" ? log?.LateMinutes : log?.EarlyLeaveMins
+        });
+    }
+
+    /// <summary>Ghi số phút người duyệt chốt vào đơn đi muộn/về sớm. Trả về ghi chú khi mức duyệt thay đổi.</summary>
+    private static string? ApplyApprovedMinutes(ApprovalRequest request, int? minutes)
+    {
+        var payload = JsonNode.Parse(request.PayloadJson)!;
+        if (minutes is null || minutes == LateEarlyPermits.Minutes(payload)) return null;
+        if (minutes is < 1 or > LateEarlyPermits.MaxMinutes)
+            throw new BusinessValidationException("approvedMinutes", $"Số phút được duyệt phải từ 1 đến {LateEarlyPermits.MaxMinutes}.");
+        payload["approvedMinutes"] = minutes.Value;
+        request.PayloadJson = payload.ToJsonString();
+        return $"[Chốt số phút được duyệt: {minutes}]";
+    }
+
+    /// <summary>Tính lại số phút muộn/về sớm của ngày đã chấm công; giờ vào, giờ ra và số giờ làm giữ nguyên.</summary>
+    private async Task<AttendanceLog?> RecalculateLateEarlyAsync(
+        int employeeId, DateOnly workDate, CancellationToken cancellationToken, int excludeRequestId = 0)
+    {
+        var log = await _dbContext.AttendanceLogs.Include(a => a.WorkShift)
+            .FirstOrDefaultAsync(a => a.EmployeeId == employeeId && a.WorkDate == workDate, cancellationToken);
+        if (log?.CheckInTime is null || log.Status is not ("Present" or "Late" or "EarlyLeave")) return null;
+        await SetLateEarlyAsync(log, cancellationToken, excludeRequestId);
+        log.UpdatedAt = DateTime.UtcNow;
+        return log;
+    }
+
+    private async Task SetLateEarlyAsync(AttendanceLog log, CancellationToken cancellationToken, int excludeRequestId = 0)
+    {
+        var (start, end) = await GetExpectedHoursAsync(log.EmployeeId, log.WorkShift, log.WorkDate, cancellationToken, excludeRequestId);
+        log.LateMinutes = log.CheckInTime > start.AddMinutes(log.WorkShift.GraceMinutes)
+            ? (int)Math.Ceiling((log.CheckInTime.Value - start).TotalMinutes) : 0;
+        log.EarlyLeaveMins = log.CheckOutTime < end ? (int)Math.Ceiling((end - log.CheckOutTime.Value).TotalMinutes) : 0;
+        log.Status = log.LateMinutes > 0 ? "Late" : log.EarlyLeaveMins > 0 ? "EarlyLeave" : "Present";
+    }
+
     private static string DescribeApprovedAttendance(ApprovalRequest request)
     {
+        if (request.RequestType == LateEarlyPermits.RequestType)
+        {
+            var permit = JsonNode.Parse(request.PayloadJson)!;
+            var remaining = permit["remainingMinutes"]?.GetValue<int>();
+            return $" Số phút được duyệt: {LateEarlyPermits.Minutes(permit)}" +
+                   (remaining is null ? "." : remaining > 0 ? $", vượt mức {remaining} phút." : ", ngày công đã được cập nhật.");
+        }
         if (!IsAttendanceFix(request)) return "";
         var payload = JsonNode.Parse(request.PayloadJson)!;
         var late = payload["approvedLateMinutes"]?.GetValue<int>() ?? 0;
@@ -2113,6 +2188,18 @@ public class ApprovalService : IApprovalService
                 break;
             }
 
+            case LateEarlyPermits.RequestType:
+            {
+                // Lưu trạng thái đã duyệt trước để phép tính bên dưới thấy đơn này.
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                var log = await RecalculateLateEarlyAsync(emp.Id, DateOnly.Parse(root.GetProperty("workDate").GetString()!), cancellationToken);
+                if (log is null) break; // Chưa chấm công hoặc đang nghỉ: áp dụng khi chấm công.
+                var payload = JsonNode.Parse(request.PayloadJson)!;
+                payload["remainingMinutes"] = payload["subType"]?.ToString() == "EarlyLeave" ? log.EarlyLeaveMins : log.LateMinutes;
+                request.PayloadJson = payload.ToJsonString();
+                break;
+            }
+
             case "ProfileUpdate":
             case "EMPLOYEE_PROFILE_UPDATE":
             {
@@ -2171,7 +2258,13 @@ public class ApprovalService : IApprovalService
 
         if (request.Category == "Finance")
         {
-            request.PaymentStatus = "Unpaid";
+            var advanceId = LinkedAdvanceId(request);
+            if (advanceId.HasValue && (await LoadSettlementsAsync(new[] { request.RequesterId }, cancellationToken))
+                    .TryGetValue(advanceId.Value, out var other) && other.Id != request.Id && other.Status == "Approved")
+                throw new AppException($"Khoản tạm ứng này đã được hoàn ứng bằng đơn {other.RequestCode}.");
+            var cash = CashAmount(request);
+            request.PaymentStatus = cash == 0 ? "None" : "Unpaid";
+            if (cash == 0) return;
             var cbEmployeeIds = await _dbContext.Users
                 .AsNoTracking()
                 .Where(u => u.EmployeeId != null && u.IsActive).InRole("Accountant")
@@ -2187,11 +2280,13 @@ public class ApprovalService : IApprovalService
             {
                 await CreateNotificationForEmployeeAsync(
                     cbEmpId,
-                    "Có khoản chi đã được duyệt, chờ thanh toán",
-                    $"Đơn '{request.Title}' ({request.TotalAmount ?? 0:N0} VNĐ) đã được duyệt và đang chờ chi tiền.",
+                    cash < 0 ? "Có tiền tạm ứng thừa cần thu lại" : "Có khoản chi đã được duyệt, chờ thanh toán",
+                    cash < 0
+                        ? $"Đơn hoàn ứng '{request.Title}' của {emp.FullName} đã được duyệt, cần thu lại {-cash:N0} VNĐ."
+                        : $"Đơn '{request.Title}' ({cash:N0} VNĐ) đã được duyệt và đang chờ chi tiền.",
                     "Finance",
                     request.Id,
-                    "/approvals",
+                    $"/approvals?requestId={request.Id}",
                     cancellationToken);
             }
         }
@@ -2302,6 +2397,8 @@ public class ApprovalService : IApprovalService
 
         if (entity.Status != "Approved" || entity.PaymentStatus != "Unpaid")
             throw new AppException("Chỉ có thể xác nhận chi tiền cho đơn đã duyệt và đang chờ chi.");
+        if (entity.RevokeStatus == "PendingRevoke")
+            throw new AppException("Người gửi đang xin hủy đơn này. Vui lòng chờ người duyệt xử lý yêu cầu hủy trước khi chi tiền.");
 
         var oldStatus = entity.PaymentStatus;
         entity.PaymentStatus = "Paid";
@@ -2325,13 +2422,18 @@ public class ApprovalService : IApprovalService
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
+        var cash = CashAmount(entity);
+        var due = DescribeAdvance(entity, new Dictionary<int, ApprovalRequest>());
         await CreateNotificationForEmployeeAsync(
             entity.RequesterId,
-            "Khoản chi đã được thanh toán",
-            $"Đơn '{entity.Title}' ({entity.TotalAmount ?? 0:N0} VNĐ) đã được kế toán/bộ phận Lương & Phúc lợi xác nhận chi tiền.",
+            cash < 0 ? "Đã nhận lại tiền tạm ứng thừa" : "Khoản chi đã được thanh toán",
+            cash < 0
+                ? $"Kế toán đã nhận lại {-cash:N0} VNĐ theo đơn '{entity.Title}'. Khoản tạm ứng đã tất toán."
+                : $"Đơn '{entity.Title}' ({cash:N0} VNĐ) đã được kế toán/bộ phận Lương & Phúc lợi xác nhận chi tiền." +
+                  (due is null ? "" : $" Vui lòng gửi đơn hoàn ứng{(due.DueDate is { } d ? $" trước ngày {d:dd/MM/yyyy}" : " sau khi chi tiêu")}."),
             "Finance",
             entity.Id,
-            "/approvals",
+            $"/approvals?requestId={entity.Id}",
             cancellationToken);
 
         return await GetByIdAsync(entity.Id, cancellationToken);
@@ -2355,9 +2457,9 @@ public class ApprovalService : IApprovalService
             .GroupBy(r => r.RequestType)
             .Select(g => new FinanceSummaryItemDto(
                 g.Key,
-                g.Sum(x => x.TotalAmount ?? 0m),
-                g.Where(x => x.PaymentStatus == "Paid").Sum(x => x.TotalAmount ?? 0m),
-                g.Where(x => x.PaymentStatus == "Unpaid").Sum(x => x.TotalAmount ?? 0m),
+                g.Sum(x => CashAmount(x)),
+                g.Where(x => x.PaymentStatus == "Paid").Sum(x => CashAmount(x)),
+                g.Where(x => x.PaymentStatus == "Unpaid").Sum(x => CashAmount(x)),
                 g.Count()))
             .ToList();
 

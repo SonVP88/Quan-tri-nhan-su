@@ -15,7 +15,6 @@ import { TranslateModule } from '@ngx-translate/core';
 import { Chart, registerables } from 'chart.js';
 import {
   CalendarPlus,
-  Camera,
   Check,
   CheckSquare,
   ClipboardCheck,
@@ -44,6 +43,7 @@ import { AttendanceLeaveService } from '../../core/services/attendance-leave.ser
 import { ApprovalService } from '../../core/services/approval.service';
 import { AnalyticsService } from '../../core/services/analytics.service';
 import { FaceVerificationService } from '../../core/services/face-verification.service';
+import { FaceCapture, FaceCaptureComponent } from '../../shared/components/face-capture/face-capture.component';
 import { AdminSettingsService } from '../../core/services/admin-settings.service';
 import { AnnouncementService, CompanyAnnouncement } from '../../core/services/announcement.service';
 import { ToastService } from '../../core/services/toast.service';
@@ -68,6 +68,7 @@ Chart.register(...registerables);
   selector: 'app-dashboard',
   standalone: true,
   imports: [
+    FaceCaptureComponent,
     StatusTranslatePipe,
     RoleOverviewComponent,
     CommonModule,
@@ -632,42 +633,17 @@ Chart.register(...registerables);
             </div>
           }
 
-          @if (faceModalError()) {
-            <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">{{ faceModalError() }}</div>
+          @if (showFaceModal()) {
+            <app-face-capture
+              [challenge]="requireLivenessCheck()"
+              [error]="faceModalError()"
+              (retry)="faceModalError.set(null)"
+              (captured)="submitFace($event)"
+            ></app-face-capture>
           }
-
-          <div class="relative mx-auto w-full max-w-[380px] aspect-[4/3] rounded-[10px] overflow-hidden bg-black border border-lark-border">
-            <video #checkinVideo autoplay muted playsinline class="w-full h-full object-cover"></video>
-            <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <div
-                class="w-44 h-56 rounded-full border-2 border-dashed shadow-[0_0_0_9999px_rgba(0,0,0,0.35)] transition-colors"
-                [ngClass]="!requireLivenessCheck() || livenessVerified() ? 'border-[#00B42A]' : 'border-amber-400'"
-              ></div>
-            </div>
-            <div class="absolute bottom-2 inset-x-0 text-center text-[12px] font-medium px-2">
-              @if (!requireLivenessCheck() || livenessVerified()) {
-                <span class="px-2.5 py-1 rounded-full bg-emerald-600/90 text-white">
-                  {{ requireLivenessCheck() ? 'Đã xác thực người thật ✓ — Sẵn sàng chụp' : 'Đưa khuôn mặt vào chính giữa khung hình bầu dục' }}
-                </span>
-              } @else {
-                <span class="px-2.5 py-1 rounded-full bg-amber-500/95 text-white animate-pulse">
-                  Vui lòng chớp mắt để xác thực người thật
-                </span>
-              }
-            </div>
-          </div>
         </div>
         <div modal-footer class="px-5 py-3 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
           <lark-button variant="secondary" (click)="closeFaceModal()">Hủy</lark-button>
-          <lark-button
-            variant="primary"
-            [loading]="submitting()"
-            [disabled]="requireLivenessCheck() && !livenessVerified()"
-            (click)="captureAndSubmitAttendance()"
-          >
-            <lucide-icon [img]="CameraIcon" class="w-4 h-4"></lucide-icon>
-            Chụp &amp; {{ faceMode() === 'in' ? 'Check-in' : 'Check-out' }}
-          </lark-button>
         </div>
       </lark-modal>
 
@@ -770,6 +746,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private readonly dashboardService = inject(DashboardService);
   private readonly analyticsService = inject(AnalyticsService);
   private readonly adminSettingsService = inject(AdminSettingsService);
+  private readonly faces = inject(FaceVerificationService);
   private readonly announcementService = inject(AnnouncementService);
   private readonly toastService = inject(ToastService);
   private readonly router = inject(Router);
@@ -791,10 +768,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly CheckIcon = Check;
   readonly XIcon = X;
   readonly WifiIcon = Wifi;
-  readonly CameraIcon = Camera;
-
-  @ViewChild('checkinVideo') checkinVideoRef?: ElementRef<HTMLVideoElement>;
-  private readonly faceService = inject(FaceVerificationService);
 
   readonly user = this.authService.currentUser;
   readonly currentYear = new Date().getFullYear();
@@ -807,7 +780,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly showFaceModal = signal(false);
   readonly faceMode = signal<'in' | 'out'>('in');
   readonly faceModalError = signal<string | null>(null);
-  private faceStream: MediaStream | null = null;
   readonly submitting = signal(false);
   readonly loadingCenter = signal(true);
   readonly recentRequests = signal<ApprovalRequestItem[]>([]);
@@ -856,7 +828,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
   };
 
   private timerId?: ReturnType<typeof setInterval>;
-  private livenessTimerId?: ReturnType<typeof setInterval>;
   private charts: Chart[] = [];
   private readonly themeService = inject(ThemeService);
   private chartData: HrAnalyticsDashboard | null = null;
@@ -880,7 +851,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
   annForm = { title: '', content: '', isPinned: true, attachmentUrl: '' };
 
   readonly requireLivenessCheck = signal(true);
-  readonly livenessVerified = signal(false);
 
   ngOnInit(): void {
     this.updateClock();
@@ -978,13 +948,17 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     if (this.timerId) clearInterval(this.timerId);
-    this.stopFaceStream();
     this.charts.forEach((c) => c.destroy());
   }
 
   private loadNetworkStatus(): void {
     this.attendanceService.getNetworkStatus().subscribe({
-      next: (res) => res.success && this.networkStatus.set(res.data)
+      next: (res) => {
+        if (!res.success) return;
+        this.networkStatus.set(res.data);
+        // Tải sẵn bộ nhận diện để bấm chấm công là quét được ngay.
+        if (res.data.requireFaceMatch && res.data.hasRegisteredFace) setTimeout(() => this.faces.ensureModelsLoaded().catch(() => undefined), 1500);
+      }
     });
   }
 
@@ -1144,69 +1118,19 @@ export class DashboardComponent implements OnInit, OnDestroy {
     return true;
   }
 
-  async openFaceModal(mode: 'in' | 'out'): Promise<void> {
+  openFaceModal(mode: 'in' | 'out'): void {
     this.faceMode.set(mode);
     this.faceModalError.set(null);
-    this.livenessVerified.set(!this.requireLivenessCheck());
     this.showFaceModal.set(true);
-    try {
-      this.faceStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 480, height: 360 } });
-      setTimeout(() => {
-        if (this.checkinVideoRef?.nativeElement && this.faceStream) {
-          this.checkinVideoRef.nativeElement.srcObject = this.faceStream;
-          if (this.requireLivenessCheck()) {
-            this.startLivenessMonitor();
-          }
-        }
-      });
-    } catch {
-      this.faceModalError.set('Không thể mở máy ảnh. Vui lòng cấp quyền máy ảnh hoặc thử lại.');
-    }
-  }
-
-  private startLivenessMonitor(): void {
-    this.stopLivenessMonitor();
-    let sawOpenEye = false;
-    let busy = false;
-    this.livenessTimerId = setInterval(async () => {
-      if (busy || this.livenessVerified() || !this.showFaceModal()) return;
-      const video = this.checkinVideoRef?.nativeElement;
-      if (!video) return;
-      busy = true;
-      try {
-        const ear = await this.faceService.detectEyeAspectRatio(video);
-        if (ear !== null) {
-          if (ear >= 0.24) sawOpenEye = true;
-          if (sawOpenEye && ear < 0.22) {
-            this.livenessVerified.set(true);
-            this.stopLivenessMonitor();
-          }
-        }
-      } catch {
-        // ignore transient frame error
-      } finally {
-        busy = false;
-      }
-    }, 260);
-  }
-
-  private stopLivenessMonitor(): void {
-    if (this.livenessTimerId) {
-      clearInterval(this.livenessTimerId);
-      this.livenessTimerId = undefined;
-    }
   }
 
   closeFaceModal(): void {
-    this.stopLivenessMonitor();
-    this.stopFaceStream();
     this.showFaceModal.set(false);
   }
 
-  private stopFaceStream(): void {
-    this.stopLivenessMonitor();
-    this.faceStream?.getTracks().forEach((t) => t.stop());
-    this.faceStream = null;
+  submitFace(face: FaceCapture): void {
+    if (this.faceMode() === 'in') this.submitCheckIn(face.photoBase64, face.descriptors[0]);
+    else this.submitCheckOut(face.photoBase64, face.descriptors[0]);
   }
 
   openCreateAnnouncement(): void {
@@ -1251,24 +1175,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
     });
   }
 
-  async captureAndSubmitAttendance(): Promise<void> {
-    const video = this.checkinVideoRef?.nativeElement;
-    if (!video) return;
-    this.submitting.set(true);
-    this.faceModalError.set(null);
-    try {
-      const face = await this.faceService.extractFromVideo(video);
-      if (this.faceMode() === 'in') {
-        this.submitCheckIn(face.photoBase64, face.descriptor);
-      } else {
-        this.submitCheckOut(face.photoBase64, face.descriptor);
-      }
-    } catch (e: unknown) {
-      this.submitting.set(false);
-      this.faceModalError.set(e instanceof Error ? e.message : 'Không thể nhận diện khuôn mặt.');
-    }
-  }
-
   private submitCheckIn(photoBase64?: string, faceDescriptor?: number[]): void {
     this.submitting.set(true);
     this.getCoordinates().then((coords) => {
@@ -1285,7 +1191,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
             this.closeFaceModal();
             this.todayLog.set(res.data);
             const scoreMsg = res.data.faceMatchScore ? ` (Khớp ${res.data.faceMatchScore}%)` : '';
-            this.toastService.show('Chấm công vào thành công', `Trạng thái: ${res.data.status}${scoreMsg}`, 'success');
+            this.toastService.show('Chấm công vào thành công', `${res.data.lateMinutes > 0 ? `Đi muộn ${res.data.lateMinutes} phút` : 'Đúng giờ'}${scoreMsg}`, 'success');
           }
         },
         error: (err) => {

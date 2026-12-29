@@ -55,6 +55,9 @@ public class ReminderBackgroundService : BackgroundService
                 var created = await approvalService.RemindOverdueApprovalsAsync(stoppingToken);
                 if (created > 0)
                     _logger.LogInformation("Created {Count} overdue approval reminder notifications.", created);
+                var advances = await approvalService.RemindOpenAdvancesAsync(stoppingToken);
+                if (advances > 0)
+                    _logger.LogInformation("Created {Count} advance settlement reminders.", advances);
                 var selfService = scope.ServiceProvider.GetRequiredService<IEmployeeSelfService>();
                 var expiring = await selfService.RemindExpiringDocumentsAsync(stoppingToken);
                 if (expiring > 0)

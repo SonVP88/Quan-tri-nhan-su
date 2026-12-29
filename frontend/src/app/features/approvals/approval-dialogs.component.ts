@@ -10,6 +10,7 @@ import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 import { ApprovalDelegationComponent } from './approval-delegation.component';
 import { EmployeePickerComponent } from '../../shared/components/employee-picker/employee-picker.component';
 import type { ApprovalsComponent } from './approvals.component';
+import { settlementOf } from './approvals.shared';
 
 /** Phê duyệt: các hộp thoại xác nhận. Phần dùng chung với các phần khác nằm ở màn cha (`host`). */
 @Component({
@@ -31,15 +32,15 @@ import type { ApprovalsComponent } from './approvals.component';
     <!-- Mark Paid Modal (for CB / SuperAdmin) -->
     <lark-modal
       [open]="host.showMarkPaidModal()"
-      title="Xác nhận đã chi tiền"
+      [title]="refund() ? 'Xác nhận đã thu lại tiền' : 'Xác nhận đã chi tiền'"
       (closed)="host.showMarkPaidModal.set(false)"
     >
       <div class="space-y-3.5 text-[13px]">
         <div class="p-3 rounded-[6px] bg-lark-infoBg text-lark-primary text-[13px]">
-          Số tiền thanh toán: <strong>{{ (host.selectedRequest()?.totalAmount ?? 0) | number:'1.0-0' }} ₫</strong>
+          {{ refund() ? 'Số tiền nhân viên trả lại' : 'Số tiền thanh toán' }}: <strong>{{ payAmount() | number:'1.0-0' }} ₫</strong>
         </div>
         <div>
-          <label class="block font-medium mb-1">Đính kèm ảnh Ủy nhiệm chi (nếu có)</label>
+          <label class="block font-medium mb-1">{{ refund() ? 'Đính kèm chứng từ thu tiền (nếu có)' : 'Đính kèm ảnh Ủy nhiệm chi (nếu có)' }}</label>
           <input type="file" accept=".jpg,.jpeg,.png,.pdf" (change)="onUncFileSelected($event)" class="text-[13px]" />
           @if (host.markPaidProofUrl()) {
             <div class="text-[12px] text-lark-success mt-1">Đã tải lên: {{ host.markPaidProofUrl() }}</div>
@@ -52,7 +53,7 @@ import type { ApprovalsComponent } from './approvals.component';
       </div>
       <div modal-footer class="px-5 py-3 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
         <lark-button variant="secondary" (click)="host.showMarkPaidModal.set(false)">Hủy</lark-button>
-        <lark-button variant="primary" [loading]="host.acting()" (click)="submitMarkPaid()">Xác nhận đã chi</lark-button>
+        <lark-button variant="primary" [loading]="host.acting()" (click)="submitMarkPaid()">{{ refund() ? 'Xác nhận đã thu' : 'Xác nhận đã chi' }}</lark-button>
       </div>
     </lark-modal>
 
@@ -330,6 +331,13 @@ export class ApprovalDialogsComponent {
     });
   }
 
+  readonly refund = computed(() => (settlementOf(this.host.selectedRequest())?.netAmount ?? 0) < 0);
+  /** Đơn hoàn ứng chỉ chi hoặc thu phần chênh lệch với tiền đã tạm ứng. */
+  readonly payAmount = computed(() => {
+    const req = this.host.selectedRequest();
+    return Math.abs(settlementOf(req)?.netAmount ?? req?.totalAmount ?? 0);
+  });
+
   submitMarkPaid(): void {
     const req = this.host.selectedRequest();
     if (!req) return;
@@ -344,7 +352,10 @@ export class ApprovalDialogsComponent {
           this.host.loadCenter();
         }
       },
-      error: () => this.host.acting.set(false)
+      error: (err) => {
+        this.host.acting.set(false);
+        this.toastService.show('Chưa thực hiện được', err?.error?.message || 'Vui lòng thử lại.', 'danger');
+      }
     });
   }
 }

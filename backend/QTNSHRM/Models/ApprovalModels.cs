@@ -84,7 +84,9 @@ public record CreateApprovalRequestDto(
     string? LeaveTypeCode = null,
     TimeOnly? LeaveStartTime = null,
     TimeOnly? LeaveEndTime = null,
-    bool? ConfirmProfilePayload = null
+    bool? ConfirmProfilePayload = null,
+    /// <summary>Đơn hoàn ứng: khoản tạm ứng được quyết toán.</summary>
+    int? AdvanceRequestId = null
 );
 
 public record PreviewApprovalFlowRequest(
@@ -144,10 +146,25 @@ public record FinanceSummaryResponse(
 
 public record CcUserDto(int UserId, string FullName, string RoleCode);
 
-public record ApprovalActionRequest(string? Comment, string? ApprovedCheckIn = null, string? ApprovedCheckOut = null);
+public record ApprovalActionRequest(string? Comment, string? ApprovedCheckIn = null, string? ApprovedCheckOut = null, int? ApprovedMinutes = null);
 
 /// <summary>Giờ vào/ra do người duyệt chốt cho đơn sửa công (HH:mm). Để trống nghĩa là giữ mức đang có trên đơn.</summary>
-public record ApprovedAttendanceTimes(string? CheckIn, string? CheckOut);
+public record ApprovedAttendanceTimes(string? CheckIn, string? CheckOut, int? Minutes = null);
+
+/// <summary>
+/// Tình trạng quyết toán của một khoản tạm ứng đã chi.
+/// Open: chưa hoàn ứng; Submitted: đơn hoàn ứng chờ duyệt; WaitingRefund: chờ thu lại tiền thừa;
+/// WaitingPayout: chờ chi thêm phần vượt; Settled: đã tất toán.
+/// </summary>
+public record AdvanceSettlementDto(
+    string State,
+    DateOnly? DueDate,
+    bool IsOverdue,
+    int? SettlementRequestId = null,
+    string? SettlementCode = null,
+    decimal? SpentAmount = null,
+    decimal? NetAmount = null
+);
 
 public record RequestRevokeDto(string Reason);
 
@@ -214,7 +231,8 @@ public record ApprovalRequestDto(
     string? RevokeReason = null,
     DateTime? RevokeRequestedAt = null,
     string? RevokeProcessorNote = null,
-    string? RequesterAvatarUrl = null
+    string? RequesterAvatarUrl = null,
+    AdvanceSettlementDto? Advance = null
 );
 
 public record ApprovalCenterResponse(
@@ -223,7 +241,9 @@ public record ApprovalCenterResponse(
     IReadOnlyList<ApprovalRequestDto> PendingMyApproval,
     IReadOnlyList<ApprovalRequestDto> ProcessedByMe,
     IReadOnlyList<ApprovalRequestDto> WaitingPayment,
-    IReadOnlyList<ApprovalRequestDto> PendingRevokes
+    IReadOnlyList<ApprovalRequestDto> PendingRevokes,
+    /// <summary>Tạm ứng đã chi mà chưa tất toán: của mình, hoặc của cả công ty với người chi tiền.</summary>
+    IReadOnlyList<ApprovalRequestDto> OpenAdvances
 );
 
 public record NotificationDto(

@@ -49,6 +49,15 @@ export interface MyTimesheetDayItem {
   holidayName?: string | null;
   hasPendingExplanation: boolean;
   correction?: AttendanceCorrection | null;
+  permits?: LateEarlyPermit[] | null;
+}
+
+/** Đơn đi muộn/về sớm trong ngày: số phút được duyệt, hoặc đang xin nếu chưa duyệt. */
+export interface LateEarlyPermit {
+  requestCode: string;
+  subType: 'Late' | 'EarlyLeave' | string;
+  minutes: number;
+  isApproved: boolean;
 }
 
 /** Giờ chấm công ban đầu của ngày đã được duyệt sửa công. */
@@ -86,6 +95,7 @@ export interface AttendanceDayDetail {
   punches: AttendancePunchItem[];
   correction?: AttendanceCorrection | null;
   hasPendingCorrection: boolean;
+  permits?: LateEarlyPermit[] | null;
 }
 
 export interface AttendanceDayCell {

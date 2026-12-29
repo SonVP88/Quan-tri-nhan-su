@@ -108,6 +108,7 @@ public partial class AttendanceService : IAttendanceService
         {
             shiftStartDt = shiftStartDt.AddHours((double)approvedMorningLeave.LeaveDurationHours.Value);
         }
+        shiftStartDt = shiftStartDt.AddMinutes((await LateEarlyPermits.GetAllowanceAsync(_dbContext, empId, today, cancellationToken)).Late);
         var graceDeadline = shiftStartDt.AddMinutes(shift.GraceMinutes);
 
         int lateMinutes = 0;
@@ -208,6 +209,8 @@ public partial class AttendanceService : IAttendanceService
         {
             shiftEndDt = shiftEndDt.AddHours(-(double)approvedLeave.LeaveDurationHours.Value);
         }
+
+        shiftEndDt = shiftEndDt.AddMinutes(-(await LateEarlyPermits.GetAllowanceAsync(_dbContext, empId, today, cancellationToken)).Early);
 
         int earlyLeaveMins = 0;
         if (log.Status != "WFH" && nowLocal < shiftEndDt)
@@ -359,6 +362,7 @@ public partial class AttendanceService : IAttendanceService
 
         var pendingExplanationDates = await GetPendingAttendanceFixDatesAsync(empId, cancellationToken);
         var corrections = await GetApprovedCorrectionsAsync(empId, logs, cancellationToken);
+        var permits = await LateEarlyPermits.LoadAsync(_dbContext, empId, startDate, endDate, cancellationToken, includePending: true);
         var days = new List<MyTimesheetDayDto>();
         for (var date = startDate; date <= endDate; date = date.AddDays(1))
         {
@@ -378,7 +382,8 @@ public partial class AttendanceService : IAttendanceService
                 isEmploymentDay,
                 holidayName,
                 pendingExplanationDates.Contains(date),
-                corrections.GetValueOrDefault(date)));
+                corrections.GetValueOrDefault(date),
+                permits.GetValueOrDefault(date)));
         }
 
         var standardWorkDays = days.Count(d => d.IsWorkingDay);
@@ -531,7 +536,8 @@ public partial class AttendanceService : IAttendanceService
         return new AttendanceDayDetailDto(
             employeeId, workDate, shift.ShiftName, shift.StartTime, shift.EndTime, shift.GraceMinutes,
             log is null ? null : MapDto(log, employee, shift),
-            punches, corrections.GetValueOrDefault(workDate), pendingDates.Contains(workDate));
+            punches, corrections.GetValueOrDefault(workDate), pendingDates.Contains(workDate),
+            (await LateEarlyPermits.LoadAsync(_dbContext, employeeId, workDate, workDate, cancellationToken, includePending: true)).GetValueOrDefault(workDate));
     }
 
     public async Task<AttendanceSummaryResponse> GetSummaryAsync(
@@ -639,9 +645,10 @@ public partial class AttendanceService : IAttendanceService
         int lateMins = 0;
         if (checkInDt.HasValue)
         {
-            var grace = request.WorkDate.ToDateTime(shift.StartTime).AddMinutes(shift.GraceMinutes);
-            if (checkInDt.Value > grace)
-                lateMins = (int)Math.Ceiling((checkInDt.Value - request.WorkDate.ToDateTime(shift.StartTime)).TotalMinutes);
+            var allowed = (await LateEarlyPermits.GetAllowanceAsync(_dbContext, emp.Id, request.WorkDate, cancellationToken)).Late;
+            var expectedStart = request.WorkDate.ToDateTime(shift.StartTime).AddMinutes(allowed);
+            if (checkInDt.Value > expectedStart.AddMinutes(shift.GraceMinutes))
+                lateMins = (int)Math.Ceiling((checkInDt.Value - expectedStart).TotalMinutes);
         }
 
         decimal workHours = 0m;
@@ -747,7 +754,7 @@ public partial class AttendanceService : IAttendanceService
             WifiLabel: matched?.WifiLabel ?? fallback?.WifiLabel,
             RequireFaceMatch: attRules.RequireFaceMatch,
             FaceMatchThreshold: attRules.FaceMatchThreshold,
-            HasRegisteredFace: !string.IsNullOrWhiteSpace(employee.FaceDescriptorJson)
+            HasRegisteredFace: FaceTemplates.IsRegistered(employee.FaceDescriptorJson)
         );
     }
 
@@ -877,19 +884,20 @@ public partial class AttendanceService : IAttendanceService
         var requireFace = group?.RequireFaceMatch ?? attRules.RequireFaceMatch;
         var threshold = group?.FaceMatchThreshold ?? attRules.FaceMatchThreshold;
 
+        var templates = FaceTemplates.Parse(employee.FaceDescriptorJson);
         if (requireFace)
         {
-            if (string.IsNullOrWhiteSpace(employee.FaceDescriptorJson))
+            if (templates.Length < FaceTemplates.RequiredAngles)
             {
                 throw new AppException(
-                    "Bạn chưa đăng ký khuôn mặt chấm công. Vui lòng vào Hồ sơ cá nhân > Đăng ký khuôn mặt để cấu hình trước khi chấm công.",
+                    "Bạn chưa đăng ký khuôn mặt chấm công đủ các góc. Vui lòng vào Hồ sơ cá nhân > Đăng ký khuôn mặt để cấu hình trước khi chấm công.",
                     400);
             }
 
-            if (liveDescriptor is null || liveDescriptor.Length != 128)
+            if (!FaceTemplates.IsValid(liveDescriptor) || string.IsNullOrWhiteSpace(photoBase64))
                 throw new AppException("Vui lòng bật máy ảnh và chụp khuôn mặt để xác thực chấm công.", 400);
 
-            score = CalculateFaceMatchScore(liveDescriptor, employee.FaceDescriptorJson);
+            score = FaceTemplates.Score(liveDescriptor!, templates);
             if (score < threshold)
             {
                 throw new AppException(
@@ -897,9 +905,9 @@ public partial class AttendanceService : IAttendanceService
                     400);
             }
         }
-        else if (liveDescriptor is { Length: 128 } && !string.IsNullOrWhiteSpace(employee.FaceDescriptorJson))
+        else if (templates.Length > 0 && FaceTemplates.IsValid(liveDescriptor))
         {
-            score = CalculateFaceMatchScore(liveDescriptor, employee.FaceDescriptorJson);
+            score = FaceTemplates.Score(liveDescriptor!, templates);
         }
 
         var photoUrl = await SaveBase64PhotoAsync(photoBase64, employee.Id, tag, cancellationToken);
@@ -932,24 +940,6 @@ public partial class AttendanceService : IAttendanceService
             catch { /* ignore malformed payload */ }
         }
         return false;
-    }
-
-    private static decimal CalculateFaceMatchScore(double[] live, string storedJson)
-    {
-        var stored = JsonSerializer.Deserialize<double[]>(storedJson);
-        if (stored is null || stored.Length != live.Length)
-            return 0m;
-
-        double sumSq = 0;
-        for (int i = 0; i < live.Length; i++)
-        {
-            var diff = live[i] - stored[i];
-            sumSq += diff * diff;
-        }
-        var distance = Math.Sqrt(sumSq);
-        // face-api.js: distance <= 0.55 maps to >= 80% score
-        var score = Math.Clamp((1.0 - Math.Max(0.0, distance - 0.25) / 1.5) * 100.0, 0.0, 100.0);
-        return Math.Round((decimal)score, 2);
     }
 
     private async Task<string?> SaveBase64PhotoAsync(string? photoBase64, int empId, string tag, CancellationToken cancellationToken)

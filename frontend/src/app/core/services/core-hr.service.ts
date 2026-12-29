@@ -98,10 +98,10 @@ export class CoreHrService {
     return this.http.delete<ApiResponse<unknown>>(`${this.baseUrl}/employees/${id}`);
   }
 
-  registerFace(id: number, photoBase64: string, faceDescriptor: number[]): Observable<ApiResponse<Employee360>> {
+  registerFace(id: number, photoBase64: string, faceDescriptors: number[][]): Observable<ApiResponse<Employee360>> {
     return this.http.post<ApiResponse<Employee360>>(`${this.baseUrl}/employees/${id}/register-face`, {
       photoBase64,
-      faceDescriptor
+      faceDescriptors
     });
   }
 

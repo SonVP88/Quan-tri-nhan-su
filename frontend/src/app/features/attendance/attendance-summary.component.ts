@@ -61,7 +61,7 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
   template: `
     <div class="space-y-4">
       <!-- Page Header -->
-      <lark-page-header heading="Bảng công tổng hợp" description="Rê chuột vào ô để xem giờ vào, giờ ra; bấm vào ô để xem chi tiết">
+      <lark-page-header heading="Bảng công tổng hợp" description="Bấm vào ô để xem giờ vào, giờ ra và chi tiết từng ngày">
       <!-- Month Switcher -->
       <div class="inline-flex items-center h-[36px] rounded-[6px] border border-lark-border bg-lark-surface overflow-hidden">
         <button
@@ -300,7 +300,7 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
             ></lark-empty-state>
           </div>
         } @else {
-          <div class="overflow-auto max-h-[calc(100vh-350px)] min-h-[320px]">
+          <div class="overflow-auto max-h-[calc(100dvh-350px)] min-h-[320px]">
             <table class="w-full text-left border-collapse text-[12px]">
               <thead class="sticky top-0 z-30">
                 <tr class="border-b border-lark-border bg-lark-canvas text-lark-subtext font-semibold">

@@ -29,9 +29,9 @@ export class ApprovalService {
   approve(
     id: number,
     comment?: string,
-    approvedTimes?: { approvedCheckIn: string; approvedCheckOut: string }
+    approved?: { approvedCheckIn?: string; approvedCheckOut?: string; approvedMinutes?: number }
   ): Observable<ApiResponse<ApprovalRequestItem>> {
-    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/approve`, { comment, ...approvedTimes });
+    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/approve`, { comment, ...approved });
   }
 
   reject(id: number, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {

@@ -1,12 +1,12 @@
 import { AvatarEditorComponent } from '../../shared/components/avatar-editor/avatar-editor.component';
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { AlertTriangle, Camera, FileText, KeyRound, LucideAngularModule, Mail, ShieldCheck, Upload, User } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
-import { FaceVerificationService } from '../../core/services/face-verification.service';
+import { FaceCapture, FaceCaptureComponent } from '../../shared/components/face-capture/face-capture.component';
 import { SelfServiceService } from '../../core/services/self-service.service';
 import { EmployeeDocumentItem, ProfileChangePayload, SelfProfileItem } from '../../core/models/self-service.model';
 import { ToastService } from '../../core/services/toast.service';
@@ -18,7 +18,7 @@ import { ConfirmService } from '../../core/services/confirm.service';
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [AvatarEditorComponent, LarkTabsComponent, LarkPageHeaderComponent, StatusTranslatePipe, VnDatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent],
+  imports: [FaceCaptureComponent, AvatarEditorComponent, LarkTabsComponent, LarkPageHeaderComponent, StatusTranslatePipe, VnDatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent],
   template: `
     <div class="space-y-5">
       <lark-page-header heading="Hồ sơ cá nhân" description="Thông tin của bạn, tài liệu, hợp đồng và bảo mật tài khoản"></lark-page-header>
@@ -106,22 +106,16 @@ import { ConfirmService } from '../../core/services/confirm.service';
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
             <div class="space-y-3 text-[13px]">
               <p class="text-lark-subtext">
-                Hệ thống sẽ trích xuất đặc trưng khuôn mặt 128 chiều để đối chiếu khi bạn chấm công bằng máy ảnh.
-                Khuôn mặt chỉ được chụp trực tiếp qua máy ảnh, không hỗ trợ tải ảnh lên.
+                Ảnh được chụp trực tiếp qua máy ảnh và dùng để đối chiếu khi bạn chấm công.
+                Hãy bỏ khẩu trang, kính râm và làm theo hướng dẫn; hệ thống sẽ tự chụp.
               </p>
-              @if (faceError()) {
-                <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12px]">{{ faceError() }}</div>
-              }
               <div class="flex flex-wrap items-center gap-2">
                 @if (!cameraActive()) {
                   <lark-button variant="primary" (click)="startCamera()">
                     <lucide-icon [img]="CameraIcon" class="w-4 h-4"></lucide-icon>
-                    Mở máy ảnh
+                    {{ faceRegistered() ? 'Chụp lại khuôn mặt' : 'Mở máy ảnh' }}
                   </lark-button>
                 } @else {
-                  <lark-button variant="primary" [loading]="savingFace()" (click)="captureAndSaveFace()">
-                    Chụp &amp; Lưu khuôn mặt
-                  </lark-button>
                   <lark-button variant="secondary" (click)="stopCamera()">Tắt máy ảnh</lark-button>
                 }
               </div>
@@ -129,12 +123,7 @@ import { ConfirmService } from '../../core/services/confirm.service';
 
             <div class="flex justify-center">
               @if (cameraActive()) {
-                <div class="relative w-[280px] h-[210px] rounded-[8px] overflow-hidden bg-black border border-lark-border">
-                  <video #faceVideo autoplay muted playsinline class="w-full h-full object-cover"></video>
-                  <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <div class="w-32 h-40 rounded-full border-2 border-dashed border-white/80"></div>
-                  </div>
-                </div>
+                <app-face-capture mode="register" class="w-full max-w-[380px]" [error]="faceError()" (retry)="faceError.set(null)" (captured)="saveFace($event)"></app-face-capture>
               } @else if (facePhotoUrl()) {
                 <img [src]="facePhotoUrl()!" alt="Face" class="w-36 h-36 rounded-[8px] object-cover border border-lark-border" />
               } @else {
@@ -347,16 +336,14 @@ import { ConfirmService } from '../../core/services/confirm.service';
     </div>
   `
 })
-export class ProfileComponent implements OnInit, OnDestroy {
+export class ProfileComponent implements OnInit {
   private readonly confirmService = inject(ConfirmService);
   private readonly authService = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly coreHrService = inject(CoreHrService);
-  private readonly faceService = inject(FaceVerificationService);
   private readonly toastService = inject(ToastService);
   private readonly selfService = inject(SelfServiceService);
 
-  @ViewChild('faceVideo') faceVideoRef?: ElementRef<HTMLVideoElement>;
 
   readonly UserIcon = User;
   readonly MailIcon = Mail;
@@ -376,7 +363,6 @@ export class ProfileComponent implements OnInit, OnDestroy {
 
   readonly user = this.authService.currentUser;
   readonly saving = signal(false);
-  readonly savingFace = signal(false);
   readonly cameraActive = signal(false);
   readonly faceRegistered = signal(false);
   readonly facePhotoUrl = signal<string | null>(null);
@@ -417,7 +403,6 @@ export class ProfileComponent implements OnInit, OnDestroy {
   dependents: { name: string; relationship: string; dateOfBirth: string; taxCode: string }[] = [];
   private emergencyInitialJson = '';
   private dependentsInitialJson = '';
-  private stream: MediaStream | null = null;
 
   form = { currentPassword: '', newPassword: '', confirmPassword: '' };
 
@@ -712,60 +697,30 @@ export class ProfileComponent implements OnInit, OnDestroy {
     URL.revokeObjectURL(url);
   }
 
-  ngOnDestroy(): void {
-    this.stopCamera();
-  }
-
-  async startCamera(): Promise<void> {
+  startCamera(): void {
     this.faceError.set(null);
     this.cameraActive.set(true);
-    try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 480, height: 360 } });
-      setTimeout(() => {
-        if (this.faceVideoRef?.nativeElement && this.stream) {
-          this.faceVideoRef.nativeElement.srcObject = this.stream;
-        }
-      });
-    } catch {
-      this.cameraActive.set(false);
-      this.faceError.set('Không thể truy cập máy ảnh. Vui lòng cấp quyền máy ảnh cho trình duyệt.');
-    }
+    setTimeout(() => document.getElementById('face-registration')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   }
 
   stopCamera(): void {
-    this.stream?.getTracks().forEach((t) => t.stop());
-    this.stream = null;
     this.cameraActive.set(false);
   }
 
-  async captureAndSaveFace(): Promise<void> {
+  saveFace(face: FaceCapture): void {
     const empId = this.user()?.employeeId;
-    const video = this.faceVideoRef?.nativeElement;
-    if (!empId || !video) return;
-
-    this.savingFace.set(true);
-    this.faceError.set(null);
-    try {
-      const result = await this.faceService.extractFromVideo(video);
-      this.coreHrService.registerFace(empId, result.photoBase64, result.descriptor).subscribe({
-        next: (res) => {
-          this.savingFace.set(false);
-          if (res.success) {
-            this.faceRegistered.set(true);
-            this.facePhotoUrl.set(res.data.facePhotoUrl ?? result.photoBase64);
-            this.stopCamera();
-            this.toastService.show('Thành công', res.message, 'success');
-          }
-        },
-        error: (err) => {
-          this.savingFace.set(false);
-          this.faceError.set(err?.error?.message || 'Không thể lưu khuôn mặt.');
+    if (!empId) return;
+    this.coreHrService.registerFace(empId, face.photoBase64, face.descriptors).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.faceRegistered.set(true);
+          this.facePhotoUrl.set(res.data.facePhotoUrl ?? face.photoBase64);
+          this.stopCamera();
+          this.toastService.show('Thành công', res.message, 'success');
         }
-      });
-    } catch (e: unknown) {
-      this.savingFace.set(false);
-      this.faceError.set(e instanceof Error ? e.message : 'Không thể nhận diện khuôn mặt.');
-    }
+      },
+      error: (err) => this.faceError.set(err?.error?.message || 'Không thể lưu khuôn mặt.')
+    });
   }
 
   submitPassword(): void {

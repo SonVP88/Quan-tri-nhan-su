@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { MessageSquare, Plus, Search, Sparkles, Trash2, Users, LucideAngularModule } from 'lucide-angular';
+import { History, MessageSquare, Plus, Search, Sparkles, Trash2, Users, LucideAngularModule } from 'lucide-angular';
 import { AiAdminConversationItem, AiAgentService, AiConversationItem } from '../../core/services/ai-agent.service';
 import { AuthService } from '../../core/services/auth.service';
 import { LarkButtonComponent } from '../../shared/lark-ui';
@@ -13,9 +13,9 @@ import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
   standalone: true,
   imports: [StatusTranslatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, AiChatWorkspaceComponent],
   template: `
-    <div class="h-[calc(100vh-104px)] bg-lark-surface border border-lark-border rounded-[10px] overflow-hidden grid grid-cols-1 md:grid-cols-[260px_1fr]">
+    <div class="h-[calc(100dvh-80px)] sm:h-[calc(100dvh-104px)] bg-lark-surface border border-lark-border rounded-[10px] overflow-hidden grid grid-cols-1 md:grid-cols-[260px_1fr]">
       <!-- Left Column: Conversation History -->
-      <aside class="border-r border-lark-border bg-lark-canvas/40 flex flex-col min-h-0">
+      <aside class="md:border-r border-lark-border bg-lark-canvas/40 flex-col min-h-0" [ngClass]="mobileHistory() ? 'flex' : 'hidden md:flex'">
         <div class="p-3 border-b border-lark-border space-y-2.5 shrink-0">
           <lark-button variant="primary" [fullWidth]="true" (click)="startNewChat()">
             <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
@@ -139,16 +139,19 @@ import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
       </aside>
 
       <!-- Right Column: Full-bleed Header + Scrollbar, Centered Content Inside -->
-      <main class="flex flex-col min-h-0 bg-lark-surface">
-        <div class="px-5 py-3 border-b border-lark-border flex items-center justify-between gap-3 shrink-0">
+      <main class="flex-col min-h-0 min-w-0 bg-lark-surface" [ngClass]="mobileHistory() ? 'hidden md:flex' : 'flex'">
+        <div class="px-3 sm:px-5 py-2 sm:py-3 border-b border-lark-border flex items-center justify-between gap-3 shrink-0">
           <div class="flex items-center gap-2.5 min-w-0">
-            <div class="w-7 h-7 rounded-[7px] bg-lark-light text-lark-primary flex items-center justify-center shrink-0">
+            <button type="button" (click)="mobileHistory.set(true)" aria-label="Xem lịch sử trò chuyện" class="md:hidden w-9 h-9 rounded-[6px] flex items-center justify-center text-lark-subtext shrink-0">
+              <lucide-icon [img]="HistoryIcon" class="w-[18px] h-[18px]"></lucide-icon>
+            </button>
+            <div class="w-7 h-7 rounded-[7px] bg-lark-light text-lark-primary hidden sm:flex items-center justify-center shrink-0">
               <lucide-icon [img]="SparklesIcon" class="w-4 h-4"></lucide-icon>
             </div>
-            <h1 class="text-[14px] font-semibold text-lark-text truncate">Trợ lý AI nhân sự</h1>
+            <h1 class="text-[14px] font-semibold text-lark-text truncate max-[420px]:hidden">Trợ lý AI nhân sự</h1>
             @if (quota(); as q) {
               <span class="px-2 py-0.5 rounded-full bg-lark-light text-lark-primary text-[12px] font-medium shrink-0">
-                Còn {{ q.remainingToday }}/{{ q.dailyLimit }} lượt hôm nay
+                <span class="hidden sm:inline">Còn </span>{{ q.remainingToday }}/{{ q.dailyLimit }} lượt<span class="hidden sm:inline"> hôm nay</span>
               </span>
             }
           </div>
@@ -163,7 +166,7 @@ import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
               (click)="toggleKnowledgePanel()"
               class="h-[30px] px-3 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext hover:text-lark-text transition-colors"
             >
-              Kho tri thức &amp; Bộ nhớ
+              Kho tri thức<span class="hidden sm:inline"> &amp; Bộ nhớ</span>
             </button>
           </div>
         </div>
@@ -209,6 +212,9 @@ export class AiAssistantComponent implements OnInit {
   private readonly aiService = inject(AiAgentService);
   private readonly authService = inject(AuthService);
 
+  /** Điện thoại chỉ đủ chỗ cho một bên: danh sách trò chuyện hoặc nội dung. */
+  readonly mobileHistory = signal(false);
+  readonly HistoryIcon = History;
   readonly PlusIcon = Plus;
   readonly ChatIcon = MessageSquare;
   readonly TrashIcon = Trash2;
@@ -318,6 +324,7 @@ export class AiAssistantComponent implements OnInit {
   }
 
   selectMyConversation(id: number): void {
+    this.mobileHistory.set(false);
     this.viewingOtherUser.set(null);
     this.activeConversationId.set(id);
   }
@@ -326,9 +333,11 @@ export class AiAssistantComponent implements OnInit {
     const meId = this.authService.currentUser()?.userId;
     this.viewingOtherUser.set(c.userId !== meId ? c : null);
     this.activeConversationId.set(c.id);
+    this.mobileHistory.set(false);
   }
 
   startNewChat(): void {
+    this.mobileHistory.set(false);
     this.historyTab.set('mine');
     this.viewingOtherUser.set(null);
     this.activeConversationId.set(null);

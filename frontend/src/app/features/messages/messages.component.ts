@@ -53,7 +53,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
     ChatTaskDrawerComponent
   ],
   template: `
-    <div class="h-[calc(100vh-96px)] bg-white border border-[#DEE0E3] rounded-[8px] overflow-hidden flex min-h-0">
+    <div class="h-[calc(100dvh-80px)] sm:h-[calc(100dvh-96px)] bg-white border border-[#DEE0E3] rounded-[8px] overflow-hidden flex min-h-0">
       <!-- ================================================================= -->
       <app-chat-room-list [host]="this" />
       <!-- ================================================================= -->

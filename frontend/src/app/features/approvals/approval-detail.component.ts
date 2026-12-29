@@ -4,6 +4,7 @@ import { Component, computed, inject, Input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import {
+  ArrowLeft,
   Banknote,
   CheckCircle2,
   Copy,
@@ -16,6 +17,7 @@ import {
   LucideAngularModule
 } from 'lucide-angular';
 import { Observable } from 'rxjs';
+import { settlementOf } from './approvals.shared';
 import { ApiResponse } from '../../core/models/auth.model';
 import { ApprovalRequestItem, ExpenseLineItem } from '../../core/models/approval.model';
 import { ApprovalService } from '../../core/services/approval.service';
@@ -25,6 +27,14 @@ import { ToastService } from '../../core/services/toast.service';
 import { LarkAvatarComponent, LarkBadgeComponent, LarkEmptyStateComponent } from '../../shared/lark-ui';
 import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 import type { ApprovalsComponent } from './approvals.component';
+
+interface LateEarlyPayload {
+  subType: 'Late' | 'EarlyLeave';
+  minutes: number;
+  approvedMinutes?: number;
+  actualTime?: string | null;
+  actualMinutes?: number | null;
+}
 
 interface AttendanceFixPayload {
   workDate: string;
@@ -62,7 +72,13 @@ interface AttendanceFixPayload {
   host: { class: 'contents' },
   template: `
     <!-- 2. Right Column: Request Detail & Timeline -->
-    <div class="flex flex-col min-h-0 bg-white">
+    <div class="flex flex-col min-h-0 bg-white" [ngClass]="host.detailOpen() ? 'max-lg:fixed max-lg:inset-0 max-lg:z-40' : 'max-lg:hidden'" data-testid="approval-detail">
+      <button type="button" (click)="host.detailOpen.set(false)" class="lg:hidden shrink-0 h-[48px] px-3 border-b border-lark-border flex items-center gap-2 text-[14px] font-medium text-lark-text">
+        <lucide-icon [img]="BackIcon" class="w-5 h-5"></lucide-icon>
+        Danh sách đơn
+      </button>
+      <!-- Máy xoay ngang thì cuộn cả phần nút bấm, nếu không sẽ hết chỗ đọc nội dung. -->
+      <div class="flex-1 min-h-0 flex flex-col [@media(max-height:500px)]:block [@media(max-height:500px)]:overflow-y-auto">
       @if (!host.selectedRequest()) {
         <div class="flex-1 flex items-center justify-center p-8">
           <lark-empty-state
@@ -71,7 +87,7 @@ interface AttendanceFixPayload {
           ></lark-empty-state>
         </div>
       } @else {
-        <div class="flex-1 overflow-y-auto p-6 space-y-6">
+        <div class="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6">
           <!-- Detail Header -->
           <div class="pb-4 border-b border-lark-border flex flex-col 2xl:flex-row 2xl:items-start justify-between gap-3">
             <div>
@@ -139,12 +155,48 @@ interface AttendanceFixPayload {
             [submittedAt]="host.selectedRequest()!.submittedAt"
           ></app-approval-progress>
 
+          @if (host.selectedRequest()!.advance; as adv) {
+            <div data-testid="advance-panel" class="p-3.5 rounded-[8px] border border-lark-border bg-lark-surface text-[13px] flex flex-col sm:flex-row sm:items-center gap-3">
+              <div class="flex-1 min-w-0 space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-semibold text-lark-text">Quyết toán tạm ứng</span>
+                  <lark-badge [variant]="host.advanceLabel(adv).variant">{{ host.advanceLabel(adv).text }}</lark-badge>
+                </div>
+                <div class="text-lark-subtext">
+                  @if (adv.state === 'Open') {
+                    {{ adv.dueDate ? 'Hạn hoàn ứng: ' + (adv.dueDate | date:'dd/MM/yyyy') : 'Chưa đặt hạn hoàn ứng' }}
+                  } @else {
+                    Thực chi {{ adv.spentAmount | number:'1.0-0' }} ₫ ·
+                    {{ netText(adv.netAmount ?? 0) }} · Đơn {{ adv.settlementCode }}
+                  }
+                </div>
+              </div>
+              @if (adv.state === 'Open' && isMine()) {
+                <button type="button" (click)="host.openSettlement(host.selectedRequest()!)" class="h-[34px] px-3.5 rounded-[6px] bg-lark-primary hover:bg-lark-hover text-white text-[13px] font-semibold shrink-0">Gửi đơn hoàn ứng</button>
+              }
+            </div>
+          }
+
+          @if (settlement(); as st) {
+            <div data-testid="settlement-panel" class="rounded-[8px] border border-lark-border overflow-hidden text-[13px]">
+              <div class="px-4 py-2.5 bg-lark-canvas border-b border-lark-border text-lark-subtext truncate">Hoàn ứng cho: <strong class="text-lark-text">{{ st.advanceTitle }}</strong> · {{ st.advanceRequestCode }}</div>
+              <div class="grid grid-cols-3 divide-x divide-lark-border">
+                <div class="px-4 py-3"><div class="text-[12px] text-lark-subtext">Đã tạm ứng</div><div class="mt-0.5 font-semibold tabular-nums">{{ st.advanceAmount | number:'1.0-0' }} ₫</div></div>
+                <div class="px-4 py-3"><div class="text-[12px] text-lark-subtext">Thực chi</div><div class="mt-0.5 font-semibold tabular-nums">{{ (st.advanceAmount + st.netAmount) | number:'1.0-0' }} ₫</div></div>
+                <div class="px-4 py-3">
+                  <div class="text-[12px] text-lark-subtext">{{ st.netAmount < 0 ? 'Nhân viên trả lại' : st.netAmount > 0 ? 'Công ty chi thêm' : 'Chênh lệch' }}</div>
+                  <div class="mt-0.5 font-semibold tabular-nums" [ngClass]="st.netAmount < 0 ? 'text-lark-warning' : 'text-lark-text'">{{ abs(st.netAmount) | number:'1.0-0' }} ₫</div>
+                </div>
+              </div>
+            </div>
+          }
+
           <!-- Payment Confirmed Banner -->
           @if (host.selectedRequest()!.paymentStatus === 'Paid') {
             <div class="p-3.5 rounded-[8px] bg-lark-successBg border border-lark-success/30 flex items-center justify-between gap-3">
               <div class="flex items-center gap-2 text-[13px] text-lark-success font-medium">
                 <lucide-icon [img]="ApproveIcon" class="w-4 h-4 shrink-0"></lucide-icon>
-                <span>Khoản chi đã được xác nhận thanh toán lúc {{ host.selectedRequest()!.paidAt | date:'dd/MM/yyyy HH:mm' }}.</span>
+                <span>{{ (settlement()?.netAmount ?? 0) < 0 ? 'Đã thu lại tiền tạm ứng thừa lúc' : 'Khoản chi đã được xác nhận thanh toán lúc' }} {{ host.selectedRequest()!.paidAt | date:'dd/MM/yyyy HH:mm' }}.</span>
               </div>
               @if (host.selectedRequest()!.paymentProofUrl) {
                 <button
@@ -259,6 +311,35 @@ interface AttendanceFixPayload {
                 <div class="px-4 py-2.5 border-t border-lark-border text-[12px] text-lark-subtext">
                   Đơn chưa được duyệt xong nên bảng công của ngày này vẫn giữ nguyên.
                 </div>
+              }
+            </div>
+          }
+
+          <!-- Đơn đi muộn/về sớm: mức xin, giờ chấm công và mức người duyệt chốt -->
+          @if (lateEarly(); as le) {
+            <div data-testid="late-early" class="rounded-[8px] border border-lark-border overflow-hidden text-[13px]">
+              <dl class="divide-y divide-lark-border">
+                <div class="flex justify-between gap-3 px-4 py-2.5"><dt class="text-lark-subtext">Xin {{ le.noun }}</dt><dd class="font-medium tabular-nums">{{ le.minutes }} phút</dd></div>
+                <div class="flex justify-between gap-3 px-4 py-2.5">
+                  <dt class="text-lark-subtext">{{ le.subType === 'EarlyLeave' ? 'Giờ ra' : 'Giờ vào' }} thực tế lúc gửi đơn</dt>
+                  <dd class="tabular-nums">{{ le.actualTime ? le.actualTime + ((le.actualMinutes ?? 0) > 0 ? ' · ' + le.noun + ' ' + le.actualMinutes + ' phút' : '') : 'Chưa chấm công' }}</dd>
+                </div>
+                @if (le.approvedMinutes || host.selectedRequest()!.status === 'Approved') {
+                  <div class="flex justify-between gap-3 px-4 py-2.5 bg-lark-light/30"><dt class="font-medium text-lark-text">{{ host.selectedRequest()!.status === 'Pending' ? 'Người duyệt trước chốt' : 'Được duyệt' }}</dt><dd class="font-semibold text-lark-primary tabular-nums">{{ le.approvedMinutes ?? le.minutes }} phút</dd></div>
+                }
+              </dl>
+              @if (canActOnSelected()) {
+                <div class="p-4 border-t border-lark-border">
+                  <label class="block max-w-[220px]">
+                    <span class="block font-semibold text-lark-text mb-1">Số phút bạn duyệt</span>
+                    <input type="number" min="1" max="480" step="5" [ngModel]="grantedMinutes()" (ngModelChange)="setGrantedMinutes($event)" class="w-full px-3 border border-lark-border" />
+                  </label>
+                  <div class="mt-2 text-[12px]" [ngClass]="decisionError() ? 'text-lark-danger' : 'text-lark-subtext'">
+                    {{ decisionError() || 'Trong mức này ngày công được tính đủ, phần vượt vẫn ghi ' + le.noun + '. Bảng công chỉ thay đổi sau khi người duyệt cuối cùng đồng ý.' }}
+                  </div>
+                </div>
+              } @else if (host.selectedRequest()!.status === 'Pending') {
+                <div class="px-4 py-2.5 border-t border-lark-border text-[12px] text-lark-subtext">Đơn chưa được duyệt xong nên bảng công của ngày này vẫn giữ nguyên.</div>
               }
             </div>
           }
@@ -508,13 +589,14 @@ interface AttendanceFixPayload {
                   class="flex-1 h-[38px] rounded-[6px] bg-lark-primary hover:bg-lark-hover text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5"
                 >
                   <lucide-icon [img]="WalletIcon" class="w-4 h-4"></lucide-icon>
-                  Xác nhận đã chi tiền
+                  {{ (settlement()?.netAmount ?? 0) < 0 ? 'Xác nhận đã thu lại tiền' : 'Xác nhận đã chi tiền' }}
                 </button>
               }
             </div>
           </div>
         }
       }
+      </div>
     </div>
   `
 })
@@ -526,6 +608,7 @@ export class ApprovalDetailComponent {
   private readonly router = inject(Router);
   private readonly chatSignalRService = inject(ChatSignalRService);
   private readonly toastService = inject(ToastService);
+  readonly BackIcon = ArrowLeft;
   readonly ApproveIcon = CheckCircle2;
   readonly RejectIcon = XCircle;
   readonly PaperclipIcon = Paperclip;
@@ -611,6 +694,8 @@ export class ApprovalDetailComponent {
       case 'OVERTIME': return 'giờ làm thêm hoặc ngày nghỉ bù từ đơn này bị trừ lại.';
       case 'ATTENDANCEFIX':
       case 'ATTENDANCE_EXPLANATION': return 'bảng công trở về giờ chấm ban đầu.';
+      case 'LATEEARLY': return 'ngày công tính lại đi muộn hoặc về sớm theo giờ đã chấm.';
+      case 'REIMBURSEMENT': return this.settlement() ? 'khoản tạm ứng trở về trạng thái chưa hoàn ứng.' : 'khoản này không còn chờ chi tiền.';
       case 'RESIGNATION': return 'nhân viên tiếp tục làm việc, bỏ ngày nghỉ việc và các việc bàn giao chưa xong.';
       default: return this.host.selectedRequest()?.category === 'Finance' ? 'khoản này không còn chờ chi tiền.' : 'đơn không còn hiệu lực.';
     }
@@ -626,8 +711,35 @@ export class ApprovalDetailComponent {
   readonly canMarkPaidSelected = computed(() => {
     const req = this.host.selectedRequest();
     if (!req || !this.host.isFinancePayer()) return false;
-    return req.category === 'Finance' && req.status === 'Approved' && req.paymentStatus === 'Unpaid';
+    return req.category === 'Finance' && req.status === 'Approved' && req.paymentStatus === 'Unpaid' && req.revokeStatus !== 'PendingRevoke';
   });
+
+  readonly abs = Math.abs;
+  readonly settlement = computed(() => settlementOf(this.host.selectedRequest()));
+  readonly isMine = computed(() => this.host.selectedRequest()?.requesterId === this.authService.currentUser()?.employeeId);
+
+  netText(net: number): string {
+    const money = `${Math.abs(net).toLocaleString('vi-VN')} ₫`;
+    return net < 0 ? `trả lại ${money}` : net > 0 ? `chi thêm ${money}` : 'không chênh lệch';
+  }
+
+  readonly lateEarly = computed(() => {
+    const req = this.host.selectedRequest();
+    if (req?.requestType !== 'LateEarly') return null;
+    const payload = JSON.parse(req.payloadJson) as LateEarlyPayload;
+    return { ...payload, noun: payload.subType === 'EarlyLeave' ? 'về sớm' : 'đi muộn' };
+  });
+
+  private readonly editedMinutes = signal<{ requestId: number; minutes: number | null } | null>(null);
+  readonly grantedMinutes = computed(() => {
+    const edited = this.editedMinutes();
+    if (edited && edited.requestId === this.host.selectedRequest()?.id) return edited.minutes;
+    return this.lateEarly()?.approvedMinutes ?? this.lateEarly()?.minutes ?? null;
+  });
+
+  setGrantedMinutes(minutes: number | null): void {
+    this.editedMinutes.set({ requestId: this.host.selectedRequest()?.id ?? 0, minutes });
+  }
 
   /** Dữ liệu đơn sửa công; null với các loại đơn khác. */
   readonly attendanceFix = computed<AttendanceFixPayload | null>(() => {
@@ -663,6 +775,10 @@ export class ApprovalDetailComponent {
   });
 
   readonly decisionError = computed(() => {
+    if (this.lateEarly()) {
+      const minutes = this.grantedMinutes();
+      return minutes && Number.isInteger(minutes) && minutes >= 1 && minutes <= 480 ? '' : 'Số phút được duyệt phải là số nguyên từ 1 đến 480.';
+    }
     if (!this.attendanceFix()) return '';
     const { checkIn, checkOut } = this.decision();
     if (!checkIn || !checkOut) return 'Vui lòng nhập đủ giờ vào và giờ ra được duyệt.';
@@ -727,6 +843,7 @@ export class ApprovalDetailComponent {
       invoiceNumber: 'Số hóa đơn',
       dueDate: 'Hạn thanh toán',
       expectedDate: 'Ngày dự kiến',
+      unsettledAdvanceAmount: 'Tạm ứng trước chưa hoàn',
       positionTitle: 'Vị trí tuyển dụng',
       headcount: 'Số lượng',
       expectedOnboardDate: 'Ngày dự kiến nhận việc',
@@ -740,6 +857,7 @@ export class ApprovalDetailComponent {
       const baseEntries = Object.entries(obj)
         .filter(([k, val]) => labelMap[k] !== undefined && val !== '' && val !== null)
         .filter(([k]) => !this.attendanceFix() || (k !== 'checkInTime' && k !== 'checkOutTime'))
+        .filter(([k]) => k !== 'minutes' || !this.lateEarly())
         .map(([k, val]) => {
           if (k === 'changes' && Array.isArray(val)) {
             const text = (val as { label?: string; oldValue?: string | null; newValue?: string | null }[])
@@ -747,6 +865,8 @@ export class ApprovalDetailComponent {
               .join('; ');
             return { label: labelMap[k], value: text };
           }
+          if (k === 'unsettledAdvanceAmount') return { label: labelMap[k], value: `${Number(val).toLocaleString('vi-VN')} ₫` };
+          if (k === 'expectedDate' && req.requestType === 'CashAdvance') return { label: 'Hạn hoàn ứng', value: this.displayValue(val) };
           return { label: labelMap[k], value: this.displayValue(val) };
         });
       const extraFields = obj['extraFields'];
@@ -773,8 +893,14 @@ export class ApprovalDetailComponent {
     const req = this.host.selectedRequest();
     if (!req) return [];
     try {
-      const obj = JSON.parse(req.payloadJson) as { items?: ExpenseLineItem[] };
-      return Array.isArray(obj.items) ? obj.items : [];
+      const items = (JSON.parse(req.payloadJson) as { items?: Record<string, unknown>[] }).items;
+      // Máy chủ lưu tên trường viết hoa chữ đầu, dữ liệu mẫu viết thường.
+      return (Array.isArray(items) ? items : []).map((i) => ({
+        description: String(i['description'] ?? i['Description'] ?? ''),
+        quantity: Number(i['quantity'] ?? i['Quantity'] ?? 1),
+        unitPrice: Number(i['unitPrice'] ?? i['UnitPrice'] ?? 0),
+        amount: Number(i['amount'] ?? i['Amount'] ?? 0)
+      }));
     } catch {
       return [];
     }
@@ -798,8 +924,9 @@ export class ApprovalDetailComponent {
     this.host.acting.set(true);
     this.host.drawerError.set(null);
     const { checkIn, checkOut } = this.decision();
-    const approvedTimes = this.attendanceFix() ? { approvedCheckIn: checkIn, approvedCheckOut: checkOut } : undefined;
-    this.approvalService.approve(req.id, this.host.actionComment, approvedTimes).subscribe({
+    const approved = this.attendanceFix() ? { approvedCheckIn: checkIn, approvedCheckOut: checkOut }
+      : this.lateEarly() ? { approvedMinutes: this.grantedMinutes() ?? undefined } : undefined;
+    this.approvalService.approve(req.id, this.host.actionComment, approved).subscribe({
       next: (res) => {
         this.host.acting.set(false);
         if (res.success) {
@@ -951,14 +1078,19 @@ export class ApprovalDetailComponent {
       if (payload['checkInTime']) this.host.form.startTime = String(payload['checkInTime']);
       if (payload['checkOutTime']) this.host.form.endTime = String(payload['checkOutTime']);
       if (payload['otHours']) this.host.form.otHours = Number(payload['otHours']);
+      if (payload['subType']) this.host.form.subType = String(payload['subType']);
+      if (payload['minutes']) this.host.form.minutes = Number(payload['minutes']);
+      if (this.host.myOpenAdvances().some((a) => a.id === payload['advanceRequestId'])) this.host.form.advanceRequestId = Number(payload['advanceRequestId']);
+      if (payload['expectedDate'] && String(payload['expectedDate']) >= this.host.form.expectedDate) this.host.form.expectedDate = String(payload['expectedDate']);
       if (payload['destination']) this.host.form.destination = String(payload['destination']);
       if (payload['vendorName']) this.host.form.vendorName = String(payload['vendorName']);
       if (payload['invoiceNumber']) this.host.form.invoiceNumber = String(payload['invoiceNumber']);
       if (payload['bankName']) this.host.form.bankName = String(payload['bankName']);
       if (payload['bankAccountNo']) this.host.form.bankAccountNo = String(payload['bankAccountNo']);
       if (payload['accountHolder']) this.host.form.accountHolder = String(payload['accountHolder']);
-      if (Array.isArray(payload['items']) && payload['items'].length > 0) {
-        this.host.form.items = payload['items'] as ExpenseLineItem[];
+      const items = this.parsedExpenseItems();
+      if (items.length > 0) {
+        this.host.form.items = items;
         this.host.recalculateExpenseTotal();
       }
     } catch { /* ignore malformed payload */ }

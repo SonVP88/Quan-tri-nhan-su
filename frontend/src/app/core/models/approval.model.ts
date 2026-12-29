@@ -46,6 +46,17 @@ export interface PreviewApprovalFlowResponse {
   notes?: string[] | null;
 }
 
+/** Tình trạng quyết toán của khoản tạm ứng đã chi. */
+export interface AdvanceSettlement {
+  state: 'Open' | 'Submitted' | 'WaitingRefund' | 'WaitingPayout' | 'Settled';
+  dueDate?: string | null;
+  isOverdue: boolean;
+  settlementRequestId?: number | null;
+  settlementCode?: string | null;
+  spentAmount?: number | null;
+  netAmount?: number | null;
+}
+
 export interface ApprovalRequestItem {
   id: number;
   requestCode: string;
@@ -78,6 +89,7 @@ export interface ApprovalRequestItem {
   revokeReason?: string | null;
   revokeRequestedAt?: string | null;
   revokeProcessorNote?: string | null;
+  advance?: AdvanceSettlement | null;
 }
 
 export interface ApprovalCenterResponse {
@@ -87,6 +99,8 @@ export interface ApprovalCenterResponse {
   processedByMe: ApprovalRequestItem[];
   waitingPayment: ApprovalRequestItem[];
   pendingRevokes: ApprovalRequestItem[];
+  /** Tạm ứng đã chi mà chưa tất toán. */
+  openAdvances: ApprovalRequestItem[];
 }
 
 export interface ApproverCandidateItem {

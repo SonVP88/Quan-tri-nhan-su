@@ -19,6 +19,8 @@ secrets.json
 TestResults/
 backend/**/Logs/*
 !backend/**/Logs/.gitkeep
+backend/**/wwwroot/*
+!backend/**/wwwroot/uploads/
 backend/**/wwwroot/uploads/*
 **/App_Data/**
 

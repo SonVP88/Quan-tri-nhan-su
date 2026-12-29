@@ -38,6 +38,12 @@ interface PunchSide {
           </div>
         }
 
+        @for (permit of d.permits ?? []; track permit.requestCode) {
+          <div class="p-2.5 rounded-[8px] font-medium" [ngClass]="permit.isApproved ? 'bg-lark-light/50 text-lark-primary' : 'bg-lark-warningBg text-lark-warning'">
+            {{ permit.isApproved ? 'Được duyệt' : 'Đang xin' }} {{ permit.subType === 'EarlyLeave' ? 'về sớm' : 'đi muộn' }} {{ permit.minutes }} phút · Đơn {{ permit.requestCode }}
+          </div>
+        }
+
         @if (!d.log) {
           <div class="p-4 rounded-[8px] border border-dashed border-lark-border text-center text-lark-subtext">Ngày này chưa có lượt chấm công nào.</div>
         } @else {

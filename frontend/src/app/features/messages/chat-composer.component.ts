@@ -100,7 +100,7 @@ import { normalizeText } from '../../shared/utils/download';
           (keydown)="onComposerKeyDown($event)"
           rows="1"
           placeholder="Nhập tin nhắn, gõ @ để nhắc tên..."
-          class="flex-1 min-h-[38px] max-h-28 px-3 py-2 rounded-[6px] border border-[#DEE0E3] focus:border-[#3370FF] text-[14px] resize-none focus:outline-none"
+          class="flex-1 min-w-0 placeholder:whitespace-nowrap min-h-[38px] max-h-28 px-3 py-2 rounded-[6px] border border-[#DEE0E3] focus:border-[#3370FF] text-[14px] resize-none focus:outline-none"
         ></textarea>
 
         <button

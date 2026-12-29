@@ -126,26 +126,28 @@ interface NotificationView {
         class="bg-lark-surface border-r border-lark-border flex flex-col transition-all duration-200 shrink-0 select-none fixed inset-y-0 left-0 z-50 h-[100dvh] lg:sticky lg:top-0 lg:z-auto lg:h-screen lg:translate-x-0"
       >
         <!-- Logo Header -->
-        <div class="h-[56px] px-3.5 flex items-center justify-between border-b border-lark-border">
+        <div class="h-[56px] shrink-0 flex items-center border-b border-lark-border" [ngClass]="navCollapsed() ? 'justify-center' : 'justify-between px-3.5'">
+          @if (!navCollapsed()) {
           <a routerLink="/dashboard" class="flex items-center gap-2.5 overflow-hidden">
             <div class="w-8 h-8 rounded-[6px] bg-lark-primary text-white flex items-center justify-center font-bold text-[13px] shrink-0">
               QT
             </div>
-            @if (!navCollapsed()) {
-              <div class="leading-tight truncate">
-                <div class="font-semibold text-[14px] text-lark-text">QTNSHRM</div>
-                <div class="text-[12px] text-lark-muted">Quản trị nhân sự</div>
-              </div>
-            }
+            <div class="leading-tight truncate">
+              <div class="font-semibold text-[14px] text-lark-text">QTNSHRM</div>
+              <div class="text-[12px] text-lark-muted">Quản trị nhân sự</div>
+            </div>
           </a>
+          }
           <button
             type="button"
             (click)="toggleSidebar()"
-            class="p-1.5 rounded-[6px] text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
-            title="Thu gọn / Mở rộng"
-            aria-label="Thu gọn hoặc đóng menu"
+            class="flex items-center justify-center rounded-[6px] text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
+            [ngClass]="navCollapsed() ? 'w-10 h-10' : 'p-1.5'"
+            [title]="navCollapsed() ? 'Mở rộng menu' : 'Thu gọn menu'"
+            [attr.aria-label]="navCollapsed() ? 'Mở rộng menu' : 'Thu gọn hoặc đóng menu'"
+            [attr.aria-expanded]="!navCollapsed()"
           >
-            <lucide-icon [img]="MenuIcon" class="w-4 h-4"></lucide-icon>
+            <lucide-icon [img]="MenuIcon" [class]="navCollapsed() ? 'w-[18px] h-[18px]' : 'w-4 h-4'"></lucide-icon>
           </button>
         </div>
 
@@ -178,6 +180,7 @@ interface NotificationView {
                       [ngClass]="isAlsoActive(item) ? '!bg-lark-light !text-lark-primary !font-medium' : ''"
                       [routerLinkActiveOptions]="{ exact: item.route === '/dashboard' }"
                       [title]="navCollapsed() ? (item.label | translate) : ''"
+                      [class.justify-center]="navCollapsed()"
                       class="flex items-center gap-2.5 px-2.5 h-[36px] rounded-[6px] text-[14px] text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
                     >
                       <lucide-icon [img]="item.icon" class="w-[17px] h-[17px] shrink-0"></lucide-icon>
@@ -228,7 +231,7 @@ interface NotificationView {
       <!-- Main Workspace -->
       <div class="flex-1 flex flex-col min-w-0">
         <!-- Real-time Toast Container -->
-        <div class="fixed bottom-5 right-5 z-[70] space-y-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0">
+        <div class="fixed bottom-3 inset-x-3 sm:bottom-5 sm:left-auto sm:right-5 z-[70] space-y-2.5 sm:max-w-sm sm:w-full pointer-events-none">
           @for (t of toastService.toasts(); track t.id) {
             <div class="pointer-events-auto bg-lark-surface border border-lark-border rounded-[8px] shadow-sm p-3.5 flex items-start justify-between gap-3">
               <div class="min-w-0">
@@ -280,7 +283,7 @@ interface NotificationView {
                 <lucide-icon [img]="SearchIcon" class="w-4 h-4"></lucide-icon>
                 <span class="whitespace-nowrap">{{ 'COMMON.QUICK_SEARCH' | translate }}</span>
               </span>
-              <kbd class="px-1.5 py-0.5 text-[12px] font-medium text-lark-muted bg-white border border-lark-border rounded">
+              <kbd class="whitespace-nowrap [@media(pointer:coarse)]:hidden px-1.5 py-0.5 text-[12px] font-medium text-lark-muted bg-white border border-lark-border rounded">
                 Ctrl K
               </kbd>
             </button>
@@ -391,7 +394,7 @@ interface NotificationView {
 
               @if (showNotifications()) {
                 <div class="fixed inset-x-3 top-[60px] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 bg-lark-surface border border-lark-border rounded-[8px] shadow-sm z-50 overflow-hidden">
-                  <div class="px-4 py-3 border-b border-lark-border flex items-center justify-between">
+                  <div class="px-3 sm:px-4 py-2 sm:py-3 border-b border-lark-border flex flex-wrap items-center justify-between gap-x-3 whitespace-nowrap">
                     <div class="flex items-center gap-2">
                       <span class="font-semibold text-[14px]">Thông báo</span>
                       <div class="flex bg-lark-canvas rounded-[5px] p-0.5 text-[12px]">
@@ -421,7 +424,7 @@ interface NotificationView {
                       Đánh dấu đã đọc
                     </button>
                   </div>
-                  <div class="max-h-80 overflow-y-auto divide-y divide-lark-border">
+                  <div class="max-h-[60dvh] sm:max-h-80 overflow-y-auto divide-y divide-lark-border">
                     @if (filteredNotifications().length === 0) {
                       <div class="py-8 text-center text-[13px] text-lark-muted">Không có thông báo nào.</div>
                     } @else {

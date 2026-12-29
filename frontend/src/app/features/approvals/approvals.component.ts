@@ -33,7 +33,7 @@ import { LarkAvatarComponent, LarkBadgeComponent, LarkButtonComponent, LarkEmpty
 import { ApprovalCreateComponent } from './approval-create.component';
 import { ApprovalDetailComponent } from './approval-detail.component';
 import { ApprovalDialogsComponent } from './approval-dialogs.component';
-import { ApprovalTab, CategoryFilter } from './approvals.shared';
+import { ApprovalTab, CategoryFilter, advanceLabel, settlementOf } from './approvals.shared';
 
 @Component({
   selector: 'app-approvals',
@@ -71,9 +71,9 @@ import { ApprovalTab, CategoryFilter } from './approvals.shared';
       </lark-page-header>
 
       <!-- Master-Detail 2-Column Split-View -->
-      <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden grid grid-cols-1 lg:grid-cols-[400px_1fr] min-h-[660px] lg:h-[calc(100vh-175px)]">
+      <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden grid grid-cols-1 lg:grid-cols-[400px_1fr] lg:min-h-[660px] lg:h-[calc(100vh-175px)]">
         <!-- 1. Left Column: Tabs + Filters + Cards -->
-        <div class="border-b lg:border-b-0 lg:border-r border-lark-border flex flex-col min-h-0">
+        <div class="lg:border-r border-lark-border flex flex-col min-h-0">
           <!-- Tabs -->
           <div class="px-3 border-b border-lark-border shrink-0">
             <lark-tabs [stretch]="true" [tabs]="listTabs()" [active]="activeTab()" (activeChange)="switchTab($event)"></lark-tabs>
@@ -173,14 +173,16 @@ import { ApprovalTab, CategoryFilter } from './approvals.shared';
                       @if (isOverdue(item)) {
                         <lark-badge variant="danger">Quá hạn</lark-badge>
                       }
-                      @if (item.paymentStatus === 'Unpaid' && item.status === 'Approved') {
-                        <lark-badge variant="warning">Chờ chi</lark-badge>
-                      } @else if (item.paymentStatus === 'Paid') {
-                        <lark-badge variant="success">Đã chi</lark-badge>
+                      @if (item.advance; as adv) {
+                        <lark-badge [variant]="advanceLabel(adv).variant">{{ advanceLabel(adv).text }}</lark-badge>
+                      } @else {
+                        @if (paymentBadge(item); as pay) {
+                          <lark-badge [variant]="pay.variant">{{ pay.text }}</lark-badge>
+                        }
                       }
                       @if (item.revokeStatus === 'PendingRevoke') {
                         <lark-badge variant="warning">Chờ hủy</lark-badge>
-                      } @else {
+                      } @else if (activeTab() !== 'advance') {
                         <lark-badge [variant]="statusVariant(item.status)">{{ statusLabel(item.status) }}</lark-badge>
                       }
                     </div>
@@ -243,6 +245,8 @@ export class ApprovalsComponent implements OnInit {
 
   readonly activeTab = signal<ApprovalTab>('pending');
   readonly categoryFilter = signal<CategoryFilter>('ALL');
+  /** Điện thoại: chi tiết đơn mở đè lên danh sách; màn rộng luôn hiện cạnh nhau. */
+  readonly detailOpen = signal(false);
   readonly loading = signal(true);
   readonly acting = signal(false);
   readonly showTemplateGallery = signal(false);
@@ -321,12 +325,13 @@ export class ApprovalsComponent implements OnInit {
     expectedOnboardDate: string;
     lastWorkingDate: string;
     handoverNote: string;
+    advanceRequestId: number | null;
     items: ExpenseLineItem[];
     attachments: AttachmentItem[];
     extraFields: Record<string, string>;
   } = this.createDefaultForm();
 
-  readonly isFinancePayer = computed(() => this.authService.hasPermission('payroll.manage'));
+  readonly isFinancePayer = computed(() => this.authService.hasPermission('payroll.pay'));
 
   readonly disabledTemplateTypes = signal<Set<string>>(new Set());
   readonly approvalTemplateRules = signal<ApprovalTemplateRuleItem[]>([]);
@@ -342,6 +347,8 @@ export class ApprovalsComponent implements OnInit {
           ? (c.waitingPayment ?? [])
           : this.activeTab() === 'revoke'
             ? (c.pendingRevokes ?? [])
+          : this.activeTab() === 'advance'
+            ? (c.openAdvances ?? [])
           : c.processedByMe;
 
     const cf = this.categoryFilter();
@@ -413,6 +420,7 @@ export class ApprovalsComponent implements OnInit {
       expectedOnboardDate: today,
       lastWorkingDate: today,
       handoverNote: '',
+      advanceRequestId: null,
       items: [{ description: '', quantity: 1, unitPrice: 0, amount: 0 }],
       attachments: [],
       extraFields: {}
@@ -423,11 +431,15 @@ export class ApprovalsComponent implements OnInit {
     const pending = this.center()?.pendingApprovalCount || undefined;
     const waiting = this.center()?.waitingPayment?.length || undefined;
     const revokes = this.center()?.pendingRevokes?.length || undefined;
+    const advances = this.center()?.openAdvances ?? [];
+    const overdue = advances.some((a) => a.advance?.isOverdue);
     return [
       { key: 'pending', label: 'Chờ duyệt', count: pending, countTone: 'danger' },
       ...(revokes || this.activeTab() === 'revoke' ? [{ key: 'revoke' as const, label: 'Xin hủy', count: revokes, countTone: 'warning' as const }] : []),
       { key: 'my', label: 'Tôi gửi đi' },
       { key: 'processed', label: 'Đã xử lý' },
+      ...(advances.length || this.activeTab() === 'advance'
+        ? [{ key: 'advance' as const, label: 'Tạm ứng', count: advances.length || undefined, countTone: overdue ? 'danger' as const : 'warning' as const }] : []),
       ...(this.isFinancePayer() ? [{ key: 'waitingPayment' as const, label: 'Chờ chi', count: waiting, countTone: 'warning' as const }] : [])
     ];
   });
@@ -455,6 +467,10 @@ export class ApprovalsComponent implements OnInit {
             else if (pending) { this.activeTab.set('pending'); this.selectRequest(pending); }
             else if (my) { this.activeTab.set('my'); this.selectRequest(my); }
             else if (processed) { this.activeTab.set('processed'); this.selectRequest(processed); }
+            else if ((res.data.openAdvances ?? []).some((x) => x.id === qReqId)) {
+              this.activeTab.set('advance');
+              this.selectRequest(res.data.openAdvances.find((x) => x.id === qReqId)!);
+            }
             else if (waiting) { this.activeTab.set('waitingPayment'); this.selectRequest(waiting); }
           } else if (!this.selectedRequest()) {
             this.selectedRequest.set(this.filteredList()[0] ?? null);
@@ -469,6 +485,7 @@ export class ApprovalsComponent implements OnInit {
     this.actionComment = '';
     this.drawerError.set(null);
     this.selectedRequest.set(item);
+    this.detailOpen.set(true);
   }
 
   openTemplateGallery(): void {
@@ -481,6 +498,11 @@ export class ApprovalsComponent implements OnInit {
     this.modalError.set(null);
     this.form = this.createDefaultForm();
     this.form.requestType = type;
+    if (type === 'CashAdvance') {
+      const due = new Date();
+      due.setDate(due.getDate() + 7);
+      this.form.expectedDate = due.toLocaleDateString('sv-SE');
+    }
     this.showCreateDrawer.set(true);
 
     if (type === 'Leave') {
@@ -625,6 +647,25 @@ export class ApprovalsComponent implements OnInit {
 
   readonly selectedBatchIds = signal<number[]>([]);
 
+  readonly advanceLabel = advanceLabel;
+
+  /** Khoản tạm ứng của tôi chưa có đơn hoàn ứng. */
+  readonly myOpenAdvances = computed(() =>
+    (this.center()?.myRequests ?? []).filter((r) => r.advance?.state === 'Open'));
+
+  openSettlement(advance: ApprovalRequestItem): void {
+    this.openCreateDrawer('Reimbursement');
+    this.form.advanceRequestId = advance.id;
+    this.form.title = `Hoàn ứng: ${advance.title}`.slice(0, 200);
+  }
+
+  paymentBadge(item: ApprovalRequestItem): { text: string; variant: 'success' | 'warning' } | null {
+    const refund = (settlementOf(item)?.netAmount ?? 0) < 0;
+    if (item.paymentStatus === 'Paid') return { text: refund ? 'Đã thu lại' : 'Đã chi', variant: 'success' };
+    if (item.paymentStatus === 'Unpaid' && item.status === 'Approved') return { text: refund ? 'Chờ thu lại' : 'Chờ chi', variant: 'warning' };
+    return null;
+  }
+
   isBatchSelected(id: number): boolean {
     return this.selectedBatchIds().includes(id);
   }
@@ -674,6 +715,8 @@ export class ApprovalsComponent implements OnInit {
         return { title: 'Đã xử lý hết đơn', text: 'Không có đơn nào đang chờ bạn duyệt.', action: '' };
       case 'revoke':
         return { title: 'Không còn yêu cầu hủy', text: 'Đơn đã duyệt mà người gửi xin hủy sẽ nằm ở đây.', action: '' };
+      case 'advance':
+        return { title: 'Không còn khoản tạm ứng nào', text: 'Tạm ứng đã chi mà chưa hoàn ứng xong sẽ nằm ở đây.', action: '' };
       case 'my':
         return { title: 'Bạn chưa gửi đơn nào', text: 'Tạo đơn nghỉ phép, làm thêm giờ, thanh toán và theo dõi tiến trình duyệt tại đây.', action: 'Tạo đơn mới' };
       default:

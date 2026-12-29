@@ -71,7 +71,7 @@ Chart.register(...registerables);
       </div>
 
       <div class="px-3.5 py-2.5 rounded-[8px] bg-lark-light/60 border border-lark-primary/15 text-[12px] text-lark-subtext flex flex-wrap items-center justify-between gap-2">
-        <span>Số liệu được lọc theo phạm vi dữ liệu bạn được phân quyền. Rê chuột vào từng chỉ số để xem cách tính.</span>
+        <span>Số liệu được lọc theo phạm vi dữ liệu bạn được phân quyền. <span class="hidden sm:inline">Rê chuột vào từng chỉ số để xem cách tính.</span></span>
         @if (data(); as d) {
           <span class="text-lark-muted">Kỳ báo cáo: <strong class="text-lark-text">{{ d.periodStartDate | vnDate }} → {{ d.periodEndDate | vnDate }}</strong></span>
         }

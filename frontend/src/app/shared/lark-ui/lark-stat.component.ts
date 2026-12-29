@@ -21,7 +21,7 @@ const TONES = {
       [title]="tip"
     >
       <div class="text-[13px] text-lark-subtext truncate">{{ label }}</div>
-      <div class="mt-1 text-[18px] sm:text-[22px] font-semibold leading-tight tabular-nums" [class]="toneClass">
+      <div class="mt-1 text-[18px] max-[340px]:text-[15px] sm:text-[22px] font-semibold leading-tight tabular-nums" [class]="toneClass">
         {{ value }}@if (unit) {<span class="ml-1 text-[13px] font-normal text-lark-subtext">{{ unit }}</span>}
       </div>
       @if (note) {

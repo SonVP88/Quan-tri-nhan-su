@@ -263,7 +263,7 @@ public class EmployeeService : IEmployeeService
             employee.DependentsJson,
             employee.OnboardingChecklistJson,
             employee.FacePhotoUrl,
-            !string.IsNullOrWhiteSpace(employee.FaceDescriptorJson),
+            FaceTemplates.IsRegistered(employee.FaceDescriptorJson),
             hideSensitive ? null : employee.TaxCode,
             employee.SocialInsuranceNo,
             employee.DependentCount,
@@ -743,13 +743,27 @@ public class EmployeeService : IEmployeeService
         if (!isPrivileged && _currentUser.EmployeeId != id)
             throw new ForbiddenException("Bạn chỉ có thể đăng ký khuôn mặt cho chính mình.");
 
-        if (request.FaceDescriptor is null || request.FaceDescriptor.Length != 128)
-            throw new AppException("Dữ liệu đặc trưng khuôn mặt không hợp lệ. Vui lòng chụp lại ảnh khuôn mặt.");
+        var angles = request.FaceDescriptors;
+        if (angles is null || angles.Length < FaceTemplates.RequiredAngles || !angles.All(FaceTemplates.IsValid) || string.IsNullOrWhiteSpace(request.PhotoBase64))
+            throw new AppException("Cần chụp đủ các góc nhìn thẳng, quay trái và quay phải. Vui lòng chụp lại.");
+        if (angles.Skip(1).Any(a => FaceTemplates.Distance(angles[0], a) > FaceTemplates.SamePersonDistance))
+            throw new AppException("Các góc chụp không khớp là cùng một người. Vui lòng chụp lại.");
 
         var employee = await _dbContext.Employees.FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
             ?? throw new NotFoundException($"Không tìm thấy nhân viên mã {id}.");
 
-        if (!string.IsNullOrWhiteSpace(request.PhotoBase64) && _env is not null)
+        var others = await _dbContext.Employees.AsNoTracking()
+            .Where(e => e.Id != id && e.FaceDescriptorJson != null)
+            .Select(e => new { e.FullName, e.EmployeeCode, e.FaceDescriptorJson })
+            .ToListAsync(cancellationToken);
+        var duplicate = others.FirstOrDefault(o => FaceTemplates.Parse(o.FaceDescriptorJson)
+            .Any(t => FaceTemplates.Distance(angles[0], t) < FaceTemplates.DuplicateDistance));
+        if (duplicate is not null)
+            throw new AppException(isPrivileged
+                ? $"Khuôn mặt này trùng với {duplicate.FullName} ({duplicate.EmployeeCode})."
+                : "Khuôn mặt này trùng với một nhân viên khác. Vui lòng liên hệ bộ phận Nhân sự.");
+
+        if (_env is not null)
         {
             var raw = request.PhotoBase64.Contains(',') ? request.PhotoBase64.Split(',')[1] : request.PhotoBase64;
             var bytes = Convert.FromBase64String(raw);
@@ -761,7 +775,7 @@ public class EmployeeService : IEmployeeService
             employee.FacePhotoUrl = $"/uploads/faces/{fileName}";
         }
 
-        employee.FaceDescriptorJson = JsonSerializer.Serialize(request.FaceDescriptor);
+        employee.FaceDescriptorJson = JsonSerializer.Serialize(angles);
         employee.UpdatedAt = DateTime.UtcNow;
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -798,7 +812,7 @@ public class EmployeeService : IEmployeeService
             ?? throw new NotFoundException("Không tìm thấy hồ sơ nhân viên.");
 
         return new FaceRegistrationStatusDto(
-            !string.IsNullOrWhiteSpace(employee.FaceDescriptorJson),
+            FaceTemplates.IsRegistered(employee.FaceDescriptorJson),
             employee.FacePhotoUrl);
     }
 

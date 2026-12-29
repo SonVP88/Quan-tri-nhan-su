@@ -73,8 +73,12 @@ public record MyTimesheetDayDto(
     bool IsEmploymentDay,
     string? HolidayName,
     bool HasPendingExplanation,
-    AttendanceCorrectionDto? Correction = null
+    AttendanceCorrectionDto? Correction = null,
+    IReadOnlyList<LateEarlyPermitDto>? Permits = null
 );
+
+/// <summary>Đơn xin đi muộn/về sớm của một ngày. Minutes là mức được duyệt, hoặc mức đang xin nếu chưa duyệt.</summary>
+public record LateEarlyPermitDto(string RequestCode, string SubType, int Minutes, bool IsApproved);
 
 /// <summary>Giờ chấm công ban đầu của ngày đã được duyệt sửa công (giờ vào/ra để trống nếu hôm đó không chấm công).</summary>
 public record AttendanceCorrectionDto(
@@ -127,7 +131,8 @@ public record AttendanceDayDetailDto(
     AttendanceLogDto? Log,
     IReadOnlyList<AttendancePunchDto> Punches,
     AttendanceCorrectionDto? Correction,
-    bool HasPendingCorrection
+    bool HasPendingCorrection,
+    IReadOnlyList<LateEarlyPermitDto>? Permits = null
 );
 
 public record OfficeLocationDto(

@@ -1,6 +1,6 @@
 import { AvatarEditorComponent } from '../../shared/components/avatar-editor/avatar-editor.component';
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
@@ -21,7 +21,7 @@ import {
 } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
-import { FaceVerificationService } from '../../core/services/face-verification.service';
+import { FaceCapture, FaceCaptureComponent } from '../../shared/components/face-capture/face-capture.component';
 import { ChatSignalRService } from '../../core/services/chat-signalr.service';
 import { EmployeeDependentItem, EmployeeTaxProfileItem, TaxPolicyService } from '../../core/services/tax-policy.service';
 import { ToastService } from '../../core/services/toast.service';
@@ -54,6 +54,7 @@ interface ChecklistRow {
   selector: 'app-employee-detail',
   standalone: true,
   imports: [
+    FaceCaptureComponent,
     AvatarEditorComponent,
     LarkTabsComponent,
     StatusTranslatePipe,
@@ -625,25 +626,13 @@ interface ChecklistRow {
         (closed)="closeFaceCapture()"
       >
         <div class="space-y-4 text-[13px]">
-          @if (faceCaptureError()) {
-            <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">{{ faceCaptureError() }}</div>
+          @if (showFaceCaptureModal()) {
+            <app-face-capture mode="register" [error]="faceCaptureError()" (retry)="faceCaptureError.set(null)" (captured)="saveEmployeeFace($event)"></app-face-capture>
           }
-          <div class="relative mx-auto w-full max-w-[380px] aspect-[4/3] rounded-[10px] overflow-hidden bg-black border border-lark-border">
-            <video #employeeFaceVideo autoplay muted playsinline class="w-full h-full object-cover"></video>
-            <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <div class="w-44 h-56 rounded-full border-2 border-dashed border-white/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"></div>
-            </div>
-          </div>
-          <p class="text-center text-[12px] text-lark-subtext">
-            Chụp trực tiếp qua máy ảnh, không hỗ trợ tải ảnh lên. Giữ 1 khuôn mặt chính giữa khung hình.
-          </p>
+          <p class="text-center text-[12px] text-lark-subtext">Ảnh được chụp trực tiếp qua máy ảnh, không hỗ trợ tải ảnh lên.</p>
         </div>
         <div modal-footer class="px-5 py-3 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
           <lark-button variant="secondary" (click)="closeFaceCapture()">Hủy</lark-button>
-          <lark-button variant="primary" [loading]="faceCaptureSaving()" (click)="captureEmployeeFace()">
-            <lucide-icon [img]="CameraIcon" class="w-4 h-4"></lucide-icon>
-            Chụp &amp; Lưu
-          </lark-button>
         </div>
       </lark-modal>
 
@@ -775,13 +764,12 @@ interface ChecklistRow {
     </div>
   `
 })
-export class EmployeeDetailComponent implements OnInit, OnDestroy {
+export class EmployeeDetailComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly coreHrService = inject(CoreHrService);
   private readonly taxPolicyService = inject(TaxPolicyService);
   private readonly authService = inject(AuthService);
-  private readonly faceService = inject(FaceVerificationService);
   private readonly chatSignalRService = inject(ChatSignalRService);
   private readonly toastService = inject(ToastService);
   private readonly selfService = inject(SelfServiceService);
@@ -877,13 +865,10 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
 
   readonly showAssetModal = signal(false);
   readonly showFaceCaptureModal = signal(false);
-  readonly faceCaptureSaving = signal(false);
   readonly faceCaptureError = signal<string | null>(null);
   readonly faceCaptureTitle = computed(() =>
     this.employee()?.hasRegisteredFace ? 'Cập nhật khuôn mặt' : 'Đăng ký khuôn mặt'
   );
-  @ViewChild('employeeFaceVideo') employeeFaceVideoRef?: ElementRef<HTMLVideoElement>;
-  private faceStream: MediaStream | null = null;
   readonly unreturnedAssetsCount = computed(() =>
     (this.employee()?.assets ?? []).filter((a) => a.status === 'Assigned').length
   );
@@ -1056,63 +1041,28 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
     });
   }
 
-  async openFaceCapture(): Promise<void> {
+  openFaceCapture(): void {
     this.faceCaptureError.set(null);
-    this.faceCaptureSaving.set(false);
     this.showFaceCaptureModal.set(true);
-    try {
-      this.faceStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 480, height: 360 } });
-      setTimeout(() => {
-        if (this.employeeFaceVideoRef?.nativeElement && this.faceStream) {
-          this.employeeFaceVideoRef.nativeElement.srcObject = this.faceStream;
-        }
-      });
-    } catch {
-      this.faceCaptureError.set('Không thể mở máy ảnh. Vui lòng cấp quyền máy ảnh cho trình duyệt.');
-    }
   }
 
   closeFaceCapture(): void {
-    this.stopFaceStream();
     this.showFaceCaptureModal.set(false);
   }
 
-  private stopFaceStream(): void {
-    this.faceStream?.getTracks().forEach((t) => t.stop());
-    this.faceStream = null;
-  }
-
-  ngOnDestroy(): void {
-    this.stopFaceStream();
-  }
-
-  async captureEmployeeFace(): Promise<void> {
+  saveEmployeeFace(face: FaceCapture): void {
     const empId = this.employee()?.id;
-    const video = this.employeeFaceVideoRef?.nativeElement;
-    if (!empId || !video) return;
-
-    this.faceCaptureSaving.set(true);
-    this.faceCaptureError.set(null);
-    try {
-      const result = await this.faceService.extractFromVideo(video);
-      this.coreHrService.registerFace(empId, result.photoBase64, result.descriptor).subscribe({
-        next: (res) => {
-          this.faceCaptureSaving.set(false);
-          if (res.success) {
-            this.employee.set(res.data);
-            this.closeFaceCapture();
-            this.toastService.show('Thành công', res.message, 'success');
-          }
-        },
-        error: (err) => {
-          this.faceCaptureSaving.set(false);
-          this.faceCaptureError.set(err?.error?.message || 'Không thể lưu khuôn mặt.');
+    if (!empId) return;
+    this.coreHrService.registerFace(empId, face.photoBase64, face.descriptors).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.employee.set(res.data);
+          this.closeFaceCapture();
+          this.toastService.show('Thành công', res.message, 'success');
         }
-      });
-    } catch (err: unknown) {
-      this.faceCaptureSaving.set(false);
-      this.faceCaptureError.set(err instanceof Error ? err.message : 'Không thể nhận diện khuôn mặt.');
-    }
+      },
+      error: (err) => this.faceCaptureError.set(err?.error?.message || 'Không thể lưu khuôn mặt.')
+    });
   }
 
   toggleChecklistItem(itemId: string): void {

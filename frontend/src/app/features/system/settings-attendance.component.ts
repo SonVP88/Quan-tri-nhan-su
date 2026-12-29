@@ -29,7 +29,7 @@ const MONTH_ENDS = ['01-31', '02-29', '03-31', '04-30', '05-31', '06-30', '07-31
               </label>
               <label class="inline-flex items-center gap-2 font-medium cursor-pointer block">
                 <input type="checkbox" [(ngModel)]="host.attendance.requireLivenessCheck" (change)="host.markDirty()" class="rounded border-lark-border text-lark-primary" />
-                Bật kiểm tra người thật (chớp mắt)
+                Bật kiểm tra người thật (một động tác ngẫu nhiên)
               </label>
               <div>
                 <div class="flex justify-between text-[12px] text-lark-subtext mb-1">

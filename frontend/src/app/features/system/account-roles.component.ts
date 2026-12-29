@@ -37,7 +37,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkSkele
         <lark-skeleton [rows]="6"></lark-skeleton>
       } @else {
         <div class="overflow-x-auto border border-lark-border rounded-[8px]">
-          <table class="w-full min-w-[640px] text-left border-collapse">
+          <table class="card-table w-full md:min-w-[640px] text-left border-collapse">
             <thead class="bg-lark-canvas/60 text-lark-subtext text-[12px]">
               <tr>
                 <th class="py-2.5 px-3">Người dùng</th>
@@ -49,12 +49,12 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkSkele
             <tbody class="divide-y divide-lark-border">
               @for (a of filtered(); track a.userId) {
                 <tr>
-                  <td class="py-2.5 px-3">
+                  <td class="card-title py-2.5 px-3">
                     <div class="font-medium text-lark-text">{{ a.fullName }}</div>
                     <div class="text-[12px] text-lark-muted">{{ a.employeeCode }} · {{ a.email }}</div>
                   </td>
-                  <td class="py-2.5 px-3 text-lark-subtext">{{ a.departmentName }}<br />{{ a.positionName }}</td>
-                  <td class="py-2.5 px-3">
+                  <td data-label="Phòng ban, chức danh" class="py-2.5 px-3 text-lark-subtext">{{ a.departmentName }}<br />{{ a.positionName }}</td>
+                  <td data-label="Vai trò" class="py-2.5 px-3">
                     <div class="flex flex-wrap gap-1.5">
                       @for (name of a.roleNames; track name) { <lark-badge variant="info">{{ name }}</lark-badge> }
                       @if (a.isManager) { <lark-badge variant="success">Quản lý</lark-badge> }
@@ -62,7 +62,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkSkele
                       @if (!a.isActive) { <lark-badge variant="danger">Đã khóa</lark-badge> }
                     </div>
                   </td>
-                  <td class="py-2.5 px-3 text-right">
+                  <td class="card-full py-2.5 px-3 text-right">
                     @if (a.canEdit) {
                       <button type="button" (click)="edit(a)" class="font-medium text-lark-primary hover:underline whitespace-nowrap" [attr.aria-label]="'Đổi vai trò của ' + a.fullName">Đổi vai trò</button>
                     }

@@ -40,7 +40,7 @@ interface WorkShiftItem {
       <lark-page-header heading="Ca làm việc và quỹ phép" description="Thiết lập ca, văn phòng, nhóm chấm công và quỹ phép của cả công ty"></lark-page-header>
 
       <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
-        <div class="px-5 border-b border-lark-border flex flex-col-reverse md:flex-row md:items-center justify-between gap-x-4">
+        <div class="px-5 pt-3 md:pt-0 border-b border-lark-border flex flex-col-reverse md:flex-row gap-y-1 md:items-center justify-between gap-x-4">
           <lark-tabs [tabs]="settingTabs" [active]="activeTab()" (activeChange)="openTab($event)"></lark-tabs>
 
           @if (activeTab() === 'shifts' && canManage()) {

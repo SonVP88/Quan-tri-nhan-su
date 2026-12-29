@@ -32,6 +32,7 @@ import { ApprovalFormFieldRule } from '../../core/services/admin-settings.servic
 import { ToastService } from '../../core/services/toast.service';
 import { LarkButtonComponent, LarkDrawerComponent, LarkModalComponent } from '../../shared/lark-ui';
 import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
+import { ApprovalRequestItem, ExpenseLineItem } from '../../core/models/approval.model';
 import type { ApprovalsComponent } from './approvals.component';
 import { ApprovalTemplate } from './approvals.shared';
 
@@ -402,14 +403,40 @@ import { ApprovalTemplate } from './approvals.shared';
               </div>
             } @else {
               <div>
-                <label class="block font-medium mb-1">Ngày dự kiến hoàn ứng</label>
-                <input type="date" [(ngModel)]="host.form.expectedDate" class="w-full px-3 border border-lark-border" />
+                <label class="block font-medium mb-1">Hạn hoàn ứng *</label>
+                <input type="date" [min]="todayText" [(ngModel)]="host.form.expectedDate" class="w-full px-3 border border-lark-border" />
               </div>
             }
             <div>
               <label class="block font-medium mb-1">Số tiền (VNĐ) *</label>
               <input type="number" [(ngModel)]="host.form.totalAmount" (input)="host.refreshPreviewFlow()" min="1000" class="w-full px-3 border border-lark-border font-semibold" />
             </div>
+          </div>
+        }
+
+        <!-- Hoàn ứng: chọn khoản tạm ứng cần quyết toán -->
+        @if (host.form.requestType === 'Reimbursement' && host.myOpenAdvances().length > 0) {
+          <div class="space-y-2">
+            <label for="advance-select" class="block font-medium">Khoản tạm ứng cần hoàn</label>
+            <select id="advance-select" [(ngModel)]="host.form.advanceRequestId" class="w-full px-3 border border-lark-border">
+              <option [ngValue]="null">Không có tạm ứng, tôi đã tự chi trước</option>
+              @for (adv of host.myOpenAdvances(); track adv.id) {
+                <option [ngValue]="adv.id">{{ adv.title }} – {{ adv.totalAmount | number:'1.0-0' }} ₫</option>
+              }
+            </select>
+            @if (selectedAdvance(); as adv) {
+              <div data-testid="settle-preview" class="p-3 rounded-[8px] border border-lark-border bg-lark-canvas/40 grid grid-cols-3 gap-3 text-[13px]">
+                <div><div class="text-[12px] text-lark-subtext">Đã tạm ứng</div><div class="font-semibold tabular-nums">{{ adv.totalAmount | number:'1.0-0' }} ₫</div></div>
+                <div><div class="text-[12px] text-lark-subtext">Thực chi</div><div class="font-semibold tabular-nums">{{ host.form.totalAmount | number:'1.0-0' }} ₫</div></div>
+                <div>
+                  <div class="text-[12px] text-lark-subtext">{{ settleNet(adv) > 0 ? 'Công ty chi thêm' : settleNet(adv) < 0 ? 'Bạn trả lại' : 'Chênh lệch' }}</div>
+                  <div class="font-semibold tabular-nums" [ngClass]="settleNet(adv) < 0 ? 'text-lark-warning' : 'text-lark-text'">{{ abs(settleNet(adv)) | number:'1.0-0' }} ₫</div>
+                </div>
+              </div>
+              @if (!(host.form.totalAmount > 0)) {
+                <p class="text-[12px] text-lark-subtext">Không dùng đến tiền tạm ứng thì để trống bảng kê, bạn sẽ trả lại toàn bộ.</p>
+              }
+            }
           </div>
         }
 
@@ -428,7 +455,7 @@ import { ApprovalTemplate } from './approvals.shared';
               </button>
             </div>
             <div class="border border-lark-border rounded-[8px] overflow-hidden">
-              <table class="w-full text-left border-collapse text-[13px]">
+              <table class="card-table w-full text-left border-collapse text-[13px]">
                 <thead>
                   <tr class="bg-lark-canvas border-b border-lark-border text-lark-subtext">
                     <th class="py-2 px-2.5">Mô tả</th>
@@ -441,19 +468,19 @@ import { ApprovalTemplate } from './approvals.shared';
                 <tbody class="divide-y divide-lark-border">
                   @for (row of host.form.items; track $index) {
                     <tr>
-                      <td class="p-1.5">
+                      <td class="p-1.5" data-label="Mô tả">
                         <input [(ngModel)]="row.description" placeholder="Tên chi phí / thiết bị" class="w-full h-[32px] px-2 border border-lark-border rounded text-[13px]" />
                       </td>
-                      <td class="p-1.5">
+                      <td class="p-1.5" data-label="Số lượng">
                         <input type="number" [(ngModel)]="row.quantity" (input)="host.recalculateExpenseTotal()" min="1" class="w-full h-[32px] px-2 border border-lark-border rounded text-right text-[13px]" />
                       </td>
-                      <td class="p-1.5">
+                      <td class="p-1.5" data-label="Đơn giá">
                         <input type="number" [(ngModel)]="row.unitPrice" (input)="host.recalculateExpenseTotal()" min="0" class="w-full h-[32px] px-2 border border-lark-border rounded text-right text-[13px]" />
                       </td>
-                      <td class="p-1.5 text-right font-medium tabular-nums">{{ row.amount | number:'1.0-0' }} ₫</td>
+                      <td class="p-1.5 text-right font-medium tabular-nums" data-label="Thành tiền">{{ row.amount | number:'1.0-0' }} ₫</td>
                       <td class="p-1.5 text-center">
                         @if (host.form.items.length > 1) {
-                          <button type="button" (click)="removeExpenseRow($index)" class="text-lark-muted hover:text-lark-danger">
+                          <button type="button" (click)="removeExpenseRow($index)" class="text-lark-muted hover:text-lark-danger" aria-label="Xóa dòng">
                             <lucide-icon [img]="TrashIcon" class="w-3.5 h-3.5"></lucide-icon>
                           </button>
                         }
@@ -478,7 +505,7 @@ import { ApprovalTemplate } from './approvals.shared';
 
         <!-- Bank Info for Finance types -->
         @if (host.form.requestType === 'Payment' || host.form.requestType === 'Reimbursement' || host.form.requestType === 'CashAdvance') {
-          <div class="p-3 rounded-[8px] border border-lark-border bg-lark-canvas/30 grid grid-cols-3 gap-2.5">
+          <div class="p-3 rounded-[8px] border border-lark-border bg-lark-canvas/30 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <label class="block text-[12px] font-medium mb-1">Ngân hàng</label>
               <input [(ngModel)]="host.form.bankName" placeholder="Vietcombank" class="w-full px-2.5 border border-lark-border bg-white text-[13px]" />
@@ -776,6 +803,26 @@ export class ApprovalCreateComponent {
     this.host.recalculateLeaveDays();
   }
 
+  readonly todayText = new Date().toLocaleDateString('sv-SE');
+  readonly abs = Math.abs;
+
+  selectedAdvance(): ApprovalRequestItem | null {
+    return this.host.myOpenAdvances().find((a) => a.id === this.host.form.advanceRequestId) ?? null;
+  }
+
+  settleNet(advance: ApprovalRequestItem): number {
+    return (this.host.form.totalAmount || 0) - (advance.totalAmount ?? 0);
+  }
+
+  /** Thanh toán và tạm ứng chỉ nhập tổng tiền, máy chủ cần dưới dạng một dòng chi. */
+  private submitItems(): ExpenseLineItem[] {
+    const { requestType, items, title, totalAmount } = this.host.form;
+    if (requestType === 'Payment' || requestType === 'CashAdvance') {
+      return [{ description: title.trim(), quantity: 1, unitPrice: totalAmount, amount: totalAmount }];
+    }
+    return items.filter((i) => i.description.trim() || Number(i.amount) > 0);
+  }
+
   addExpenseRow(): void {
     this.host.form.items = [...this.host.form.items, { description: '', quantity: 1, unitPrice: 0, amount: 0 }];
   }
@@ -796,8 +843,13 @@ export class ApprovalCreateComponent {
       }
       if (this.host.form.totalDays <= 0) return false;
     }
+    if (this.host.form.requestType === 'Payment' || this.host.form.requestType === 'CashAdvance') {
+      if (!(this.host.form.totalAmount > 0)) return false;
+      if (this.host.form.requestType === 'CashAdvance' && !(this.host.form.expectedDate >= this.todayText)) return false;
+    }
     if (this.host.form.requestType === 'Reimbursement') {
       const hasValidItem = this.host.form.items.some((i) => Number(i.amount) > 0);
+      if (!hasValidItem && this.host.form.advanceRequestId) return true;
       if (!hasValidItem || this.host.form.attachments.length === 0) return false;
     }
     return true;
@@ -851,6 +903,10 @@ export class ApprovalCreateComponent {
   }
 
   submitRequest(): void {
+    if (this.host.form.requestType === 'Reimbursement' && this.host.form.items.some((i) => Number(i.amount) > 0 && !i.description.trim())) {
+      this.host.modalError.set('Vui lòng nhập mô tả cho từng dòng chi.');
+      return;
+    }
     if (!this.host.form.title.trim()) {
       this.host.modalError.set('Vui lòng nhập tiêu đề đơn.');
       return;
@@ -859,6 +915,8 @@ export class ApprovalCreateComponent {
     this.host.modalError.set(null);
     this.approvalService.createRequest({
       ...this.host.form,
+      items: this.submitItems(),
+      advanceRequestId: this.host.form.requestType === 'Reimbursement' ? this.host.form.advanceRequestId : null,
       leaveTypeCode: this.host.form.requestType === 'Leave' ? this.host.form.leaveTypeCode : null,
       leaveStartTime: this.host.form.requestType === 'Leave' && this.host.form.session === 'Hourly' ? this.host.form.leaveStartTime : null,
       leaveEndTime: this.host.form.requestType === 'Leave' && this.host.form.session === 'Hourly' ? this.host.form.leaveEndTime : null,

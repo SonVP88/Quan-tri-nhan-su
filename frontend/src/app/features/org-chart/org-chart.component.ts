@@ -168,10 +168,10 @@ import { LarkAvatarComponent,
                     <h2 class="text-[16px] font-semibold text-lark-text">{{ selectedDepartment()!.departmentName }}</h2>
                     <lark-badge variant="info">{{ selectedDepartment()!.departmentCode }}</lark-badge>
                   </div>
-                  <div class="flex items-center gap-3 mt-2 text-[13px] text-lark-subtext">
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[13px] text-lark-subtext">
                     @if (selectedDepartment()!.managerName) {
                       <div class="flex items-center gap-2">
-                        <span class="w-6 h-6 rounded-full bg-lark-primary text-white text-[12px] font-semibold flex items-center justify-center">
+                        <span class="w-6 h-6 shrink-0 rounded-full bg-lark-primary text-white text-[12px] font-semibold flex items-center justify-center">
                           {{ getInitials(selectedDepartment()!.managerName!) }}
                         </span>
                         <span>Trưởng phòng: <strong class="text-lark-text">{{ selectedDepartment()!.managerName }}</strong></span>
@@ -179,7 +179,7 @@ import { LarkAvatarComponent,
                     } @else {
                       <span>Chưa gán trưởng phòng</span>
                     }
-                    <span>·</span>
+                    <span class="hidden sm:inline">·</span>
                     <span>Tổng nhân sự: <strong class="text-lark-text">{{ selectedDepartment()!.totalEmployeeCount }}</strong></span>
                   </div>
                 </div>

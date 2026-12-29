@@ -100,7 +100,7 @@ public class ApprovalsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _approvalService.MarkPaidAsync(id, request ?? new MarkPaidRequest(null, null), cancellationToken);
-        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã xác nhận chi tiền thành công."));
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, updated.PayloadJson.Contains("\"netAmount\":-") ? "Đã xác nhận thu lại tiền tạm ứng thừa." : "Đã xác nhận chi tiền thành công."));
     }
 
     [HttpGet("finance-summary")]
@@ -169,7 +169,7 @@ public class ApprovalsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _approvalService.ApproveAsync(id, request?.Comment, cancellationToken,
-            new ApprovedAttendanceTimes(request?.ApprovedCheckIn, request?.ApprovedCheckOut));
+            new ApprovedAttendanceTimes(request?.ApprovedCheckIn, request?.ApprovedCheckOut, request?.ApprovedMinutes));
         return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Phê duyệt đơn thành công."));
     }
 

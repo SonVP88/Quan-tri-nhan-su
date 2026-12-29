@@ -86,7 +86,7 @@ import { ConfirmService } from '../../core/services/confirm.service';
           ></lark-empty-state>
         } @else {
           <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse">
+            <table class="card-table w-full text-left border-collapse">
               <thead>
                 <tr class="border-b border-lark-border bg-lark-canvas text-[12px] font-semibold text-lark-subtext">
                   <th class="py-3 px-4">Kỳ lương</th>
@@ -101,7 +101,7 @@ import { ConfirmService } from '../../core/services/confirm.service';
               <tbody class="divide-y divide-lark-border">
                 @for (p of visiblePeriods(); track p.id) {
                   <tr class="h-[56px] hover:bg-[#F7F8FA] transition-colors" [ngClass]="isCurrent(p) ? 'bg-lark-light/40' : ''">
-                    <td class="py-2.5 px-4">
+                    <td class="card-title py-2.5 px-4">
                       <a [routerLink]="['/payroll/periods', p.id]" class="font-semibold text-lark-primary hover:underline">
                         Tháng {{ p.month }}/{{ p.year }}
                       </a>
@@ -113,16 +113,16 @@ import { ConfirmService } from '../../core/services/confirm.service';
                         <a [routerLink]="['/payroll/periods', p.id]" class="text-[12px] font-medium text-lark-danger hover:underline">{{ p.openFeedbackCount }} thắc mắc chờ xử lý</a>
                       }
                     </td>
-                    <td class="py-2.5 px-4 text-lark-subtext">{{ p.startDate | vnDate }} → {{ p.endDate | vnDate }}</td>
-                    <td class="py-2.5 px-4 text-right tabular-nums">{{ p.standardWorkDays }}</td>
-                    <td class="py-2.5 px-4 text-right tabular-nums font-medium">{{ p.payslipCount }}</td>
-                    <td class="py-2.5 px-4 text-right tabular-nums font-semibold text-lark-text">
+                    <td data-label="Thời gian" class="py-2.5 px-4 text-lark-subtext">{{ p.startDate | vnDate }} → {{ p.endDate | vnDate }}</td>
+                    <td data-label="Công chuẩn" class="py-2.5 px-4 text-right tabular-nums">{{ p.standardWorkDays }}</td>
+                    <td data-label="Số nhân viên" class="py-2.5 px-4 text-right tabular-nums font-medium">{{ p.payslipCount }}</td>
+                    <td data-label="Tổng quỹ lương" class="py-2.5 px-4 text-right tabular-nums font-semibold text-lark-text">
                       {{ p.totalNetSalary | number:'1.0-0' }} ₫
                     </td>
-                    <td class="py-2.5 px-4">
+                    <td data-label="Trạng thái" class="py-2.5 px-4">
                       <lark-badge [variant]="statusVariant(p.status)">{{ statusLabel(p.status) }}</lark-badge>
                     </td>
-                    <td class="py-2.5 px-4 text-right">
+                    <td class="card-full py-2.5 px-4 text-right">
                       <div class="inline-flex items-center gap-1.5">
                         @if (canManagePayroll() && p.status === 'Calculated') {
                           <button
