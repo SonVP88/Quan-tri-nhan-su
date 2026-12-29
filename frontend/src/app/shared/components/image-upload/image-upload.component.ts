@@ -35,9 +35,9 @@ const TYPES = ['image/png', 'image/jpeg', 'image/webp'];
           }
         </div>
         @if (error()) {
-          <p role="alert" class="text-[12.5px] text-lark-danger">{{ error() }}</p>
+          <p role="alert" class="text-[13px] text-lark-danger">{{ error() }}</p>
         } @else {
-          <p class="text-[12.5px] text-lark-muted">PNG, JPG hoặc WEBP, tối đa 2 MB.</p>
+          <p class="text-[13px] text-lark-muted">PNG, JPG hoặc WEBP, tối đa 2 MB.</p>
         }
       </div>
     </div>

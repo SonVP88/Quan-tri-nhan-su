@@ -764,5 +764,16 @@ public class QTNSHRMDbContext : DbContext
             e.HasIndex(x => new { x.EmployeeId, x.EffectiveDate });
             e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        // Đảm bảo mọi cột decimal chưa khai báo precision tường minh đều có chuẩn decimal(18,2) để tránh cảnh báo EF Core & mất số thập phân.
+        foreach (var property in modelBuilder.Model.GetEntityTypes()
+                     .SelectMany(t => t.GetProperties())
+                     .Where(p => (p.ClrType == typeof(decimal) || p.ClrType == typeof(decimal?))
+                                 && p.GetColumnType() == null
+                                 && p.GetPrecision() == null))
+        {
+            property.SetPrecision(18);
+            property.SetScale(2);
+        }
     }
 }

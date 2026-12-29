@@ -13,6 +13,7 @@ namespace QTNSHRM.Services;
 public interface IHrAutomationService
 {
     Task ApplyApprovedResignationAsync(ApprovalRequest request, int? actorUserId, CancellationToken ct = default);
+    Task StartOffboardingAsync(int employeeId, DateOnly lastDay, string eventType, string historyNote, int? actorUserId, string? handoverNote = null, CancellationToken ct = default);
     Task CancelResignationAsync(ApprovalRequest request, int? actorUserId, CancellationToken ct = default);
     Task<int> ProcessDueResignationsAsync(CancellationToken ct = default);
     Task<int> CloseOverdueContractsAsync(CancellationToken ct = default);
@@ -59,8 +60,14 @@ public class HrAutomationService : IHrAutomationService
     public async Task ApplyApprovedResignationAsync(ApprovalRequest request, int? actorUserId, CancellationToken ct = default)
     {
         if (!TryGetLastWorkingDate(request, out var lastDay, out var handoverNote)) return;
+        await StartOffboardingAsync(request.RequesterId, lastDay, "ResignationApproved",
+            $"Đơn nghỉ việc {request.RequestCode} được duyệt, ngày làm việc cuối {lastDay:dd/MM/yyyy}", actorUserId, handoverNote, ct);
+    }
 
-        var emp = await _db.Employees.FirstAsync(e => e.Id == request.RequesterId, ct);
+    /// <summary>Ghi ngày làm việc cuối, tạo việc bàn giao và báo Nhân sự, Lương. Dùng chung cho đơn nghỉ việc và thử việc không đạt.</summary>
+    public async Task StartOffboardingAsync(int employeeId, DateOnly lastDay, string eventType, string historyNote, int? actorUserId, string? handoverNote = null, CancellationToken ct = default)
+    {
+        var emp = await _db.Employees.FirstAsync(e => e.Id == employeeId, ct);
         if (emp.Status == "Resigned") return;
 
         var previous = emp.TerminationDate;
@@ -69,11 +76,11 @@ public class HrAutomationService : IHrAutomationService
         _db.EmployeeHistories.Add(new EmployeeHistory
         {
             EmployeeId = emp.Id,
-            EventType = "ResignationApproved",
+            EventType = eventType,
             EffectiveDate = lastDay,
             OldValueJson = JsonSerializer.Serialize(new { TerminationDate = previous }),
             NewValueJson = JsonSerializer.Serialize(new { emp.TerminationDate }),
-            Note = $"Đơn nghỉ việc {request.RequestCode} được duyệt, ngày làm việc cuối {lastDay:dd/MM/yyyy}",
+            Note = historyNote,
             CreatedBy = actorUserId,
             CreatedAt = DateTime.UtcNow
         });

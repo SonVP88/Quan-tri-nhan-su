@@ -22,8 +22,8 @@ interface CalendarDay {
     <section class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden" data-testid="leave-calendar">
       <div class="px-5 py-3.5 border-b border-lark-border flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-[15px] font-semibold text-lark-text">Lịch nghỉ của nhóm</h2>
-          <p class="text-[12.5px] text-lark-subtext">Ngày cuối tuần và ngày lễ không tính vào số ngày nghỉ.</p>
+          <h2 class="text-[16px] font-semibold text-lark-text">Lịch nghỉ của nhóm</h2>
+          <p class="text-[13px] text-lark-subtext">Ngày cuối tuần và ngày lễ không tính vào số ngày nghỉ.</p>
         </div>
         <div class="inline-flex items-center h-[36px] rounded-[6px] border border-lark-border overflow-hidden">
           <button type="button" (click)="shift(-1)" aria-label="Tháng trước" class="w-9 h-full flex items-center justify-center hover:bg-lark-rowHover">
@@ -69,7 +69,7 @@ interface CalendarDay {
         <div class="md:hidden divide-y divide-lark-border">
           @for (d of busyDays(); track d.iso) {
             <div class="px-4 py-3 flex gap-3">
-              <div class="w-10 shrink-0 text-center"><div class="text-[17px] font-semibold">{{ d.day }}</div><div class="text-[12px] text-lark-muted">Th{{ month() }}</div></div>
+              <div class="w-10 shrink-0 text-center"><div class="text-[18px] font-semibold">{{ d.day }}</div><div class="text-[12px] text-lark-muted">Th{{ month() }}</div></div>
               <div class="min-w-0 flex-1 space-y-1">
                 @if (d.holiday) { <div class="text-[13px] text-lark-danger">{{ d.holiday }}</div> }
                 @for (p of d.people; track $index) { <div class="px-2 py-1 rounded-[4px] text-[13px]" [class]="chip(p)">{{ describe(p) }}</div> }
@@ -81,7 +81,7 @@ interface CalendarDay {
         @if (!loading() && items().length === 0) {
           <div class="px-5 py-3 text-[13px] text-lark-subtext" data-testid="calendar-empty">Không có ai nghỉ trong tháng này.</div>
         }
-        <div class="px-5 py-3 flex flex-wrap gap-4 text-[12.5px] text-lark-subtext">
+        <div class="px-5 py-3 flex flex-wrap gap-4 text-[13px] text-lark-subtext">
           <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-[3px] bg-lark-successBg border border-lark-success/40"></span>Đã duyệt</span>
           <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded-[3px] bg-lark-warningBg border border-lark-warning/40"></span>Chờ duyệt</span>
         </div>

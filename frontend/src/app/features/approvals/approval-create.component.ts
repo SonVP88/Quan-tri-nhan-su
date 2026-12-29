@@ -1,3 +1,4 @@
+import { ApprovalFlowComponent } from '../../shared/components/approval-flow/approval-flow.component';
 import { CommonModule } from '@angular/common';
 import { Component, computed, inject, signal, Input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -39,6 +40,7 @@ import { ApprovalTemplate } from './approvals.shared';
   selector: 'app-approval-create',
   standalone: true,
   imports: [
+    ApprovalFlowComponent,
     StatusTranslatePipe,
     CommonModule,
     FormsModule,
@@ -57,20 +59,30 @@ import { ApprovalTemplate } from './approvals.shared';
       (closed)="host.showTemplateGallery.set(false)"
     >
       <div class="space-y-4">
-        <div class="relative">
-          <lucide-icon [img]="SearchIcon" class="w-4 h-4 text-lark-muted absolute left-3 top-1/2 -translate-y-1/2"></lucide-icon>
+        <div class="lark-search-box flex items-center gap-2 h-[36px] px-3 border border-lark-border bg-white rounded-[6px] focus-within:border-lark-primary transition-colors">
+          <lucide-icon [img]="SearchIcon" class="w-4 h-4 text-lark-muted shrink-0"></lucide-icon>
           <input
             type="text"
             [(ngModel)]="host.templateSearch"
             placeholder="Tìm nhanh mẫu đơn (Nghỉ phép, Hoàn ứng, Thanh toán, Mua sắm...)"
-            class="w-full h-[36px] pl-9 pr-3 border border-lark-border rounded-[6px] text-[13px]"
+            class="lark-search-input flex-1 min-w-0 !h-full !border-0 !bg-transparent !p-0 text-[13px] text-lark-text placeholder:text-lark-muted focus:outline-none"
           />
+          @if (host.templateSearch) {
+            <button
+              type="button"
+              (click)="host.templateSearch = ''"
+              class="text-lark-muted hover:text-lark-text shrink-0 p-0.5 rounded"
+              aria-label="Xóa tìm kiếm"
+            >
+              <lucide-icon [img]="XIcon" class="w-3.5 h-3.5"></lucide-icon>
+            </button>
+          }
         </div>
 
         <div class="max-h-[60vh] overflow-y-auto space-y-5 pr-1">
           @for (group of filteredTemplateGroups(); track group.category) {
             <div>
-              <div class="text-[11.5px] font-semibold uppercase tracking-wider text-lark-muted mb-2.5">{{ group.label }}</div>
+              <div class="text-[12px] font-semibold uppercase tracking-wider text-lark-muted mb-2.5">{{ group.label }}</div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 @for (tpl of group.items; track tpl.type) {
                   <button
@@ -83,7 +95,7 @@ import { ApprovalTemplate } from './approvals.shared';
                     </span>
                     <div class="min-w-0">
                       <div class="text-[13px] font-semibold text-lark-text">{{ tpl.title }}</div>
-                      <div class="text-[11.5px] text-lark-subtext mt-0.5 line-clamp-1">{{ tpl.desc }}</div>
+                      <div class="text-[12px] text-lark-subtext mt-0.5 line-clamp-1">{{ tpl.desc }}</div>
                     </div>
                   </button>
                 }
@@ -104,11 +116,11 @@ import { ApprovalTemplate } from './approvals.shared';
     >
       <div class="space-y-4 text-[13px]">
         @if (host.modalError()) {
-          <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12.5px]">{{ host.modalError() }}</div>
+          <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">{{ host.modalError() }}</div>
         }
 
         @if (host.form.requestType === 'Leave' && annualBalance()) {
-          <div class="p-3 rounded-[6px] bg-lark-infoBg text-lark-primary flex items-center gap-2 text-[12.5px]">
+          <div class="p-3 rounded-[6px] bg-lark-infoBg text-lark-primary flex items-center gap-2 text-[13px]">
             <lucide-icon [img]="InfoIcon" class="w-4 h-4 shrink-0"></lucide-icon>
             <span>Số phép năm còn lại của bạn: <strong>{{ annualBalance()!.remainingDays }} ngày</strong></span>
           </div>
@@ -124,11 +136,11 @@ import { ApprovalTemplate } from './approvals.shared';
           <div class="space-y-3">
             @if (host.attendanceLeaveContext(); as ctx) {
               @if (ctx.blockReason || ctx.allowedSessions.length === 0) {
-                <div class="p-3 rounded-[6px] bg-red-50 border border-red-200 text-red-700 text-[12.5px] font-medium">
+                <div class="p-3 rounded-[6px] bg-red-50 border border-red-200 text-red-700 text-[13px] font-medium">
                   {{ ctx.blockReason || ('SMART_LEAVE.FULL_ATTENDANCE_BANNER' | translate) }}
                 </div>
               } @else if (ctx.hasCheckedIn && !ctx.hasCheckedOut && !ctx.allowedSessions.includes('FullDay')) {
-                <div class="p-3 rounded-[6px] bg-[#EBF2FF] border border-lark-primary/30 text-lark-primary text-[12.5px]">
+                <div class="p-3 rounded-[6px] bg-[#EBF2FF] border border-lark-primary/30 text-lark-primary text-[13px]">
                   {{ 'SMART_LEAVE.CHECKED_IN_MORNING_BANNER' | translate:{ date: formatShortDate(host.form.startDate) } }}
                 </div>
               }
@@ -164,7 +176,7 @@ import { ApprovalTemplate } from './approvals.shared';
                   }
                 </select>
                 @if (selectedAvailableLeaveType(); as slt) {
-                  <div class="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11.5px]">
+                  <div class="flex flex-wrap items-center gap-1.5 mt-1.5 text-[12px]">
                     @if (!slt.isPaid) {
                       <span class="px-2 py-0.5 rounded bg-gray-100 text-lark-subtext">{{ 'SMART_LEAVE.UNPAID_TAG' | translate }}</span>
                     }
@@ -205,7 +217,7 @@ import { ApprovalTemplate } from './approvals.shared';
                         type="button"
                         [disabled]="!isSessionAllowed('FullDay')"
                         (click)="selectLeaveSession('FullDay')"
-                        class="px-3 py-1.5 rounded-[6px] border text-[12.5px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        class="px-3 py-1.5 rounded-[6px] border text-[13px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         [ngClass]="host.form.session === 'FullDay' ? 'bg-lark-primary text-white border-lark-primary' : 'bg-white border-lark-border text-lark-text hover:bg-lark-canvas'"
                       >
                         {{ 'SMART_LEAVE.SESSION_FULL' | translate }}
@@ -214,7 +226,7 @@ import { ApprovalTemplate } from './approvals.shared';
                         type="button"
                         [disabled]="!isSessionAllowed('Morning')"
                         (click)="selectLeaveSession('Morning')"
-                        class="px-3 py-1.5 rounded-[6px] border text-[12.5px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        class="px-3 py-1.5 rounded-[6px] border text-[13px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         [ngClass]="host.form.session === 'Morning' ? 'bg-lark-primary text-white border-lark-primary' : 'bg-white border-lark-border text-lark-text hover:bg-lark-canvas'"
                       >
                         {{ 'SMART_LEAVE.SESSION_MORNING' | translate }}
@@ -223,7 +235,7 @@ import { ApprovalTemplate } from './approvals.shared';
                         type="button"
                         [disabled]="!isSessionAllowed('Afternoon')"
                         (click)="selectLeaveSession('Afternoon')"
-                        class="px-3 py-1.5 rounded-[6px] border text-[12.5px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        class="px-3 py-1.5 rounded-[6px] border text-[13px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         [ngClass]="host.form.session === 'Afternoon' ? 'bg-lark-primary text-white border-lark-primary' : 'bg-white border-lark-border text-lark-text hover:bg-lark-canvas'"
                       >
                         {{ 'SMART_LEAVE.SESSION_AFTERNOON' | translate }}
@@ -233,7 +245,7 @@ import { ApprovalTemplate } from './approvals.shared';
                           type="button"
                           [disabled]="!isSessionAllowed('Hourly')"
                           (click)="selectLeaveSession('Hourly')"
-                          class="px-3 py-1.5 rounded-[6px] border text-[12.5px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                          class="px-3 py-1.5 rounded-[6px] border text-[13px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                           [ngClass]="host.form.session === 'Hourly' ? 'bg-lark-primary text-white border-lark-primary' : 'bg-white border-lark-border text-lark-text hover:bg-lark-canvas'"
                         >
                           {{ 'SMART_LEAVE.SESSION_HOURLY' | translate }}
@@ -256,7 +268,7 @@ import { ApprovalTemplate } from './approvals.shared';
               }
 
               @if (host.calculatedLeaveDuration(); as dur) {
-                <div class="col-span-2 p-2.5 rounded-[6px] bg-[#EBF2FF] text-lark-primary text-[12.5px] font-medium">
+                <div class="col-span-2 p-2.5 rounded-[6px] bg-[#EBF2FF] text-lark-primary text-[13px] font-medium">
                   {{ 'SMART_LEAVE.DURATION_SUMMARY' | translate:{
                     days: dur.durationDays,
                     hours: dur.durationHours,
@@ -416,7 +428,7 @@ import { ApprovalTemplate } from './approvals.shared';
               </button>
             </div>
             <div class="border border-lark-border rounded-[8px] overflow-hidden">
-              <table class="w-full text-left border-collapse text-[12.5px]">
+              <table class="w-full text-left border-collapse text-[13px]">
                 <thead>
                   <tr class="bg-lark-canvas border-b border-lark-border text-lark-subtext">
                     <th class="py-2 px-2.5">Mô tả</th>
@@ -430,13 +442,13 @@ import { ApprovalTemplate } from './approvals.shared';
                   @for (row of host.form.items; track $index) {
                     <tr>
                       <td class="p-1.5">
-                        <input [(ngModel)]="row.description" placeholder="Tên chi phí / thiết bị" class="w-full h-[32px] px-2 border border-lark-border rounded text-[12.5px]" />
+                        <input [(ngModel)]="row.description" placeholder="Tên chi phí / thiết bị" class="w-full h-[32px] px-2 border border-lark-border rounded text-[13px]" />
                       </td>
                       <td class="p-1.5">
-                        <input type="number" [(ngModel)]="row.quantity" (input)="host.recalculateExpenseTotal()" min="1" class="w-full h-[32px] px-2 border border-lark-border rounded text-right text-[12.5px]" />
+                        <input type="number" [(ngModel)]="row.quantity" (input)="host.recalculateExpenseTotal()" min="1" class="w-full h-[32px] px-2 border border-lark-border rounded text-right text-[13px]" />
                       </td>
                       <td class="p-1.5">
-                        <input type="number" [(ngModel)]="row.unitPrice" (input)="host.recalculateExpenseTotal()" min="0" class="w-full h-[32px] px-2 border border-lark-border rounded text-right text-[12.5px]" />
+                        <input type="number" [(ngModel)]="row.unitPrice" (input)="host.recalculateExpenseTotal()" min="0" class="w-full h-[32px] px-2 border border-lark-border rounded text-right text-[13px]" />
                       </td>
                       <td class="p-1.5 text-right font-medium tabular-nums">{{ row.amount | number:'1.0-0' }} ₫</td>
                       <td class="p-1.5 text-center">
@@ -469,15 +481,15 @@ import { ApprovalTemplate } from './approvals.shared';
           <div class="p-3 rounded-[8px] border border-lark-border bg-lark-canvas/30 grid grid-cols-3 gap-2.5">
             <div>
               <label class="block text-[12px] font-medium mb-1">Ngân hàng</label>
-              <input [(ngModel)]="host.form.bankName" placeholder="Vietcombank" class="w-full px-2.5 border border-lark-border bg-white text-[12.5px]" />
+              <input [(ngModel)]="host.form.bankName" placeholder="Vietcombank" class="w-full px-2.5 border border-lark-border bg-white text-[13px]" />
             </div>
             <div>
               <label class="block text-[12px] font-medium mb-1">Số tài khoản</label>
-              <input [(ngModel)]="host.form.bankAccountNo" placeholder="007100..." class="w-full px-2.5 border border-lark-border bg-white text-[12.5px]" />
+              <input [(ngModel)]="host.form.bankAccountNo" placeholder="007100..." class="w-full px-2.5 border border-lark-border bg-white text-[13px]" />
             </div>
             <div>
               <label class="block text-[12px] font-medium mb-1">Chủ tài khoản</label>
-              <input [(ngModel)]="host.form.accountHolder" placeholder="NGUYEN VAN A" class="w-full px-2.5 border border-lark-border bg-white text-[12.5px]" />
+              <input [(ngModel)]="host.form.accountHolder" placeholder="NGUYEN VAN A" class="w-full px-2.5 border border-lark-border bg-white text-[13px]" />
             </div>
           </div>
         }
@@ -521,17 +533,17 @@ import { ApprovalTemplate } from './approvals.shared';
 
         @if (getCustomFormFields().length > 0) {
           <div class="space-y-3 p-3.5 rounded-[8px] border border-lark-border bg-lark-canvas/30">
-            <div class="text-[12.5px] font-semibold text-lark-text">Thông tin bổ sung</div>
+            <div class="text-[13px] font-semibold text-lark-text">Thông tin bổ sung</div>
             @for (field of getCustomFormFields(); track field.key) {
               <div>
-                <label class="block text-[12.5px] font-medium mb-1">
+                <label class="block text-[13px] font-medium mb-1">
                   {{ field.label || field.key }}
                   @if (field.required) { <span class="text-lark-danger">*</span> }
                 </label>
                 @switch (field.fieldType) {
                   @case ('textarea') {
                     <textarea
-                      [ngModel]="host.form.extraFields[field.key] ?? ''"
+                      [ngModel]="host.form.extraFields[field.key]"
                       (ngModelChange)="setExtraField(field.key, $event)"
                       rows="2"
                       class="w-full p-2.5 border border-lark-border rounded-[6px] text-[13px]"
@@ -539,7 +551,7 @@ import { ApprovalTemplate } from './approvals.shared';
                   }
                   @case ('select') {
                     <select
-                      [ngModel]="host.form.extraFields[field.key] ?? ''"
+                      [ngModel]="host.form.extraFields[field.key]"
                       (ngModelChange)="setExtraField(field.key, $event)"
                       class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] text-[13px] bg-white"
                     >
@@ -563,7 +575,7 @@ import { ApprovalTemplate } from './approvals.shared';
                   @case ('number') {
                     <input
                       type="number"
-                      [ngModel]="host.form.extraFields[field.key] ?? ''"
+                      [ngModel]="host.form.extraFields[field.key]"
                       (ngModelChange)="setExtraField(field.key, $event)"
                       class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] text-[13px]"
                     />
@@ -571,7 +583,7 @@ import { ApprovalTemplate } from './approvals.shared';
                   @case ('date') {
                     <input
                       type="date"
-                      [ngModel]="host.form.extraFields[field.key] ?? ''"
+                      [ngModel]="host.form.extraFields[field.key]"
                       (ngModelChange)="setExtraField(field.key, $event)"
                       class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] text-[13px]"
                     />
@@ -579,7 +591,7 @@ import { ApprovalTemplate } from './approvals.shared';
                   @default {
                     <input
                       type="text"
-                      [ngModel]="host.form.extraFields[field.key] ?? ''"
+                      [ngModel]="host.form.extraFields[field.key]"
                       (ngModelChange)="setExtraField(field.key, $event)"
                       class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] text-[13px]"
                     />
@@ -595,7 +607,7 @@ import { ApprovalTemplate } from './approvals.shared';
           <div class="flex items-center justify-between gap-2">
             <label class="block font-medium">Đính kèm chứng từ / Hóa đơn (PDF, Ảnh, Excel, Word ≤ 10MB)</label>
             @if (host.form.requestType === 'Leave' && host.calculatedLeaveDuration()?.requireDocument) {
-              <span class="text-[11.5px] font-semibold text-lark-danger">
+              <span class="text-[12px] font-semibold text-lark-danger">
                 * {{ 'SMART_LEAVE.DOC_REQUIRED_BADGE' | translate }}
               </span>
             }
@@ -606,7 +618,7 @@ import { ApprovalTemplate } from './approvals.shared';
             class="flex flex-col items-center justify-center gap-1 p-4 rounded-[8px] border border-dashed border-lark-border bg-lark-canvas/40 hover:border-lark-primary cursor-pointer transition-colors"
           >
             <lucide-icon [img]="UploadIcon" class="w-5 h-5 text-lark-primary"></lucide-icon>
-            <span class="text-[12.5px] text-lark-text font-medium">
+            <span class="text-[13px] text-lark-text font-medium">
               {{ uploading() ? 'Đang tải tệp lên...' : 'Kéo thả tệp vào đây hoặc bấm để chọn nhiều tệp' }}
             </span>
             <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx" class="hidden" (change)="onFileSelected($event)" />
@@ -629,25 +641,10 @@ import { ApprovalTemplate } from './approvals.shared';
         <div class="p-3.5 rounded-[8px] border border-lark-border bg-lark-canvas/60 space-y-2">
           <div class="flex items-center gap-1.5 text-[12px] font-semibold text-lark-text">
             <lucide-icon [img]="GitBranchIcon" class="w-3.5 h-3.5 text-lark-primary"></lucide-icon>
-            Xem trước luồng duyệt
+            Đơn này sẽ được duyệt như sau
           </div>
-          @if (host.previewFlow()) {
-            <div class="flex items-center gap-2 text-[12px] text-lark-subtext flex-wrap">
-              @for (step of host.previewFlow()!.steps; track $index; let last = $last) {
-                <span class="px-2.5 py-1 rounded bg-white border border-lark-border font-medium text-lark-text">
-                  Bước {{ step.stepOrder }}: {{ step.approverName }} ({{ step.stepRole | statusTranslate: 'ROLE' }})
-                </span>
-                @if (!last) { <span>→</span> }
-              }
-            </div>
-            @if (host.previewFlow()!.ccUsers.length > 0) {
-              <div class="text-[11.5px] text-lark-muted">
-                Tự động gửi bản sao:
-                @for (cc of host.previewFlow()!.ccUsers; track cc.userId; let last = $last) {
-                  <strong>{{ cc.fullName }}</strong>{{ last ? '' : ', ' }}
-                }
-              </div>
-            }
+          @if (host.previewFlow(); as flow) {
+            <app-approval-flow class="pt-1" requesterName="Bạn" [steps]="flow.steps" [ccNames]="ccNames(flow.ccUsers)" [notes]="flow.notes" data-testid="create-flow"></app-approval-flow>
           } @else {
             <div class="text-[12px] text-lark-muted">Đang tính toán luồng duyệt...</div>
           }
@@ -667,6 +664,10 @@ import { ApprovalTemplate } from './approvals.shared';
 export class ApprovalCreateComponent {
   @Input({ required: true }) host!: ApprovalsComponent;
 
+  ccNames(users: { fullName: string }[]): string[] {
+    return users.map((u) => u.fullName);
+  }
+
   private readonly approvalService = inject(ApprovalService);
   private readonly toastService = inject(ToastService);
   private readonly translate = inject(TranslateService);
@@ -683,7 +684,7 @@ export class ApprovalCreateComponent {
     { type: 'Leave', category: 'Attendance', title: 'Xin nghỉ phép', desc: 'Nghỉ phép năm, nghỉ ốm, nghỉ không lương', icon: CalendarPlus, iconBg: 'bg-blue-50', iconColor: 'text-blue-600' },
     { type: 'OT', category: 'Attendance', title: 'Đăng ký tăng ca', desc: 'Đăng ký làm thêm giờ ngày thường/cuối tuần', icon: Timer, iconBg: 'bg-indigo-50', iconColor: 'text-indigo-600' },
     { type: 'LateEarly', category: 'Attendance', title: 'Đi muộn / Về sớm', desc: 'Xin phép đến muộn hoặc về sớm trong ngày', icon: Clock, iconBg: 'bg-amber-50', iconColor: 'text-amber-600' },
-    { type: 'AttendanceFix', category: 'Attendance', title: 'Giải trình chấm công', desc: 'Bổ sung giờ vào/ra khi quên chấm công', icon: FileCheck2, iconBg: 'bg-sky-50', iconColor: 'text-sky-600' },
+    { type: 'AttendanceFix', category: 'Attendance', title: 'Giải trình chấm công', desc: 'Bổ sung hoặc xin sửa giờ vào/ra khi quên chấm công, đi muộn', icon: FileCheck2, iconBg: 'bg-sky-50', iconColor: 'text-sky-600' },
     { type: 'WFH', category: 'Attendance', title: 'Làm việc từ xa', desc: 'Đăng ký làm việc tại nhà theo ngày', icon: Home, iconBg: 'bg-teal-50', iconColor: 'text-teal-600' },
     { type: 'BusinessTrip', category: 'Attendance', title: 'Đăng ký công tác', desc: 'Lịch trình công tác & dự trù kinh phí', icon: Plane, iconBg: 'bg-cyan-50', iconColor: 'text-cyan-600' },
     { type: 'Payment', category: 'Finance', title: 'Đề nghị thanh toán', desc: 'Thanh toán hóa đơn nhà cung cấp / đối tác', icon: CreditCard, iconBg: 'bg-emerald-50', iconColor: 'text-emerald-600' },

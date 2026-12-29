@@ -48,6 +48,44 @@ export interface MyTimesheetDayItem {
   isEmploymentDay: boolean;
   holidayName?: string | null;
   hasPendingExplanation: boolean;
+  correction?: AttendanceCorrection | null;
+}
+
+/** Giờ chấm công ban đầu của ngày đã được duyệt sửa công. */
+export interface AttendanceCorrection {
+  requestCode: string;
+  originalCheckIn?: string | null;
+  originalCheckOut?: string | null;
+  originalLateMinutes: number;
+  originalEarlyLeaveMins: number;
+  originalCheckInSource?: string | null;
+  originalCheckOutSource?: string | null;
+  approvedAt?: string | null;
+}
+
+export interface AttendancePunchItem {
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
+  checkInSource?: string | null;
+  checkOutSource?: string | null;
+  checkInPhotoUrl?: string | null;
+  checkOutPhotoUrl?: string | null;
+  faceMatchScore?: number | null;
+  checkInIp?: string | null;
+  officeName?: string | null;
+}
+
+export interface AttendanceDayDetail {
+  employeeId: number;
+  workDate: string;
+  shiftName: string;
+  shiftStart: string;
+  shiftEnd: string;
+  graceMinutes: number;
+  log?: AttendanceLogItem | null;
+  punches: AttendancePunchItem[];
+  correction?: AttendanceCorrection | null;
+  hasPendingCorrection: boolean;
 }
 
 export interface AttendanceDayCell {
@@ -62,6 +100,7 @@ export interface AttendanceDayCell {
   faceMatchScore?: number;
   checkInIp?: string;
   wifiLabel?: string;
+  isCorrected?: boolean;
 }
 
 export interface OfficeLocationItem {
@@ -155,6 +194,7 @@ export interface EmployeeAttendanceSummary {
   totalWorkHours: number;
   totalOvertimeHours: number;
   days: AttendanceDayCell[];
+  avatarUrl?: string | null;
 }
 
 export interface AttendanceSummaryResponse {
@@ -313,4 +353,33 @@ export interface CalculateLeaveDurationResponse {
   durationHours: number;
   requireDocument: boolean;
   countMethod: string;
+}
+
+export interface AttendancePeriodSummary {
+  id: number;
+  month: number;
+  year: number;
+  status: 'Open' | 'Confirming' | 'Locked' | string;
+  confirmDeadline?: string | null;
+  lockedAt?: string | null;
+  lockedByName?: string | null;
+  totalActiveEmployees: number;
+  confirmedCount: number;
+  disputedCount: number;
+  pendingCount: number;
+  myConfirmationStatus?: 'Pending' | 'Confirmed' | 'Disputed' | string | null;
+  myDisputeNote?: string | null;
+  /** Đơn nghỉ, làm thêm, sửa công trong tháng còn chờ duyệt. */
+  pendingRequestCount: number;
+}
+
+export interface AttendanceConfirmationItem {
+  employeeId: number;
+  employeeCode: string;
+  fullName: string;
+  avatarUrl?: string | null;
+  departmentName: string;
+  status: 'Pending' | 'Confirmed' | 'Disputed' | string;
+  disputeNote?: string | null;
+  confirmedAt?: string | null;
 }

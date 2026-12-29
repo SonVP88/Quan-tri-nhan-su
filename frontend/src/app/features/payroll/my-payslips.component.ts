@@ -1,62 +1,60 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Download, Eye, EyeOff, LucideAngularModule, MessageSquare, Printer } from 'lucide-angular';
 import { PayrollService } from '../../core/services/payroll.service';
 import { ToastService } from '../../core/services/toast.service';
-import { PayslipFeedbackMessage, PayslipItem } from '../../core/models/payroll.model';
-import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmptyStateComponent, LarkModalComponent, LarkSkeletonComponent } from '../../shared/lark-ui';
+import { PayslipItem } from '../../core/models/payroll.model';
+import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmptyStateComponent, LarkModalComponent, LarkSkeletonComponent, LarkPageHeaderComponent } from '../../shared/lark-ui';
 import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
+import { PayslipFeedbackThreadComponent, feedbackState, readFeedback } from './payslip-feedback-thread.component';
 
 @Component({
   selector: 'app-my-payslips',
   standalone: true,
-  imports: [StatusTranslatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkDrawerComponent, LarkEmptyStateComponent, LarkModalComponent, LarkSkeletonComponent],
+  imports: [LarkPageHeaderComponent, StatusTranslatePipe, PayslipFeedbackThreadComponent, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkDrawerComponent, LarkEmptyStateComponent, LarkModalComponent, LarkSkeletonComponent],
   template: `
     <div class="space-y-5">
       <!-- Header & Controls -->
-      <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 print:hidden">
-        <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Phiếu lương của tôi</h1>
-          <p class="text-[13px] text-lark-subtext mt-0.5">
-            Chi tiết thu nhập, bảo hiểm, thuế TNCN và tải phiếu lương PDF
-          </p>
+      <lark-page-header heading="Phiếu lương của tôi" description="Chi tiết thu nhập, bảo hiểm, thuế TNCN và tải phiếu lương PDF">
+      @if (payslips().length > 0) {
+        <div class="flex flex-wrap items-center gap-2">
+          <select
+            [(ngModel)]="selectedPayslipId"
+            (change)="onSelectPeriod()"
+            class="h-[36px] px-3 border border-lark-border bg-white text-[13px] font-medium"
+          >
+            @for (ps of payslips(); track ps.id) {
+              <option [ngValue]="ps.id">Tháng {{ ps.month }}/{{ ps.year }} ({{ ps.periodCode }})</option>
+            }
+          </select>
+
+          <button
+            type="button"
+            (click)="showAmounts.set(!showAmounts())"
+            class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5"
+            title="Ẩn/Hiện số tiền"
+          >
+            <lucide-icon [img]="showAmounts() ? EyeOffIcon : EyeIcon" class="w-4 h-4"></lucide-icon>
+            {{ showAmounts() ? 'Ẩn số tiền' : 'Hiện số tiền' }}
+          </button>
+
+          <lark-button variant="secondary" (click)="showFeedbackDrawer.set(true)">
+            <lucide-icon [img]="ChatIcon" class="w-4 h-4"></lucide-icon>
+            Thắc mắc phiếu lương
+            @if (stateOf(selectedPayslip()); as state) {
+              <lark-badge [variant]="state.variant">{{ state.label }}</lark-badge>
+            }
+          </lark-button>
+
+          <lark-button variant="primary" (click)="downloadPdf()">
+            <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
+            Tải phiếu lương PDF
+          </lark-button>
         </div>
-
-        @if (payslips().length > 0) {
-          <div class="flex flex-wrap items-center gap-2">
-            <select
-              [(ngModel)]="selectedPayslipId"
-              (change)="onSelectPeriod()"
-              class="h-[36px] px-3 border border-lark-border bg-white text-[13px] font-medium"
-            >
-              @for (ps of payslips(); track ps.id) {
-                <option [ngValue]="ps.id">Tháng {{ ps.month }}/{{ ps.year }} ({{ ps.periodCode }})</option>
-              }
-            </select>
-
-            <button
-              type="button"
-              (click)="showAmounts.set(!showAmounts())"
-              class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5"
-              title="Ẩn/Hiện số tiền"
-            >
-              <lucide-icon [img]="showAmounts() ? EyeOffIcon : EyeIcon" class="w-4 h-4"></lucide-icon>
-              {{ showAmounts() ? 'Ẩn số tiền' : 'Hiện số tiền' }}
-            </button>
-
-            <lark-button variant="secondary" (click)="showFeedbackDrawer.set(true)">
-              <lucide-icon [img]="ChatIcon" class="w-4 h-4"></lucide-icon>
-              Thắc mắc phiếu lương
-            </lark-button>
-
-            <lark-button variant="primary" (click)="downloadPdf()">
-              <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
-              Tải phiếu lương PDF
-            </lark-button>
-          </div>
-        }
-      </div>
+      }
+      </lark-page-header>
 
       @if (loading()) {
         <div class="bg-lark-surface border border-lark-border rounded-[8px] p-6">
@@ -66,7 +64,9 @@ import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
         <div class="bg-lark-surface border border-lark-border rounded-[8px]">
           <lark-empty-state
             title="Chưa có phiếu lương nào được phát hành"
-            description="Khi bộ phận Lương &amp; Phúc lợi phát hành bảng lương hàng tháng, phiếu lương của bạn sẽ hiển thị tại đây."
+            description="Khi bộ phận Lương &amp; Phúc lợi phát hành bảng lương hàng tháng, phiếu lương của bạn sẽ hiển thị tại đây. Trong lúc chờ, hãy kiểm tra bảng công tháng này đã đủ chưa."
+            actionLabel="Xem chấm công của tôi"
+            (actionClick)="router.navigate(['/attendance/my-timesheet'])"
           ></lark-empty-state>
         </div>
       } @else if (selectedPayslip()) {
@@ -80,7 +80,7 @@ import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
                 <lark-badge variant="success">{{ selectedPayslip()!.status | statusTranslate }}</lark-badge>
                 <lark-badge variant="info">{{ salaryModeLabel(selectedPayslip()!) }}</lark-badge>
               </div>
-              <h2 class="text-[20px] font-bold text-lark-text mt-1">
+              <h2 class="text-[18px] font-bold text-lark-text mt-1">
                 Kỳ lương tháng {{ selectedPayslip()!.month }}/{{ selectedPayslip()!.year }}
               </h2>
               <p class="text-[13px] text-lark-subtext mt-1">
@@ -156,7 +156,7 @@ import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
                 <span class="font-medium tabular-nums">{{ formatMoney(selectedPayslip()!.otherDeductions, '-') }}</span>
               </div>
               @if (selectedPayslip()!.netSalaryOverride != null) {
-                <div class="p-2.5 rounded-[6px] bg-lark-warningBg text-[11.5px] text-lark-subtext">
+                <div class="p-2.5 rounded-[6px] bg-lark-warningBg text-[12px] text-lark-subtext">
                   Thực nhận đã được kế toán điều chỉnh so với tính tự động.
                   @if (selectedPayslip()!.netSalaryOverrideReason) { Lý do: {{ selectedPayslip()!.netSalaryOverrideReason }} }
                 </div>
@@ -191,7 +191,7 @@ import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
             <div class="p-2.5 rounded-[6px] border border-lark-border bg-lark-canvas/30 flex items-center justify-between gap-3">
               <div>
                 <div class="font-medium text-lark-text">{{ row.label }}</div>
-                <div class="text-[11.5px] text-lark-muted">{{ row.formula }}</div>
+                <div class="text-[12px] text-lark-muted">{{ row.formula }}</div>
               </div>
               <div class="font-semibold tabular-nums" [ngClass]="row.amount < 0 ? 'text-lark-danger' : 'text-lark-text'">
                 {{ showAmounts() ? ((row.amount | number:'1.0-0') + ' ₫') : '********' }}
@@ -210,22 +210,12 @@ import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
         (closed)="showFeedbackDrawer.set(false)"
       >
         <div class="space-y-4 text-[13px]">
-          @if (feedbackMessages().length === 0) {
+          @if (messagesOf(selectedPayslip()).length === 0) {
             <div class="p-4 rounded-[8px] bg-lark-canvas text-lark-subtext text-center">
               Chưa có trao đổi nào. Nhập câu hỏi bên dưới để gửi tới bộ phận Lương &amp; Phúc lợi.
             </div>
           } @else {
-            <div class="space-y-2.5 max-h-[380px] overflow-y-auto">
-              @for (msg of feedbackMessages(); track $index) {
-                <div class="p-3 rounded-[8px] border border-lark-border bg-lark-canvas/40">
-                  <div class="flex items-center justify-between text-[11.5px] text-lark-subtext mb-1">
-                    <strong>{{ msg.senderName }} ({{ msg.senderRole | statusTranslate: 'ROLE' }})</strong>
-                    <span>{{ msg.createdAt | date:'dd/MM HH:mm' }}</span>
-                  </div>
-                  <div class="text-lark-text">{{ msg.message }}</div>
-                </div>
-              }
-            </div>
+            <app-payslip-feedback-thread [messages]="messagesOf(selectedPayslip())"></app-payslip-feedback-thread>
           }
 
           <div class="pt-3 border-t border-lark-border space-y-2.5">
@@ -235,8 +225,11 @@ import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
                 placeholder="Nhập thắc mắc về ngày công, làm thêm giờ, phụ cấp hoặc thuế TNCN..."
               class="w-full p-2.5 border border-lark-border rounded-[6px]"
             ></textarea>
-            <div class="flex justify-end">
-              <lark-button variant="primary" [loading]="sendingFeedback()" (click)="sendFeedback()">Gửi thắc mắc</lark-button>
+            <div class="flex justify-end gap-2">
+              @if (selectedPayslip()?.hasOpenFeedback && !feedbackText.trim()) {
+                <lark-button variant="secondary" [disabled]="sendingFeedback()" (click)="sendFeedback(true)">Tôi đã rõ, kết thúc thắc mắc</lark-button>
+              }
+              <lark-button variant="primary" [loading]="sendingFeedback()" [disabled]="sendingFeedback() || !feedbackText.trim()" (click)="sendFeedback()">Gửi thắc mắc</lark-button>
             </div>
           </div>
         </div>
@@ -247,6 +240,8 @@ import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 export class MyPayslipsComponent implements OnInit {
   private readonly payrollService = inject(PayrollService);
   private readonly toastService = inject(ToastService);
+  private readonly route = inject(ActivatedRoute);
+  readonly router = inject(Router);
 
   readonly PrinterIcon = Printer;
   readonly DownloadIcon = Download;
@@ -258,31 +253,27 @@ export class MyPayslipsComponent implements OnInit {
   readonly sendingFeedback = signal(false);
   feedbackText = '';
 
-  feedbackMessages(): PayslipFeedbackMessage[] {
-    const raw = this.selectedPayslip()?.feedbackJson;
-    if (!raw) return [];
-    try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : (parsed.items ?? []);
-    }
-    catch { return []; }
-  }
+  readonly messagesOf = readFeedback;
+  readonly stateOf = feedbackState;
 
-  sendFeedback(): void {
+  sendFeedback(resolve = false): void {
     const ps = this.selectedPayslip();
-    if (!ps || !this.feedbackText.trim()) return;
+    if (!ps || this.sendingFeedback() || (!this.feedbackText.trim() && !resolve)) return;
     this.sendingFeedback.set(true);
-    this.payrollService.submitPayslipFeedback(ps.id, this.feedbackText.trim(), false).subscribe({
+    this.payrollService.submitPayslipFeedback(ps.id, this.feedbackText.trim(), resolve).subscribe({
       next: (res) => {
         this.sendingFeedback.set(false);
         if (res.success && res.data) {
           this.feedbackText = '';
           this.selectedPayslip.set(res.data);
           this.payslips.update((list) => list.map((x) => (x.id === res.data.id ? res.data : x)));
-          this.toastService.show('Đã gửi', 'Thắc mắc của bạn đã được gửi tới bộ phận Lương & Phúc lợi.', 'success');
+          this.toastService.show('Đã gửi', resolve ? 'Đã kết thúc thắc mắc.' : 'Thắc mắc của bạn đã được gửi tới bộ phận Lương & Phúc lợi.', 'success');
         }
       },
-      error: () => this.sendingFeedback.set(false)
+      error: (err) => {
+        this.sendingFeedback.set(false);
+        this.toastService.show('Chưa gửi được', err?.error?.message || 'Vui lòng thử lại.', 'danger');
+      }
     });
   }
 
@@ -311,13 +302,26 @@ export class MyPayslipsComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.loadPayslips();
+    this.route.queryParamMap.subscribe((params) => {
+      if (params.has('feedback') && !this.loading()) this.loadPayslips();
+    });
+  }
+
+  private loadPayslips(): void {
     this.payrollService.getMyPayslips().subscribe({
       next: (res) => {
         this.loading.set(false);
         if (res.success && res.data.length > 0) {
+          // Mở từ thông báo: chọn đúng phiếu lương và mở luôn phần trao đổi.
+          const linkedId = Number(this.route.snapshot.queryParamMap.get('feedback'));
+          const linked = res.data.find((p) => p.id === linkedId);
+          const selected = linked ?? res.data[0];
           this.payslips.set(res.data);
-          this.selectedPayslip.set(res.data[0]);
-          this.selectedPayslipId = res.data[0].id;
+          this.selectedPayslip.set(selected);
+          this.selectedPayslipId = selected.id;
+          if (linked) this.showFeedbackDrawer.set(true);
+          if (linkedId) this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
         }
       },
       error: () => this.loading.set(false)

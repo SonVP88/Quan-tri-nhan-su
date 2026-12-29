@@ -20,7 +20,8 @@
     "DepartmentHead": "Trưởng phòng",
     "AdditionalApprover": "Người duyệt bổ sung",
     "Forwarded": "Được chuyển tiếp",
-    "Handover": "Nhận bàn giao"
+    "Handover": "Nhận bàn giao",
+    "OptionalApprover": "Người duyệt bổ sung"
   },
   "KNOWLEDGE": {
     "Policy": "Quy chế, chính sách",
@@ -81,7 +82,7 @@
     "Rejected": "Từ chối",
     "Withdrawn": "Đã rút đơn",
     "Cancelled": "Đã hủy",
-    "Revoked": "Đã hủy (Hoàn phép)",
+    "Revoked": "Đã hủy",
     "PendingRevoke": "Chờ duyệt hủy",
     "RevokeRejected": "Từ chối hủy",
     "Probation": "Thử việc",
@@ -184,7 +185,7 @@
     "REMEMBER_ME": "Ghi nhớ đăng nhập",
     "LOGIN_BTN": "Đăng nhập",
     "LOGGING_IN": "Đang đăng nhập...",
-    "DEMO_ACCOUNTS": "Tài khoản mẫu (Mật khẩu: Admin@123):",
+    "DEMO_ACCOUNTS": "Tài khoản mẫu để dùng thử:",
     "CHANGE_PASSWORD": "Đổi mật khẩu",
     "CURRENT_PASSWORD": "Mật khẩu hiện tại",
     "NEW_PASSWORD": "Mật khẩu mới (≥ 6 ký tự)",

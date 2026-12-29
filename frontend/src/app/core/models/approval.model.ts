@@ -4,6 +4,7 @@ export interface ApprovalStepItem {
   approverId: number;
   approverCode: string;
   approverName: string;
+  approverAvatarUrl?: string | null;
   stepRole?: string;
   status: 'Waiting' | 'Pending' | 'Approved' | 'Rejected' | 'Skipped' | string;
   comment?: string;
@@ -42,6 +43,7 @@ export interface PreviewApprovalFlowResponse {
   category: string;
   steps: PreviewApprovalStep[];
   ccUsers: CcUserItem[];
+  notes?: string[] | null;
 }
 
 export interface ApprovalRequestItem {
@@ -50,6 +52,7 @@ export interface ApprovalRequestItem {
   requesterId: number;
   requesterCode: string;
   requesterName: string;
+  requesterAvatarUrl?: string | null;
   departmentName: string;
   requestType: string;
   category: 'Attendance' | 'Finance' | 'HR' | 'Admin' | string;
@@ -70,6 +73,11 @@ export interface ApprovalRequestItem {
   submittedAt: string;
   completedAt?: string;
   steps: ApprovalStepItem[];
+  /** Người gửi xin hủy đơn đã duyệt. */
+  revokeStatus?: 'None' | 'PendingRevoke' | 'Revoked' | 'RevokeRejected' | string;
+  revokeReason?: string | null;
+  revokeRequestedAt?: string | null;
+  revokeProcessorNote?: string | null;
 }
 
 export interface ApprovalCenterResponse {
@@ -78,6 +86,7 @@ export interface ApprovalCenterResponse {
   pendingMyApproval: ApprovalRequestItem[];
   processedByMe: ApprovalRequestItem[];
   waitingPayment: ApprovalRequestItem[];
+  pendingRevokes: ApprovalRequestItem[];
 }
 
 export interface ApproverCandidateItem {

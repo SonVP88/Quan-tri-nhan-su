@@ -13,7 +13,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
     <!-- TAB 5: Quy tắc tính lương -->
     @if (host.activeTab() === 'payroll') {
       <div class="space-y-6 max-w-4xl text-[13px]">
-        <div class="p-3.5 rounded-[8px] bg-lark-canvas border border-lark-border text-[12.5px] text-lark-subtext flex flex-wrap items-center justify-between gap-2">
+        <div class="p-3.5 rounded-[8px] bg-lark-canvas border border-lark-border text-[13px] text-lark-subtext flex flex-wrap items-center justify-between gap-2">
           <span>Giảm trừ gia cảnh, biểu thuế, tỷ lệ và trần bảo hiểm được quản lý theo ngày hiệu lực tại <strong>Chính sách Thuế &amp; BHXH</strong>.</span>
           @if (host.canOpenTaxPolicy()) {
             <button type="button" (click)="host.switchTab('taxPolicies')" class="font-medium text-lark-primary hover:underline whitespace-nowrap">Mở chính sách →</button>
@@ -31,12 +31,12 @@ import type { SystemSettingsComponent } from './system-settings.component';
             <div>
               <label class="block font-medium mb-1">Công tối thiểu để đóng bảo hiểm</label>
               <input type="number" min="0" max="31" step="0.5" [(ngModel)]="host.payroll.insuranceMinWorkDays" (input)="host.markDirty()" class="w-full px-3 border border-lark-border" />
-              <p class="mt-1 text-[11.5px] text-lark-muted">Áp dụng cho tháng vào làm hoặc chuyển chính thức giữa kỳ.</p>
+              <p class="mt-1 text-[12px] text-lark-muted">Áp dụng cho tháng vào làm hoặc chuyển chính thức giữa kỳ.</p>
             </div>
             <div>
               <label class="block font-medium mb-1">Cảnh báo biến động thực lĩnh (%)</label>
               <input type="number" min="1" [(ngModel)]="host.payroll.netVarianceWarningPercent" (input)="host.markDirty()" class="w-full px-3 border border-lark-border" />
-              <p class="mt-1 text-[11.5px] text-lark-muted">So với tháng trước, khi kiểm tra trước trình duyệt.</p>
+              <p class="mt-1 text-[12px] text-lark-muted">So với tháng trước, khi kiểm tra trước trình duyệt.</p>
             </div>
             <div>
               <label class="block font-medium mb-1">Làm thêm giờ ngày thường (%)</label>

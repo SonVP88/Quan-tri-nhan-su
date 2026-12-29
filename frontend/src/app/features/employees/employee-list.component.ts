@@ -2,7 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { Download, LucideAngularModule, MoreHorizontal, Plus, Search, Upload } from 'lucide-angular';
+import { Download, LucideAngularModule, MoreHorizontal, Plus, Search, Upload, X } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { ToastService } from '../../core/services/toast.service';
@@ -17,11 +17,14 @@ import {
   WorkShiftLookup
 } from '../../core/models/core-hr.model';
 import {
+  LarkAvatarComponent,
   LarkBadgeComponent,
   LarkButtonComponent,
   LarkDrawerComponent,
   LarkEmptyStateComponent,
+  LarkFiltersComponent,
   LarkModalComponent,
+  LarkPageHeaderComponent,
   LarkSkeletonComponent
 } from '../../shared/lark-ui';
 import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
@@ -43,38 +46,78 @@ import { ViewState } from '../../shared/utils/view-state';
     LucideAngularModule,
     FieldErrorComponent,
     LarkButtonComponent,
+    LarkAvatarComponent,
+    LarkFiltersComponent,
     LarkBadgeComponent,
     LarkDrawerComponent,
     LarkModalComponent,
     LarkEmptyStateComponent,
+    LarkPageHeaderComponent,
     LarkSkeletonComponent
   ],
   template: `
     <div class="space-y-4">
-      <!-- Page Title -->
-      <div>
-        <h1 class="text-[18px] font-semibold text-lark-text">Hồ sơ nhân viên</h1>
-        <p class="text-[13px] text-lark-subtext mt-0.5">
-          Quản lý danh sách nhân sự, phân quyền theo vai trò và xem hồ sơ 360°
-        </p>
-      </div>
+      <lark-page-header heading="Hồ sơ nhân viên" description="Danh sách nhân sự và hồ sơ đầy đủ của từng người">
+        @if (canManage()) {
+          <button
+            type="button"
+            (click)="downloadTemplate()"
+            class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5"
+            title="Tải tệp Excel mẫu"
+          >
+            <lucide-icon [img]="DownloadIcon" class="w-3.5 h-3.5"></lucide-icon>
+            Mẫu Excel
+          </button>
+          <label class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5 cursor-pointer">
+            <lucide-icon [img]="UploadIcon" class="w-3.5 h-3.5"></lucide-icon>
+            Nhập từ Excel
+            <input type="file" accept=".xlsx" class="hidden" (change)="onImportExcel($event)" />
+          </label>
+        }
+
+        <button
+          type="button"
+          (click)="exportExcel()"
+          class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5"
+        >
+          <lucide-icon [img]="DownloadIcon" class="w-3.5 h-3.5"></lucide-icon>
+          Xuất Excel
+        </button>
+
+        @if (canManage()) {
+          <lark-button variant="primary" (click)="openCreateDrawer()">
+            <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+            Thêm nhân viên
+          </lark-button>
+        }
+      </lark-page-header>
 
       <!-- Filter Bar -->
-      <div class="bg-lark-surface border border-lark-border rounded-[8px] p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <!-- Left Filters -->
-        <div class="flex flex-wrap items-center gap-2.5 w-full xl:w-auto xl:flex-1">
-          <div class="relative w-full sm:w-64">
-            <lucide-icon [img]="SearchIcon" class="w-4 h-4 text-lark-muted absolute left-3 top-1/2 -translate-y-1/2"></lucide-icon>
+      <div class="bg-lark-surface border border-lark-border rounded-[8px] p-3.5">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="lark-search-box flex items-center gap-2 flex-1 min-w-0 h-[36px] px-3 bg-lark-canvas border border-transparent rounded-[6px] focus-within:bg-white focus-within:border-lark-primary transition-colors">
+            <lucide-icon [img]="SearchIcon" class="w-4 h-4 text-lark-muted shrink-0"></lucide-icon>
             <input
               type="text"
               [(ngModel)]="searchTerm"
               (ngModelChange)="searchSoon()"
               (keyup.enter)="applyFilters()"
               placeholder="Tìm tên, mã NV, email..."
-              class="w-full h-[36px] pl-9 pr-3 text-[13px] bg-lark-canvas border border-transparent rounded-[6px] focus:bg-white focus:border-lark-primary focus:outline-none"
+              class="lark-search-input flex-1 min-w-0 !h-full !border-0 !bg-transparent !p-0 text-[13px] text-lark-text placeholder:text-lark-muted focus:outline-none"
             />
+            @if (searchTerm) {
+              <button
+                type="button"
+                (click)="searchTerm = ''; applyFilters()"
+                class="text-lark-muted hover:text-lark-text shrink-0 p-0.5 rounded"
+                aria-label="Xóa tìm kiếm"
+              >
+                <lucide-icon [img]="XIcon" class="w-3.5 h-3.5"></lucide-icon>
+              </button>
+            }
           </div>
 
+          <lark-filters [count]="(selectedDepartmentId ? 1 : 0) + (selectedStatus ? 1 : 0)">
           <select
             [(ngModel)]="selectedDepartmentId"
             (change)="applyFilters()"
@@ -99,42 +142,7 @@ import { ViewState } from '../../shared/utils/view-state';
           @if (searchTerm || selectedDepartmentId || selectedStatus) {
             <button type="button" (click)="clearFilters()" class="h-[36px] px-2 text-[13px] text-lark-primary hover:underline">Xóa lọc</button>
           }
-        </div>
-
-        <!-- Right Actions -->
-        <div class="flex flex-wrap items-center gap-2">
-          @if (canManage()) {
-            <button
-              type="button"
-              (click)="downloadTemplate()"
-              class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5"
-              title="Tải tệp Excel mẫu"
-            >
-              <lucide-icon [img]="DownloadIcon" class="w-3.5 h-3.5"></lucide-icon>
-              Mẫu Excel
-            </button>
-            <label class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5 cursor-pointer">
-              <lucide-icon [img]="UploadIcon" class="w-3.5 h-3.5"></lucide-icon>
-              Nhập từ Excel
-              <input type="file" accept=".xlsx" class="hidden" (change)="onImportExcel($event)" />
-            </label>
-          }
-
-          <button
-            type="button"
-            (click)="exportExcel()"
-            class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5"
-          >
-            <lucide-icon [img]="DownloadIcon" class="w-3.5 h-3.5"></lucide-icon>
-            Xuất Excel
-          </button>
-
-          @if (canManage()) {
-            <lark-button variant="primary" (click)="openCreateDrawer()">
-              <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
-              Thêm nhân viên
-            </lark-button>
-          }
+          </lark-filters>
         </div>
       </div>
 
@@ -145,30 +153,35 @@ import { ViewState } from '../../shared/utils/view-state';
             <thead>
               <tr class="border-b border-lark-border bg-lark-canvas text-[12px] font-semibold text-lark-subtext">
                 <th appSort="fullName" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Nhân viên</th>
-                <th appSort="departmentName" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Phòng ban</th>
-                <th appSort="positionName" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Chức danh</th>
-                <th class="py-3 px-4">Quản lý trực tiếp</th>
+                <th class="py-3 px-4 whitespace-nowrap">
+                  <span appSort="positionName" [sort]="sort()" (sortChange)="setSort($event)">Chức danh</span>
+                  <span class="mx-1.5 text-lark-muted">/</span>
+                  <span appSort="departmentName" [sort]="sort()" (sortChange)="setSort($event)">Phòng ban</span>
+                </th>
+                <th class="py-3 px-4 whitespace-nowrap">Quản lý trực tiếp</th>
                 <th appSort="hireDate" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Ngày vào làm</th>
                 <th appSort="status" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Trạng thái</th>
                 @if (!hideSalary()) {
                   <th appSort="baseSalary" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4 text-right">Lương cơ bản</th>
                 }
-                <th class="py-3 px-4 text-right w-16">Hành động</th>
+                <th class="py-3 px-4 w-12"><span class="sr-only">Hành động</span></th>
               </tr>
             </thead>
             <tbody class="divide-y divide-lark-border">
               @if (loading()) {
                 <tr>
-                  <td [attr.colspan]="hideSalary() ? 7 : 8" class="card-full p-0">
+                  <td [attr.colspan]="hideSalary() ? 6 : 7" class="card-full p-0">
                     <lark-skeleton [rows]="6"></lark-skeleton>
                   </td>
                 </tr>
               } @else if (employees().length === 0) {
                 <tr>
-                  <td [attr.colspan]="hideSalary() ? 7 : 8" class="card-full p-0">
+                  <td [attr.colspan]="hideSalary() ? 6 : 7" class="card-full p-0">
                     <lark-empty-state
                       title="Không tìm thấy nhân viên"
                       description="Thử thay đổi từ khóa tìm kiếm hoặc bộ lọc phòng ban/trạng thái."
+                      [actionLabel]="searchTerm || selectedDepartmentId || selectedStatus ? 'Xóa bộ lọc' : ''"
+                      (actionClick)="clearFilters()"
                     ></lark-empty-state>
                   </td>
                 </tr>
@@ -180,18 +193,18 @@ import { ViewState } from '../../shared/utils/view-state';
                   >
                     <td class="card-title py-2 px-4">
                       <div class="flex items-center gap-3">
-                        <div class="w-8 h-8 rounded-full bg-lark-primary/15 text-lark-primary font-semibold text-[12px] flex items-center justify-center shrink-0">
-                          {{ getInitials(emp.fullName) }}
-                        </div>
+                        <lark-avatar [name]="emp.fullName" [url]="emp.avatarUrl"></lark-avatar>
                         <div class="min-w-0">
-                          <div class="font-semibold text-lark-text truncate">{{ emp.fullName }}</div>
-                          <div class="text-[11.5px] text-lark-muted">{{ emp.employeeCode }} · {{ emp.email }}</div>
+                          <div class="font-semibold text-lark-text whitespace-nowrap">{{ emp.fullName }}</div>
+                          <div class="text-[12px] text-lark-muted sm:whitespace-nowrap">{{ emp.employeeCode }} · {{ emp.email }}</div>
                         </div>
                       </div>
                     </td>
-                    <td data-label="Phòng ban" class="py-2 px-4 text-lark-subtext">{{ emp.departmentName }}</td>
-                    <td data-label="Chức danh" class="py-2 px-4 text-lark-subtext">{{ emp.positionName }}</td>
-                    <td data-label="Quản lý" class="py-2 px-4 text-lark-subtext">{{ emp.managerName || '—' }}</td>
+                    <td data-label="Chức danh" class="py-2 px-4">
+                      <div class="text-lark-text">{{ emp.positionName }}</div>
+                      <div class="text-[12px] text-lark-muted">{{ emp.departmentName }}</div>
+                    </td>
+                    <td data-label="Quản lý" class="py-2 px-4 text-lark-subtext whitespace-nowrap">{{ emp.managerName || '—' }}</td>
                     <td data-label="Ngày vào làm" class="py-2 px-4 text-lark-subtext">{{ emp.hireDate | vnDate }}</td>
                     <td data-label="Trạng thái" class="py-2 px-4">
                       <lark-badge [variant]="statusVariant(emp.status)">
@@ -216,7 +229,7 @@ import { ViewState } from '../../shared/utils/view-state';
                           <button
                             type="button"
                             (click)="openEmployee360(emp.id)"
-                            class="w-full px-3.5 py-2 text-[12.5px] text-lark-text hover:bg-lark-rowHover"
+                            class="w-full px-3.5 py-2 text-[13px] text-lark-text hover:bg-lark-rowHover"
                           >
                             Xem hồ sơ 360°
                           </button>
@@ -224,7 +237,7 @@ import { ViewState } from '../../shared/utils/view-state';
                             <button
                               type="button"
                               (click)="openMenuId.set(null); resigning.set(emp)"
-                              class="w-full px-3.5 py-2 text-[12.5px] text-lark-danger hover:bg-lark-dangerBg/40"
+                              class="w-full px-3.5 py-2 text-[13px] text-lark-danger hover:bg-lark-dangerBg/40"
                             >
                               Đánh dấu nghỉ việc
                             </button>
@@ -240,7 +253,7 @@ import { ViewState } from '../../shared/utils/view-state';
         </div>
 
         <!-- Pagination -->
-        <div class="px-4 py-3 border-t border-lark-border flex items-center justify-between text-[12.5px] text-lark-subtext">
+        <div class="px-4 py-3 border-t border-lark-border flex items-center justify-between text-[13px] text-lark-subtext">
           <span>Tổng cộng {{ totalCount() }} nhân viên · Trang {{ page() }}/{{ totalPages() || 1 }}</span>
           <div class="flex items-center gap-2">
             <button
@@ -273,7 +286,7 @@ import { ViewState } from '../../shared/utils/view-state';
       >
         <form [formGroup]="createForm" class="space-y-4 text-[13px]">
           @if (drawerError()) {
-            <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12.5px]">{{ drawerError() }}</div>
+            <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">{{ drawerError() }}</div>
           }
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
@@ -423,7 +436,7 @@ import { ViewState } from '../../shared/utils/view-state';
       >
         @if (provisionedAccount()) {
           <div class="space-y-3 text-[13px]">
-            <div class="p-3 rounded-[6px] bg-lark-infoBg text-lark-primary text-[12.5px]">
+            <div class="p-3 rounded-[6px] bg-lark-infoBg text-lark-primary text-[13px]">
               Nhân viên sẽ được yêu cầu đổi mật khẩu ngay sau lần đăng nhập đầu tiên.
             </div>
             <div class="p-3.5 rounded-[8px] border border-lark-border bg-lark-canvas space-y-2">
@@ -461,6 +474,7 @@ export class EmployeeListComponent implements OnInit, OnDestroy {
   readonly DownloadIcon = Download;
   readonly UploadIcon = Upload;
   readonly MoreIcon = MoreHorizontal;
+  readonly XIcon = X;
 
   readonly employees = signal<EmployeeListItem[]>([]);
   readonly departments = signal<Department[]>([]);
@@ -707,10 +721,6 @@ export class EmployeeListComponent implements OnInit, OnDestroy {
     this.toastService.show('Đã sao chép', 'Đã sao chép thông tin đăng nhập.', 'info');
   }
 
-  getInitials(name: string): string {
-    const parts = name.trim().split(/\s+/);
-    return parts.length >= 2 ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase() : name.slice(0, 2).toUpperCase();
-  }
 
   statusVariant(status: string): 'success' | 'warning' | 'danger' | 'neutral' {
     switch (status) {

@@ -30,8 +30,13 @@ import {
   LarkBadgeComponent,
   LarkButtonComponent,
   LarkDrawerComponent,
+  LarkEmptyStateComponent,
+  LarkFiltersComponent,
   LarkModalComponent,
-  LarkSkeletonComponent
+  LarkSkeletonComponent,
+  LarkTab,
+  LarkTabsComponent,
+  LarkStatComponent
 } from '../../shared/lark-ui';
 import { WorkTabsComponent } from '../../shared/components/work-tabs.component';
 
@@ -39,6 +44,10 @@ import { WorkTabsComponent } from '../../shared/components/work-tabs.component';
   selector: 'app-tasks',
   standalone: true,
   imports: [
+    LarkEmptyStateComponent,
+    LarkFiltersComponent,
+    LarkStatComponent,
+    LarkTabsComponent,
     WorkTabsComponent,
     CommonModule,
     FormsModule,
@@ -54,62 +63,27 @@ import { WorkTabsComponent } from '../../shared/components/work-tabs.component';
     <div class="space-y-4">
       <app-work-tabs />
       <!-- Header & Scope Tabs -->
-      <div class="bg-white border border-[#DEE0E3] rounded-[8px] px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <!-- Left: 4 Scope Tabs -->
-        <div class="flex items-center gap-1 overflow-x-auto">
-          <button
-            type="button"
-            (click)="setScope('assigned_to_me')"
-            [class]="scope() === 'assigned_to_me' ? 'bg-[#EBF2FF] text-lark-primary font-semibold' : 'text-lark-subtext hover:bg-lark-rowHover'"
-            class="px-3 h-[34px] rounded-[6px] text-[13px] whitespace-nowrap transition-colors"
-          >
-            Việc của tôi
-          </button>
-          <button
-            type="button"
-            (click)="setScope('created_by_me')"
-            [class]="scope() === 'created_by_me' ? 'bg-[#EBF2FF] text-lark-primary font-semibold' : 'text-lark-subtext hover:bg-lark-rowHover'"
-            class="px-3 h-[34px] rounded-[6px] text-[13px] whitespace-nowrap transition-colors"
-          >
-            Tôi đã giao
-          </button>
-          <button
-            type="button"
-            (click)="setScope('following')"
-            [class]="scope() === 'following' ? 'bg-[#EBF2FF] text-lark-primary font-semibold' : 'text-lark-subtext hover:bg-lark-rowHover'"
-            class="px-3 h-[34px] rounded-[6px] text-[13px] whitespace-nowrap transition-colors"
-          >
-            Đang theo dõi
-          </button>
-          @if (canViewTeam()) {
-            <button
-              type="button"
-              (click)="setScope('team')"
-              [class]="scope() === 'team' ? 'bg-[#EBF2FF] text-lark-primary font-semibold' : 'text-lark-subtext hover:bg-lark-rowHover'"
-              class="px-3 h-[34px] rounded-[6px] text-[13px] whitespace-nowrap transition-colors"
-            >
-              Việc của nhóm
-            </button>
-          }
-        </div>
+      <div class="bg-white border border-[#DEE0E3] rounded-[8px] p-3.5 space-y-3">
+        <lark-tabs kind="filter" [tabs]="scopeTabs()" [active]="scope()" (activeChange)="setScope($event)"></lark-tabs>
 
         <!-- Right: View Switch, Filters & Create -->
         <div class="flex flex-wrap items-center gap-2">
-          <div class="relative">
+          <div class="relative flex-1 min-w-[160px]">
             <lucide-icon [img]="SearchIcon" class="w-3.5 h-3.5 text-lark-muted absolute left-2.5 top-1/2 -translate-y-1/2"></lucide-icon>
             <input
               type="text"
               [(ngModel)]="keyword"
               (ngModelChange)="loadTasks()"
               placeholder="Tìm công việc..."
-              class="h-[34px] w-44 pl-8 pr-2.5 rounded-[6px] border border-[#DEE0E3] text-[12.5px] focus:outline-none focus:border-lark-primary"
+              class="h-[34px] w-full pl-8 pr-2.5 rounded-[6px] border border-[#DEE0E3] text-[13px] focus:outline-none focus:border-lark-primary"
             />
           </div>
 
+          <lark-filters [count]="(priorityFilter ? 1 : 0) + (overdueOnly ? 1 : 0)">
           <select
             [(ngModel)]="priorityFilter"
             (ngModelChange)="loadTasks()"
-            class="h-[34px] px-2.5 rounded-[6px] border border-[#DEE0E3] bg-white text-[12.5px]"
+            class="h-[34px] px-2.5 rounded-[6px] border border-[#DEE0E3] bg-white text-[13px]"
           >
             <option value="">Tất cả ưu tiên</option>
             <option value="Urgent">Khẩn cấp</option>
@@ -118,10 +92,11 @@ import { WorkTabsComponent } from '../../shared/components/work-tabs.component';
             <option value="Low">Thấp</option>
           </select>
 
-          <label class="inline-flex items-center gap-1.5 h-[34px] px-2.5 rounded-[6px] border border-[#DEE0E3] bg-white text-[12.5px] cursor-pointer select-none">
+          <label class="inline-flex items-center gap-1.5 h-[34px] px-2.5 rounded-[6px] border border-[#DEE0E3] bg-white text-[13px] cursor-pointer select-none">
             <input type="checkbox" [(ngModel)]="overdueOnly" (ngModelChange)="loadTasks()" class="rounded border-[#DEE0E3] text-lark-danger" />
             <span [class]="overdueOnly ? 'text-lark-danger font-medium' : 'text-lark-subtext'">Chỉ hiện quá hạn</span>
           </label>
+          </lark-filters>
 
           <div class="inline-flex rounded-[6px] border border-[#DEE0E3] bg-lark-canvas p-0.5">
             <button
@@ -151,24 +126,11 @@ import { WorkTabsComponent } from '../../shared/components/work-tabs.component';
         </div>
       </div>
 
-      <!-- Summary Counters -->
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div class="bg-white border border-[#DEE0E3] rounded-[8px] px-4 py-2.5 flex items-center justify-between">
-          <span class="text-[12.5px] text-lark-subtext">Chờ làm</span>
-          <span class="text-[17px] font-bold text-[#1F2329] tabular-nums">{{ taskService.summary().todoCount }}</span>
-        </div>
-        <div class="bg-white border border-[#DEE0E3] rounded-[8px] px-4 py-2.5 flex items-center justify-between">
-          <span class="text-[12.5px] text-lark-subtext">Đang làm</span>
-          <span class="text-[17px] font-bold text-lark-primary tabular-nums">{{ taskService.summary().inProgressCount }}</span>
-        </div>
-        <div class="bg-white border border-[#DEE0E3] rounded-[8px] px-4 py-2.5 flex items-center justify-between">
-          <span class="text-[12.5px] text-lark-danger font-medium">Quá hạn</span>
-          <span class="text-[17px] font-bold text-lark-danger tabular-nums">{{ taskService.summary().overdueCount }}</span>
-        </div>
-        <div class="bg-white border border-[#DEE0E3] rounded-[8px] px-4 py-2.5 flex items-center justify-between">
-          <span class="text-[12.5px] text-lark-subtext">Đã hoàn thành</span>
-          <span class="text-[17px] font-bold text-emerald-600 tabular-nums">{{ taskService.summary().doneCount }}</span>
-        </div>
+        <lark-stat label="Chờ làm" [value]="taskService.summary().todoCount"></lark-stat>
+        <lark-stat label="Đang làm" [value]="taskService.summary().inProgressCount" tone="primary"></lark-stat>
+        <lark-stat label="Quá hạn" [value]="taskService.summary().overdueCount" tone="danger"></lark-stat>
+        <lark-stat label="Đã hoàn thành" [value]="taskService.summary().doneCount" tone="success"></lark-stat>
       </div>
 
       @if (loading()) {
@@ -210,7 +172,11 @@ import { WorkTabsComponent } from '../../shared/components/work-tabs.component';
               Sắp tới &amp; Đang mở ({{ upcomingTasks().length }})
             </div>
             @if (upcomingTasks().length === 0) {
-              <div class="px-4 py-6 text-center text-[12.5px] text-lark-muted">Không có công việc nào trong mục này.</div>
+              @if (keyword || priorityFilter || overdueOnly) {
+                <lark-empty-state title="Không có công việc phù hợp" description="Không có việc nào khớp với bộ lọc đang chọn." actionLabel="Xóa bộ lọc" (actionClick)="clearFilters()"></lark-empty-state>
+              } @else {
+                <lark-empty-state title="Chưa có việc nào đang mở" description="Tạo việc cho mình hoặc giao cho đồng nghiệp, hệ thống sẽ nhắc khi gần đến hạn." actionLabel="Tạo công việc" (actionClick)="openCreateModal()"></lark-empty-state>
+              }
             } @else {
               <div class="divide-y divide-[#F0F1F5]">
                 @for (t of upcomingTasks(); track t.id) {
@@ -251,7 +217,7 @@ import { WorkTabsComponent } from '../../shared/components/work-tabs.component';
             >
               <div class="flex items-center justify-between mb-3 px-1">
                 <span class="text-[13px] font-semibold text-[#1F2329]">{{ col.label }}</span>
-                <span class="px-2 py-0.5 rounded-full bg-white border border-[#DEE0E3] text-[11px] font-semibold text-lark-subtext">
+                <span class="px-2 py-0.5 rounded-full bg-white border border-[#DEE0E3] text-[12px] font-semibold text-lark-subtext">
                   {{ tasksByStatus(col.status).length }}
                 </span>
               </div>
@@ -273,9 +239,9 @@ import { WorkTabsComponent } from '../../shared/components/work-tabs.component';
                       <lark-badge [variant]="priorityVariant(t.priority)">{{ priorityLabel(t.priority) }}</lark-badge>
                     </div>
 
-                    <div class="flex items-center justify-between text-[11.5px] text-lark-subtext pt-1">
+                    <div class="flex items-center justify-between text-[12px] text-lark-subtext pt-1">
                       <div class="flex items-center gap-1.5 min-w-0">
-                        <span class="w-5 h-5 rounded-full bg-[#EBF2FF] text-lark-primary text-[9px] font-bold flex items-center justify-center shrink-0">
+                        <span class="w-5 h-5 rounded-full bg-[#EBF2FF] text-lark-primary text-[12px] font-bold flex items-center justify-center shrink-0">
                           {{ initials(t.assigneeName) }}
                         </span>
                         <span class="truncate">{{ t.assigneeName }}</span>
@@ -315,7 +281,7 @@ import { WorkTabsComponent } from '../../shared/components/work-tabs.component';
 
         <div class="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-0 flex items-center gap-2">
           <span
-            class="text-[13.5px] font-medium text-[#1F2329] truncate"
+            class="text-[14px] font-medium text-[#1F2329] truncate"
             [ngClass]="t.status === 'Done' ? 'line-through text-lark-muted' : ''"
           >
             {{ t.title }}
@@ -325,7 +291,7 @@ import { WorkTabsComponent } from '../../shared/components/work-tabs.component';
               [routerLink]="['/messages']"
               [queryParams]="{ roomId: t.sourceRoomId }"
               (click)="$event.stopPropagation()"
-              class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EBF2FF] text-lark-primary text-[11px] hover:underline shrink-0"
+              class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EBF2FF] text-lark-primary text-[12px] hover:underline shrink-0"
               title="Mở tin nhắn gốc trong Tin nhắn"
             >
               <lucide-icon [img]="ChatIcon" class="w-3 h-3"></lucide-icon>
@@ -337,7 +303,7 @@ import { WorkTabsComponent } from '../../shared/components/work-tabs.component';
         <lark-badge [variant]="priorityVariant(t.priority)">{{ priorityLabel(t.priority) }}</lark-badge>
 
         <div class="hidden sm:flex items-center gap-1.5 w-36 shrink-0">
-          <span class="w-6 h-6 rounded-full bg-slate-200 text-slate-700 text-[10px] font-semibold flex items-center justify-center shrink-0">
+          <span class="w-6 h-6 rounded-full bg-slate-200 text-slate-700 text-[12px] font-semibold flex items-center justify-center shrink-0">
             {{ initials(t.assigneeName) }}
           </span>
           <span class="text-[12px] text-lark-subtext truncate">{{ t.assigneeName }}</span>
@@ -392,9 +358,9 @@ import { WorkTabsComponent } from '../../shared/components/work-tabs.component';
         <div>
           <label class="block font-medium mb-1">Hạn chót</label>
           <div class="flex flex-wrap gap-1.5 mb-1.5">
-            <button type="button" (click)="applyQuickDue('today', createForm)" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[11.5px] text-lark-primary">Hôm nay 17:30</button>
-            <button type="button" (click)="applyQuickDue('tomorrow', createForm)" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[11.5px] text-lark-primary">Ngày mai</button>
-            <button type="button" (click)="applyQuickDue('weekend', createForm)" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[11.5px] text-lark-primary">Cuối tuần</button>
+            <button type="button" (click)="applyQuickDue('today', createForm)" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[12px] text-lark-primary">Hôm nay 17:30</button>
+            <button type="button" (click)="applyQuickDue('tomorrow', createForm)" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[12px] text-lark-primary">Ngày mai</button>
+            <button type="button" (click)="applyQuickDue('weekend', createForm)" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[12px] text-lark-primary">Cuối tuần</button>
           </div>
           <input type="datetime-local" [min]="minDueDateTime" [(ngModel)]="createForm.dueDateLocal" class="w-full h-[36px] px-3 rounded-[6px] border border-[#DEE0E3]" />
         </div>
@@ -601,6 +567,13 @@ export class TasksComponent implements OnInit {
     this.loadTasks(Number(this.route.snapshot.queryParamMap.get('taskId')) || undefined);
   }
 
+  readonly scopeTabs = computed<LarkTab<ChatTaskScope>[]>(() => [
+    { key: 'assigned_to_me', label: 'Việc của tôi' },
+    { key: 'created_by_me', label: 'Tôi đã giao' },
+    { key: 'following', label: 'Đang theo dõi' },
+    ...(this.canViewTeam() ? [{ key: 'team' as const, label: 'Việc của nhóm' }] : [])
+  ]);
+
   setScope(s: ChatTaskScope): void {
     this.scope.set(s);
     this.loadTasks();
@@ -666,6 +639,13 @@ export class TasksComponent implements OnInit {
         }
       }
     });
+  }
+
+  clearFilters(): void {
+    this.keyword = '';
+    this.priorityFilter = '';
+    this.overdueOnly = false;
+    this.loadTasks();
   }
 
   openCreateModal(): void {

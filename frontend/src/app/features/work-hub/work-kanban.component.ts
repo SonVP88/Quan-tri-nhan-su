@@ -32,7 +32,7 @@ import type { WorkHubComponent } from './work-hub.component';
                   <span class="w-2 h-2 rounded-full" [ngClass]="col.dotClass"></span>
                   <span class="text-[13px] font-semibold text-lark-text">{{ col.label }}</span>
                 </div>
-                <span class="text-[11.5px] font-medium px-1.5 py-0.5 rounded bg-lark-surface border border-lark-border text-lark-subtext">
+                <span class="text-[12px] font-medium px-1.5 py-0.5 rounded bg-lark-surface border border-lark-border text-lark-subtext">
                   {{ tasksInColumn(col.key).length }}
                 </span>
               </div>
@@ -48,33 +48,33 @@ import type { WorkHubComponent } from './work-hub.component';
                     class="bg-lark-surface border border-lark-border rounded-[7px] p-3 hover:border-lark-primary/60 hover:shadow-xs cursor-grab active:cursor-grabbing transition-all"
                   >
                     <div class="flex items-center justify-between gap-1 mb-1.5">
-                      <span class="text-[11px] font-medium px-1.5 py-0.5 rounded" [ngClass]="host.taskTypeClass(t.taskType)">
+                      <span class="text-[12px] font-medium px-1.5 py-0.5 rounded" [ngClass]="host.taskTypeClass(t.taskType)">
                         {{ host.taskTypeLabel(t.taskType) }}
                       </span>
-                      <span class="text-[11px] font-medium px-1.5 py-0.5 rounded" [ngClass]="host.priorityClass(t.priority)">
+                      <span class="text-[12px] font-medium px-1.5 py-0.5 rounded" [ngClass]="host.priorityClass(t.priority)">
                         {{ host.priorityLabel(t.priority) }}
                       </span>
                     </div>
 
-                    <div class="text-[13.5px] font-medium text-lark-text leading-snug line-clamp-2">
+                    <div class="text-[14px] font-medium text-lark-text leading-snug line-clamp-2">
                       #{{ t.id }} {{ t.title }}
                     </div>
 
                     @if (t.parentTaskId) {
-                      <div class="mt-1 flex items-center gap-1 text-[11px] text-lark-muted truncate">
+                      <div class="mt-1 flex items-center gap-1 text-[12px] text-lark-muted truncate">
                         <lucide-icon [img]="GitBranchIcon" class="w-3 h-3 shrink-0"></lucide-icon>
                         <span class="truncate">Con của #{{ t.parentTaskId }}</span>
                       </div>
                     }
 
                     @if (t.projectName) {
-                      <div class="mt-1.5 text-[11.5px] text-lark-subtext truncate">
+                      <div class="mt-1.5 text-[12px] text-lark-subtext truncate">
                         <span class="font-medium text-lark-primary">[{{ t.projectCode }}]</span>
                         {{ t.phaseName ? ' · ' + t.phaseName : '' }}
                       </div>
                     }
 
-                    <div class="mt-2.5 pt-2 border-t border-lark-border/70 flex items-center justify-between gap-2 text-[11.5px] text-lark-subtext">
+                    <div class="mt-2.5 pt-2 border-t border-lark-border/70 flex items-center justify-between gap-2 text-[12px] text-lark-subtext">
                       <span class="truncate">{{ t.assigneeName || 'Chưa giao' }}</span>
                       @if (t.deadline) {
                         <span class="shrink-0 font-medium" [ngClass]="host.deadlineClass(t.deadlineState)">
@@ -83,7 +83,7 @@ import type { WorkHubComponent } from './work-hub.component';
                       }
                     </div>
 
-                    <div class="mt-1.5 flex items-center justify-between text-[11px] text-lark-muted">
+                    <div class="mt-1.5 flex items-center justify-between text-[12px] text-lark-muted">
                       <div class="flex items-center gap-2.5">
                         @if (t.subTaskCount > 0) {
                           <span class="inline-flex items-center gap-0.5">
@@ -109,7 +109,7 @@ import type { WorkHubComponent } from './work-hub.component';
                         [ngModel]="t.status"
                         (click)="$event.stopPropagation()"
                         (ngModelChange)="host.quickChangeStatus(t, $event)"
-                        class="text-[11px] bg-lark-canvas border border-lark-border rounded px-1 py-0.5 text-lark-text"
+                        class="text-[12px] bg-lark-canvas border border-lark-border rounded px-1 py-0.5 text-lark-text"
                       >
                         @for (s of host.statusesFor(t.taskType); track s) {
                           <option [value]="s">{{ host.statusLabel(s) }}</option>

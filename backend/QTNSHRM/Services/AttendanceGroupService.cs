@@ -448,7 +448,7 @@ public partial class AttendanceService
             : (matchedOffice is not null
                 ? $"WiFi:{matchedOffice.WifiLabel ?? matchedOffice.Name}"
                 : (request.Latitude.HasValue && request.Longitude.HasValue
-                    ? $"GPS({request.Latitude:F4},{request.Longitude:F4})"
+                    ? FormattableString.Invariant($"GPS({request.Latitude:F4},{request.Longitude:F4})")
                     : $"IP({clientIp})"));
 
         var punch = new AttendancePunch
@@ -536,7 +536,7 @@ public partial class AttendanceService
         openPunch.CheckOutSource = openPunch.IsWfh
             ? "WFH"
             : (request.Latitude.HasValue && request.Longitude.HasValue
-                ? $"GPS({request.Latitude:F4},{request.Longitude:F4})"
+                ? FormattableString.Invariant($"GPS({request.Latitude:F4},{request.Longitude:F4})")
                 : $"IP({_currentUser.IpAddress ?? "Web"})");
         if (!string.IsNullOrWhiteSpace(photoUrl)) openPunch.CheckOutPhotoUrl = photoUrl;
         if (faceScore.HasValue) openPunch.FaceMatchScore = faceScore;

@@ -5,6 +5,15 @@ import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/auth.model';
 import { AuthService } from './auth.service';
 
+export interface AiSelectableModel {
+  providerId: string;
+  providerName: string;
+  providerType: string;
+  modelName: string;
+  tag: string;
+  thinkingLevel: string;
+}
+
 export interface AiActiveModelInfo {
   configured: boolean;
   providerName: string;
@@ -12,6 +21,7 @@ export interface AiActiveModelInfo {
   chatModel: string;
   agentModel: string;
   thinkingLevel: string;
+  availableModels?: AiSelectableModel[];
 }
 
 export interface AiConversationItem {
@@ -171,6 +181,8 @@ export class AiAgentService {
       skillCode?: string | null;
       mode?: 'Chat' | 'Agent';
       imageBase64?: string | null;
+      providerId?: string | null;
+      modelName?: string | null;
     },
     handlers: AiStreamHandlers,
     signal?: AbortSignal

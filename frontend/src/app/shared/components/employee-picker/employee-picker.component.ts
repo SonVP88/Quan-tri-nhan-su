@@ -58,7 +58,7 @@ export interface PickerOption {
             @if (o.sub) { <span class="block text-[12px] text-lark-muted">{{ o.sub }}</span> }
           </button>
         } @empty {
-          <div class="px-3 py-2 text-[12.5px] text-lark-muted">{{ busy() ? 'Đang tìm...' : 'Không tìm thấy nhân viên phù hợp.' }}</div>
+          <div class="px-3 py-2 text-[13px] text-lark-muted">{{ busy() ? 'Đang tìm...' : 'Không tìm thấy nhân viên phù hợp.' }}</div>
         }
         @if (more() > 0) {
           <div class="px-3 py-1.5 text-[12px] text-lark-muted border-t border-lark-border">Còn {{ more() }} người khác, gõ thêm để thu hẹp.</div>

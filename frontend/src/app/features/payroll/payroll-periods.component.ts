@@ -14,7 +14,8 @@ import {
   LarkButtonComponent,
   LarkEmptyStateComponent,
   LarkModalComponent,
-  LarkSkeletonComponent
+  LarkSkeletonComponent,
+  LarkPageHeaderComponent
 } from '../../shared/lark-ui';
 import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
 import { ConfirmService } from '../../core/services/confirm.service';
@@ -23,6 +24,7 @@ import { ConfirmService } from '../../core/services/confirm.service';
   selector: 'app-payroll-periods',
   standalone: true,
   imports: [
+    LarkPageHeaderComponent,
     VnDatePipe,
     CommonModule,
     FormsModule,
@@ -38,20 +40,14 @@ import { ConfirmService } from '../../core/services/confirm.service';
   template: `
     <div class="space-y-5">
       <!-- Header -->
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Quản lý Kỳ lương</h1>
-          <p class="text-[13px] text-lark-subtext mt-0.5">
-            Quy trình: Kế toán lập và tính lương → Giám đốc phê duyệt → Kế toán xác nhận chi trả và phát hành phiếu lương
-          </p>
-        </div>
-        @if (canManagePayroll()) {
-          <lark-button variant="primary" (click)="openCreateModal()">
-            <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
-            Tạo kỳ lương mới
-          </lark-button>
-        }
-      </div>
+      <lark-page-header heading="Quản lý kỳ lương" description="Lương và phúc lợi lập bảng → Giám đốc duyệt → Kế toán chi trả và phát hành phiếu lương">
+      @if (canManagePayroll()) {
+        <lark-button variant="primary" (click)="openCreateModal()">
+          <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+          Tạo kỳ lương mới
+        </lark-button>
+      }
+      </lark-page-header>
 
       <!-- Filters -->
       @if (periods().length > 0) {
@@ -68,7 +64,7 @@ import { ConfirmService } from '../../core/services/confirm.service';
               <option [value]="s">{{ s }}</option>
             }
           </select>
-          <span class="text-[12.5px] text-lark-muted">{{ visiblePeriods().length }}/{{ periods().length }} kỳ</span>
+          <span class="text-[13px] text-lark-muted">{{ visiblePeriods().length }}/{{ periods().length }} kỳ</span>
         </div>
       }
 
@@ -110,9 +106,12 @@ import { ConfirmService } from '../../core/services/confirm.service';
                         Tháng {{ p.month }}/{{ p.year }}
                       </a>
                       @if (isCurrent(p)) {
-                        <span class="ml-1.5 text-[11px] font-medium text-lark-primary">Kỳ hiện tại</span>
+                        <span class="ml-1.5 text-[12px] font-medium text-lark-primary">Kỳ hiện tại</span>
                       }
-                      <div class="text-[11.5px] text-lark-muted">{{ p.periodCode }}</div>
+                      <div class="text-[12px] text-lark-muted">{{ p.periodCode }}</div>
+                      @if (p.openFeedbackCount) {
+                        <a [routerLink]="['/payroll/periods', p.id]" class="text-[12px] font-medium text-lark-danger hover:underline">{{ p.openFeedbackCount }} thắc mắc chờ xử lý</a>
+                      }
                     </td>
                     <td class="py-2.5 px-4 text-lark-subtext">{{ p.startDate | vnDate }} → {{ p.endDate | vnDate }}</td>
                     <td class="py-2.5 px-4 text-right tabular-nums">{{ p.standardWorkDays }}</td>
@@ -141,7 +140,7 @@ import { ConfirmService } from '../../core/services/confirm.service';
                             type="button"
                             (click)="runAction(a.kind, p)"
                             [ngClass]="isDue(p) ? 'bg-lark-primary text-white hover:bg-lark-hover' : 'border border-lark-border text-lark-text hover:bg-lark-rowHover'"
-                            class="h-[32px] px-3 rounded-[6px] text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                            class="h-[32px] px-3 rounded-[6px] text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                           >
                             <lucide-icon [img]="a.icon" class="w-3.5 h-3.5"></lucide-icon>
                             {{ a.label }}
@@ -149,7 +148,7 @@ import { ConfirmService } from '../../core/services/confirm.service';
                         } @else {
                           <a
                             [routerLink]="['/payroll/periods', p.id]"
-                            class="h-[32px] px-3 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[12.5px] font-medium text-lark-text inline-flex items-center gap-1.5 whitespace-nowrap"
+                            class="h-[32px] px-3 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5 whitespace-nowrap"
                           >
                             <lucide-icon [img]="EyeIcon" class="w-3.5 h-3.5"></lucide-icon>
                             Xem bảng lương

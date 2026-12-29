@@ -1,18 +1,18 @@
-import { Component, EventEmitter, HostBinding, Input, Output } from '@angular/core';
+import { Component, ElementRef, EventEmitter, HostBinding, Input, Output, inject } from '@angular/core';
 
 export interface SortState {
   by: string;
   desc: boolean;
 }
 
-/** Tiêu đề cột bấm để sắp xếp: `<th appSort="fullName" [sort]="sort()" (sortChange)="...">`. */
+/** Tiêu đề cột bấm để sắp xếp: `<th appSort="fullName" [sort]="sort()" (sortChange)="...">`; cột gộp hai thông tin thì đặt hai `<span appSort>` trong một `<th>`. */
 @Component({
-  selector: 'th[appSort]',
+  selector: 'th[appSort], span[appSort]',
   standalone: true,
   template: `
-    <button type="button" (click)="toggle()" class="inline-flex items-center gap-1 font-semibold hover:text-lark-text">
+    <button type="button" (click)="toggle()" class="inline-flex items-center gap-1 font-semibold whitespace-nowrap hover:text-lark-text">
       <span><ng-content></ng-content></span>
-      <span aria-hidden="true" class="text-[10px] w-2" [class.opacity-30]="sort.by !== appSort">{{ sort.by !== appSort ? '↕' : sort.desc ? '↓' : '↑' }}</span>
+      <span aria-hidden="true" class="text-[12px] w-2" [class.opacity-30]="sort.by !== appSort">{{ sort.by !== appSort ? '↕' : sort.desc ? '↓' : '↑' }}</span>
     </button>
   `
 })
@@ -21,7 +21,10 @@ export class SortHeaderComponent {
   @Input({ required: true }) sort: SortState = { by: '', desc: false };
   @Output() sortChange = new EventEmitter<SortState>();
 
-  @HostBinding('attr.aria-sort') get ariaSort(): string {
+  private readonly isColumn = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement.tagName === 'TH';
+
+  @HostBinding('attr.aria-sort') get ariaSort(): string | null {
+    if (!this.isColumn) return null;
     return this.sort.by !== this.appSort ? 'none' : this.sort.desc ? 'descending' : 'ascending';
   }
 

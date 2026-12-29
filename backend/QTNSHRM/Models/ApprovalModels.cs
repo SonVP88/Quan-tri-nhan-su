@@ -108,7 +108,19 @@ public record PreviewApprovalStepDto(
 public record PreviewApprovalFlowResponse(
     string Category,
     IReadOnlyList<PreviewApprovalStepDto> Steps,
-    IReadOnlyList<CcUserDto> CcUsers
+    IReadOnlyList<CcUserDto> CcUsers,
+    /// <summary>Vì sao đơn đi theo luồng này: ngưỡng nào được áp dụng, bước nào được bỏ qua hoặc gộp.</summary>
+    IReadOnlyList<string>? Notes = null
+);
+
+/// <summary>Chạy thử luồng duyệt cho một nhân viên, với cấu hình đang sửa mà chưa lưu.</summary>
+public record SimulateApprovalFlowRequest(
+    int EmployeeId,
+    string RequestType,
+    decimal? TotalAmount = null,
+    decimal? Days = null,
+    decimal? OtHours = null,
+    ApprovalWorkflowRulesSettings? Rules = null
 );
 
 public record MarkPaidRequest(string? PaymentProofUrl, string? Note);
@@ -132,7 +144,10 @@ public record FinanceSummaryResponse(
 
 public record CcUserDto(int UserId, string FullName, string RoleCode);
 
-public record ApprovalActionRequest(string? Comment);
+public record ApprovalActionRequest(string? Comment, string? ApprovedCheckIn = null, string? ApprovedCheckOut = null);
+
+/// <summary>Giờ vào/ra do người duyệt chốt cho đơn sửa công (HH:mm). Để trống nghĩa là giữ mức đang có trên đơn.</summary>
+public record ApprovedAttendanceTimes(string? CheckIn, string? CheckOut);
 
 public record RequestRevokeDto(string Reason);
 
@@ -165,7 +180,8 @@ public record ApprovalStepDto(
     string? StepRole,
     string Status,
     string? Comment,
-    DateTime? ActionAt
+    DateTime? ActionAt,
+    string? ApproverAvatarUrl = null
 );
 
 public record ApprovalRequestDto(
@@ -197,7 +213,8 @@ public record ApprovalRequestDto(
     string RevokeStatus = "None",
     string? RevokeReason = null,
     DateTime? RevokeRequestedAt = null,
-    string? RevokeProcessorNote = null
+    string? RevokeProcessorNote = null,
+    string? RequesterAvatarUrl = null
 );
 
 public record ApprovalCenterResponse(
@@ -205,7 +222,8 @@ public record ApprovalCenterResponse(
     IReadOnlyList<ApprovalRequestDto> MyRequests,
     IReadOnlyList<ApprovalRequestDto> PendingMyApproval,
     IReadOnlyList<ApprovalRequestDto> ProcessedByMe,
-    IReadOnlyList<ApprovalRequestDto> WaitingPayment
+    IReadOnlyList<ApprovalRequestDto> WaitingPayment,
+    IReadOnlyList<ApprovalRequestDto> PendingRevokes
 );
 
 public record NotificationDto(

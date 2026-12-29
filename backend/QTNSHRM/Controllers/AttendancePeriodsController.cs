@@ -45,11 +45,24 @@ public class AttendancePeriodsController : ControllerBase
             await _service.SubmitMyConfirmAsync(year, month, request, ct),
             request.Confirmed ? "Đã xác nhận bảng công." : "Đã gửi báo cáo sai lệch bảng công."));
 
+    [HttpGet("{year:int}/{month:int}/confirmations")]
+    [RequirePermission(Permissions.AttendanceManage)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<AttendanceConfirmationDto>>>> GetConfirmations(int year, int month, CancellationToken ct)
+        => Ok(ApiResponse<IReadOnlyList<AttendanceConfirmationDto>>.Ok(await _service.GetConfirmationsAsync(year, month, ct)));
+
+    [HttpPost("{year:int}/{month:int}/confirmations/{employeeId:int}/resolve")]
+    [RequirePermission(Permissions.AttendanceManage)]
+    public async Task<ActionResult<ApiResponse<AttendancePeriodSummaryDto>>> ResolveDispute(
+        int year, int month, int employeeId, [FromBody] ResolveAttendanceDisputeRequest request, CancellationToken ct)
+        => Ok(ApiResponse<AttendancePeriodSummaryDto>.Ok(
+            await _service.ResolveDisputeAsync(year, month, employeeId, request.Reply, ct),
+            "Đã trả lời và mời nhân viên xác nhận lại."));
+
     [HttpPost("{year:int}/{month:int}/lock")]
     [RequirePermission(Permissions.AttendanceManage)]
-    public async Task<ActionResult<ApiResponse<AttendancePeriodSummaryDto>>> LockPeriod(int year, int month, CancellationToken ct)
+    public async Task<ActionResult<ApiResponse<AttendancePeriodSummaryDto>>> LockPeriod(int year, int month, CancellationToken ct, [FromQuery] bool force = false)
         => Ok(ApiResponse<AttendancePeriodSummaryDto>.Ok(
-            await _service.LockPeriodAsync(year, month, ct),
+            await _service.LockPeriodAsync(year, month, force, ct),
             $"Đã chốt khóa bảng công tháng {month:00}/{year}."));
 
     [HttpPost("{year:int}/{month:int}/unlock")]

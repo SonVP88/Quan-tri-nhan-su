@@ -4,4 +4,8 @@ export * from './lark-drawer.component';
 export * from './lark-modal.component';
 export * from './lark-empty-state.component';
 export * from './lark-skeleton.component';
-
+export * from './lark-page-header.component';
+export * from './lark-tabs.component';
+export * from './lark-stat.component';
+export * from './lark-avatar.component';
+export * from './lark-filters.component';

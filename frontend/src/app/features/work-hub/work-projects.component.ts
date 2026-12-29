@@ -23,16 +23,16 @@ import type { WorkHubComponent } from './work-hub.component';
               <div class="flex items-start justify-between gap-2">
                 <div>
                   <div class="flex items-center gap-2">
-                    <span class="px-2 py-0.5 rounded bg-lark-light text-lark-primary text-[11.5px] font-semibold">
+                    <span class="px-2 py-0.5 rounded bg-lark-light text-lark-primary text-[12px] font-semibold">
                       {{ p.projectCode }}
                     </span>
-                    <span class="px-2 py-0.5 rounded text-[11.5px] font-medium" [ngClass]="projectStatusClass(p.status)">
+                    <span class="px-2 py-0.5 rounded text-[12px] font-medium" [ngClass]="projectStatusClass(p.status)">
                       {{ projectStatusLabel(p.status) }}
                     </span>
                   </div>
                   <h3 class="text-[15.5px] font-semibold text-lark-text mt-1">{{ p.name }}</h3>
                   @if (p.description) {
-                    <p class="text-[12.5px] text-lark-subtext mt-0.5">{{ p.description }}</p>
+                    <p class="text-[13px] text-lark-subtext mt-0.5">{{ p.description }}</p>
                   }
                 </div>
 
@@ -72,7 +72,7 @@ import type { WorkHubComponent } from './work-hub.component';
               <!-- Phases -->
               <div class="pt-2.5 border-t border-lark-border">
                 <div class="flex items-center justify-between mb-2">
-                  <span class="text-[12.5px] font-semibold text-lark-text">Giai đoạn ({{ p.phases.length }})</span>
+                  <span class="text-[13px] font-semibold text-lark-text">Giai đoạn ({{ p.phases.length }})</span>
                   <button
                     type="button"
                     (click)="openTasksOfProject(p.id)"
@@ -84,18 +84,18 @@ import type { WorkHubComponent } from './work-hub.component';
 
                 <div class="space-y-1.5">
                   @for (ph of p.phases; track ph.id) {
-                    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[6px] bg-lark-canvas text-[12.5px]">
+                    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[6px] bg-lark-canvas text-[13px]">
                       <div class="flex items-center gap-2 min-w-0">
-                        <span class="text-lark-muted text-[11px]">#{{ ph.sortOrder }}</span>
+                        <span class="text-lark-muted text-[12px]">#{{ ph.sortOrder }}</span>
                         <span class="font-medium truncate" [class.line-through]="ph.status === 'Completed'">{{ ph.name }}</span>
-                        <span class="text-[11px] text-lark-muted">({{ ph.doneCount }}/{{ ph.taskCount }})</span>
+                        <span class="text-[12px] text-lark-muted">({{ ph.doneCount }}/{{ ph.taskCount }})</span>
                       </div>
                       @if (host.canManage() || p.managerUserId === host.currentUserId()) {
                         <div class="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
                             (click)="togglePhaseStatus(p.id, ph)"
-                            class="text-[11px] px-1.5 py-0.5 rounded border border-lark-border bg-lark-surface hover:bg-lark-rowHover"
+                            class="text-[12px] px-1.5 py-0.5 rounded border border-lark-border bg-lark-surface hover:bg-lark-rowHover"
                           >
                             {{ ph.status === 'Completed' ? 'Mở lại' : 'Hoàn tất' }}
                           </button>
@@ -120,7 +120,7 @@ import type { WorkHubComponent } from './work-hub.component';
                       [(ngModel)]="newPhaseNames[p.id]"
                       (keyup.enter)="addPhase(p.id)"
                       placeholder="Thêm giai đoạn mới (vd. Phân tích, Phát triển, Nghiệm thu)..."
-                      class="flex-1 h-[30px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[12.5px]"
+                      class="flex-1 h-[30px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]"
                     />
                     <lark-button variant="secondary" (click)="addPhase(p.id)">Thêm</lark-button>
                   </div>
@@ -147,14 +147,14 @@ import type { WorkHubComponent } from './work-hub.component';
     >
       <div class="space-y-3">
         @if (host.projectError()) {
-          <div class="p-2.5 rounded-[6px] bg-red-50 border border-red-200 text-[12.5px] text-red-700">
+          <div class="p-2.5 rounded-[6px] bg-red-50 border border-red-200 text-[13px] text-red-700">
             {{ host.projectError() }}
           </div>
         }
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label class="block text-[12.5px] font-medium text-lark-text mb-1">Mã dự án <span class="text-lark-danger">*</span></label>
+            <label class="block text-[13px] font-medium text-lark-text mb-1">Mã dự án <span class="text-lark-danger">*</span></label>
             <input
               type="text"
               [(ngModel)]="host.projectForm.projectCode"
@@ -163,7 +163,7 @@ import type { WorkHubComponent } from './work-hub.component';
             />
           </div>
           <div class="sm:col-span-2">
-            <label class="block text-[12.5px] font-medium text-lark-text mb-1">Tên dự án <span class="text-lark-danger">*</span></label>
+            <label class="block text-[13px] font-medium text-lark-text mb-1">Tên dự án <span class="text-lark-danger">*</span></label>
             <input
               type="text"
               [(ngModel)]="host.projectForm.name"
@@ -175,7 +175,7 @@ import type { WorkHubComponent } from './work-hub.component';
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label class="block text-[12.5px] font-medium text-lark-text mb-1">Trạng thái</label>
+            <label class="block text-[13px] font-medium text-lark-text mb-1">Trạng thái</label>
             <select
               [(ngModel)]="host.projectForm.status"
               class="w-full h-[36px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]"
@@ -186,7 +186,7 @@ import type { WorkHubComponent } from './work-hub.component';
             </select>
           </div>
           <div>
-            <label class="block text-[12.5px] font-medium text-lark-text mb-1">Quản lý dự án</label>
+            <label class="block text-[13px] font-medium text-lark-text mb-1">Quản lý dự án</label>
             <select
               [(ngModel)]="host.projectForm.managerUserId"
               class="w-full h-[36px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]"
@@ -197,7 +197,7 @@ import type { WorkHubComponent } from './work-hub.component';
             </select>
           </div>
           <div>
-            <label class="block text-[12.5px] font-medium text-lark-text mb-1">Phòng ban</label>
+            <label class="block text-[13px] font-medium text-lark-text mb-1">Phòng ban</label>
             <select
               [(ngModel)]="host.projectForm.departmentId"
               class="w-full h-[36px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]"
@@ -212,7 +212,7 @@ import type { WorkHubComponent } from './work-hub.component';
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-[12.5px] font-medium text-lark-text mb-1">Ngày bắt đầu</label>
+            <label class="block text-[13px] font-medium text-lark-text mb-1">Ngày bắt đầu</label>
             <input
               type="date"
               [(ngModel)]="host.projectForm.startDate"
@@ -220,7 +220,7 @@ import type { WorkHubComponent } from './work-hub.component';
             />
           </div>
           <div>
-            <label class="block text-[12.5px] font-medium text-lark-text mb-1">Ngày kết thúc</label>
+            <label class="block text-[13px] font-medium text-lark-text mb-1">Ngày kết thúc</label>
             <input
               type="date"
               [(ngModel)]="host.projectForm.endDate"
@@ -230,7 +230,7 @@ import type { WorkHubComponent } from './work-hub.component';
         </div>
 
         <div>
-          <label class="block text-[12.5px] font-medium text-lark-text mb-1">Thành viên dự án</label>
+          <label class="block text-[13px] font-medium text-lark-text mb-1">Thành viên dự án</label>
           <div class="flex flex-wrap gap-1.5 mb-1.5">
             @for (uid of host.projectForm.memberUserIds; track uid) {
               <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[12px] bg-lark-light text-lark-primary">
@@ -255,8 +255,8 @@ import type { WorkHubComponent } from './work-hub.component';
 
         @if (!host.projectForm.id) {
           <div>
-            <label class="block text-[12.5px] font-medium text-lark-text mb-1">
-              Giai đoạn khởi tạo <span class="text-[11px] font-normal text-lark-muted">(ngăn cách bằng dấu phẩy, không bắt buộc)</span>
+            <label class="block text-[13px] font-medium text-lark-text mb-1">
+              Giai đoạn khởi tạo <span class="text-[12px] font-normal text-lark-muted">(ngăn cách bằng dấu phẩy, không bắt buộc)</span>
             </label>
             <input
               type="text"
@@ -268,7 +268,7 @@ import type { WorkHubComponent } from './work-hub.component';
         }
 
         <div>
-          <label class="block text-[12.5px] font-medium text-lark-text mb-1">Mô tả</label>
+          <label class="block text-[13px] font-medium text-lark-text mb-1">Mô tả</label>
           <textarea
             [(ngModel)]="host.projectForm.description"
             rows="2"

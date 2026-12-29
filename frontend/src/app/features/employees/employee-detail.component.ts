@@ -1,3 +1,4 @@
+import { AvatarEditorComponent } from '../../shared/components/avatar-editor/avatar-editor.component';
 import { CommonModule } from '@angular/common';
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -33,7 +34,8 @@ import {
   LarkDrawerComponent,
   LarkEmptyStateComponent,
   LarkModalComponent,
-  LarkSkeletonComponent
+  LarkSkeletonComponent,
+  LarkTabsComponent
 } from '../../shared/lark-ui';
 import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
 import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
@@ -52,6 +54,8 @@ interface ChecklistRow {
   selector: 'app-employee-detail',
   standalone: true,
   imports: [
+    AvatarEditorComponent,
+    LarkTabsComponent,
     StatusTranslatePipe,
     VnDatePipe,
     CommonModule,
@@ -84,14 +88,12 @@ interface ChecklistRow {
         </div>
       } @else if (employee()) {
         <!-- Top Profile Header Card -->
-        <div class="bg-lark-surface border border-lark-border rounded-[8px] p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5 flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-4">
           <div class="flex items-center gap-4">
-            <div class="w-16 h-16 rounded-full bg-lark-primary text-white font-bold text-[20px] flex items-center justify-center shrink-0">
-              {{ getInitials(employee()!.fullName) }}
-            </div>
+            <app-avatar-editor [name]="employee()!.fullName" [employeeId]="employee()!.id" [url]="employee()!.avatarUrl" [editable]="canManage()" (changed)="onAvatarChanged($event)"></app-avatar-editor>
             <div>
               <div class="flex items-center gap-2.5 flex-wrap">
-                <h1 class="text-[20px] font-semibold text-lark-text">{{ employee()!.fullName }}</h1>
+                <h1 class="text-[18px] font-semibold text-lark-text">{{ employee()!.fullName }}</h1>
                 <lark-badge [variant]="employee()!.status === 'Official' ? 'success' : employee()!.status === 'Probation' ? 'warning' : 'danger'">
                   {{ employee()!.status === 'Official' ? 'Chính thức' : employee()!.status === 'Probation' ? 'Thử việc' : 'Đã nghỉ' }}
                 </lark-badge>
@@ -135,20 +137,8 @@ interface ChecklistRow {
 
         <!-- Horizontal Tabs -->
         <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
-          <div class="border-b border-lark-border px-5 flex gap-7 overflow-x-auto">
-            @for (tab of tabs; track tab.key) {
-              <button
-                type="button"
-                (click)="activeTab.set(tab.key)"
-                class="py-3.5 text-[13.5px] font-medium border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors"
-                [ngClass]="activeTab() === tab.key
-                  ? 'border-lark-primary text-lark-primary'
-                  : 'border-transparent text-lark-subtext hover:text-lark-text'"
-              >
-                <lucide-icon [img]="tab.icon" class="w-4 h-4"></lucide-icon>
-                {{ tab.label }}
-              </button>
-            }
+          <div class="border-b border-lark-border px-5">
+            <lark-tabs [tabs]="tabs" [active]="activeTab()" (activeChange)="activeTab.set($event)"></lark-tabs>
           </div>
 
           <div class="p-6">
@@ -188,6 +178,9 @@ interface ChecklistRow {
                     <div><div class="text-lark-muted text-[12px]">Ca mặc định</div><div class="font-medium mt-0.5">{{ employee()!.defaultShiftName || '—' }}</div></div>
                     <div><div class="text-lark-muted text-[12px]">Ngày vào làm</div><div class="font-medium mt-0.5">{{ employee()!.hireDate | vnDate }}</div></div>
                     <div><div class="text-lark-muted text-[12px]">Ngày chính thức</div><div class="font-medium mt-0.5">{{ (employee()!.officialDate || 'Đang thử việc') | vnDate }}</div></div>
+                    @if (employee()!.terminationDate) {
+                      <div><div class="text-lark-muted text-[12px]">Ngày làm việc cuối</div><div class="font-medium mt-0.5 text-lark-danger">{{ employee()!.terminationDate | vnDate }}</div></div>
+                    }
                   </div>
                 </div>
 
@@ -235,7 +228,7 @@ interface ChecklistRow {
                             <lark-badge variant="warning">Sắp hết hạn (&lt; 30 ngày)</lark-badge>
                           }
                         </div>
-                        <div class="text-[12.5px] text-lark-subtext">
+                        <div class="text-[13px] text-lark-subtext">
                           Thời hạn: <strong>{{ c.startDate | vnDate }}</strong> → <strong>{{ (c.endDate || 'Không xác định') | vnDate }}</strong>
                           @if (!hideSalary() && c.baseSalary != null) {
                             · Lương HĐ: <strong class="text-lark-text">{{ c.baseSalary | number:'1.0-0' }} ₫</strong>
@@ -248,14 +241,14 @@ interface ChecklistRow {
                           <button
                             type="button"
                             (click)="downloadContractPdf(c.id, c.contractNumber)"
-                            class="h-[34px] px-3 rounded-[6px] bg-lark-light text-lark-primary hover:bg-lark-primary hover:text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors"
+                            class="h-[34px] px-3 rounded-[6px] bg-lark-light text-lark-primary hover:bg-lark-primary hover:text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
                           >
                             <lucide-icon [img]="FileTextIcon" class="w-3.5 h-3.5"></lucide-icon>
                             Xem PDF
                           </button>
                         }
                         @if (canManage()) {
-                          <label class="h-[34px] px-3 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[12.5px] font-medium text-lark-text inline-flex items-center gap-1.5 cursor-pointer">
+                          <label class="h-[34px] px-3 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5 cursor-pointer">
                             <lucide-icon [img]="UploadIcon" class="w-3.5 h-3.5"></lucide-icon>
                             Tải lên PDF
                             <input type="file" accept=".pdf" class="hidden" (change)="uploadContractPdf(c.id, $event)" />
@@ -285,14 +278,14 @@ interface ChecklistRow {
                 <option value="Certificate">Chứng chỉ</option>
                 <option value="Other">Khác</option>
               </select>
-              <label class="lark-button border border-lark-border rounded-[6px] px-3 py-1.5 text-[12.5px] cursor-pointer">
+              <label class="lark-button border border-lark-border rounded-[6px] px-3 py-1.5 text-[13px] cursor-pointer">
                 Tải tài liệu lên
                 <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="hidden" (change)="onEmployeeDocumentSelected($event)" />
               </label>
             }
           </div>
           @if (employeeDocuments().length === 0) {
-            <div class="text-[12.5px] text-lark-muted">Chưa có tài liệu nào cho nhân viên này.</div>
+            <div class="text-[13px] text-lark-muted">Chưa có tài liệu nào cho nhân viên này.</div>
           } @else {
             <div class="space-y-2">
               @for (doc of employeeDocuments(); track doc.id) {
@@ -321,15 +314,15 @@ interface ChecklistRow {
                     <div class="text-[13px] font-semibold text-lark-text">{{ lb.leaveTypeName }} ({{ lb.year }})</div>
                     <div class="mt-3 grid grid-cols-3 gap-2 text-center text-[12px]">
                       <div class="bg-white rounded-[6px] p-2 border border-lark-border/70">
-                        <div class="text-lark-muted text-[11px]">Tổng</div>
+                        <div class="text-lark-muted text-[12px]">Tổng</div>
                         <div class="font-semibold mt-0.5">{{ lb.totalDays }}</div>
                       </div>
                       <div class="bg-white rounded-[6px] p-2 border border-lark-border/70">
-                        <div class="text-lark-muted text-[11px]">Đã dùng</div>
+                        <div class="text-lark-muted text-[12px]">Đã dùng</div>
                         <div class="font-semibold text-lark-warning mt-0.5">{{ lb.usedDays }}</div>
                       </div>
                       <div class="bg-white rounded-[6px] p-2 border border-lark-border/70">
-                        <div class="text-lark-muted text-[11px]">Còn lại</div>
+                        <div class="text-lark-muted text-[12px]">Còn lại</div>
                         <div class="font-semibold text-lark-primary mt-0.5">{{ lb.remainingDays }}</div>
                       </div>
                     </div>
@@ -348,11 +341,11 @@ interface ChecklistRow {
                     <div class="relative pl-6 border-l-2 border-lark-primary/40">
                       <span class="absolute -left-[7px] top-1 w-3 h-3 rounded-full bg-lark-primary border-2 border-white"></span>
                       <div class="flex items-center justify-between gap-2">
-                        <span class="text-[13.5px] font-semibold text-lark-text">{{ historyLabel(h.eventType) }}</span>
+                        <span class="text-[14px] font-semibold text-lark-text">{{ historyLabel(h.eventType) }}</span>
                         <span class="text-[12px] text-lark-muted">{{ h.effectiveDate | vnDate }}</span>
                       </div>
                       @if (h.note) {
-                        <div class="text-[12.5px] text-lark-subtext mt-0.5">{{ h.note }}</div>
+                        <div class="text-[13px] text-lark-subtext mt-0.5">{{ h.note }}</div>
                       }
                     </div>
                   }
@@ -363,7 +356,7 @@ interface ChecklistRow {
             <!-- Tab 5: Onboarding / Offboarding Checklist -->
             @if (activeTab() === 'checklist') {
               <div class="space-y-3 text-[13px]">
-                <div class="text-[12.5px] text-lark-subtext mb-2">Tích chọn để cập nhật tiến độ bàn giao / tiếp nhận nhân sự:</div>
+                <div class="text-[13px] text-lark-subtext mb-2">Tích chọn để cập nhật tiến độ bàn giao / tiếp nhận nhân sự:</div>
                 @for (item of checklistItems(); track item.id) {
                   <label class="flex items-center justify-between p-3 rounded-[8px] border border-lark-border hover:bg-lark-rowHover/50 cursor-pointer">
                     <div class="flex items-center gap-3">
@@ -394,7 +387,7 @@ interface ChecklistRow {
                 }
 
                 <div class="flex items-center justify-between">
-                  <div class="text-[12.5px] text-lark-subtext">Danh sách thiết bị, tài sản công ty đã cấp phát cho nhân viên:</div>
+                  <div class="text-[13px] text-lark-subtext">Danh sách thiết bị, tài sản công ty đã cấp phát cho nhân viên:</div>
                   @if (canManage()) {
                     <lark-button variant="primary" size="sm" (click)="showAssetModal.set(true)">+ Cấp phát tài sản</lark-button>
                   }
@@ -513,7 +506,7 @@ interface ChecklistRow {
                     </div>
                   }
                   @if (dependents().length === 0) {
-                    <div class="text-lark-muted text-[12.5px]">Chưa có người phụ thuộc nào được khai báo.</div>
+                    <div class="text-lark-muted text-[13px]">Chưa có người phụ thuộc nào được khai báo.</div>
                   } @else {
                     <div class="overflow-x-auto border border-lark-border rounded-[6px]">
                       <table class="w-full text-left border-collapse">
@@ -633,7 +626,7 @@ interface ChecklistRow {
       >
         <div class="space-y-4 text-[13px]">
           @if (faceCaptureError()) {
-            <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12.5px]">{{ faceCaptureError() }}</div>
+            <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">{{ faceCaptureError() }}</div>
           }
           <div class="relative mx-auto w-full max-w-[380px] aspect-[4/3] rounded-[10px] overflow-hidden bg-black border border-lark-border">
             <video #employeeFaceVideo autoplay muted playsinline class="w-full h-full object-cover"></video>
@@ -1142,6 +1135,7 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
       case 'Transferred': return 'Điều chuyển phòng ban';
       case 'SalaryChanged': return 'Điều chỉnh mức lương';
       case 'Resigned': return 'Nghỉ việc';
+      case 'ProbationFailed': return 'Không đạt thử việc';
       case 'ResignationApproved': return 'Đã duyệt đơn nghỉ việc';
       case 'ResignationCancelled': return 'Hủy đơn nghỉ việc';
       case 'ProfileUpdated': return 'Cập nhật hồ sơ';
@@ -1252,9 +1246,8 @@ export class EmployeeDetailComponent implements OnInit, OnDestroy {
     return diff >= 0 && diff <= 30;
   }
 
-  getInitials(name: string): string {
-    const parts = name.trim().split(/\s+/);
-    return parts.length >= 2 ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase() : name.slice(0, 2).toUpperCase();
+  onAvatarChanged(avatarUrl: string | undefined): void {
+    this.employee.update((e) => (e ? { ...e, avatarUrl } : e));
   }
 
   loadTaxData(employeeId: number): void {

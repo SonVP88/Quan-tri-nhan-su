@@ -58,15 +58,15 @@ import type { SystemSettingsComponent } from './system-settings.component';
                     <img [src]="host.company.logoUrl" alt="Logo" class="w-10 h-10 object-contain rounded border border-lark-border" />
                   }
                   <div>
-                    <div class="text-[13.5px] font-bold text-lark-primary">{{ host.company.companyName || 'TÊN CÔNG TY' }}</div>
-                    <div class="text-[11px] text-lark-subtext">MST: {{ host.company.taxCode || '—' }} · Đường dây nóng: {{ host.company.hotline || '—' }}</div>
+                    <div class="text-[14px] font-bold text-lark-primary">{{ host.company.companyName || 'TÊN CÔNG TY' }}</div>
+                    <div class="text-[12px] text-lark-subtext">MST: {{ host.company.taxCode || '—' }} · Đường dây nóng: {{ host.company.hotline || '—' }}</div>
                   </div>
                 </div>
-                <div class="text-[11px] text-lark-muted">{{ host.company.address || 'Địa chỉ công ty' }}</div>
+                <div class="text-[12px] text-lark-muted">{{ host.company.address || 'Địa chỉ công ty' }}</div>
                 <div class="pt-2 border-t border-lark-border text-[13px] font-bold text-lark-text">PHIẾU LƯƠNG NHÂN VIÊN - THÁNG 12/2026</div>
               </div>
             </div>
-            <div class="text-[11.5px] text-lark-muted">
+            <div class="text-[12px] text-lark-muted">
               Mọi phiếu lương và phiếu phê duyệt PDF sẽ tự động sử dụng thông tin doanh nghiệp này.
             </div>
           </div>

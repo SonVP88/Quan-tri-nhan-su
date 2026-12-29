@@ -254,7 +254,8 @@ public class ContractService : IContractService
             c.Status,
             c.FileUrl,
             c.Notes,
-            daysRemaining
+            daysRemaining,
+            EmployeeAvatarUrl: c.Employee.AvatarUrl
         );
     }
 }

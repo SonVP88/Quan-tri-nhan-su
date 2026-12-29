@@ -31,6 +31,22 @@ public static class ImageFiles
         return $"{UrlPrefix}{month}/{name}";
     }
 
+    /// <summary>Xóa ảnh cũ đã thay. Chỉ động tới tệp nằm trong thư mục ảnh tải lên; lỗi xóa không làm hỏng thao tác chính.</summary>
+    public static void TryDelete(string? url, string webRoot)
+    {
+        if (string.IsNullOrWhiteSpace(url) || ResolvePath(url, webRoot) is not { } path) return;
+        try { File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static string? ResolvePath(string url, string webRoot)
+    {
+        if (!url.StartsWith(UrlPrefix, StringComparison.OrdinalIgnoreCase)) return null;
+        var root = Path.GetFullPath(Path.Combine(webRoot, "uploads", "images")) + Path.DirectorySeparatorChar;
+        var path = Path.GetFullPath(Path.Combine(root, url[UrlPrefix.Length..]));
+        return path.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(path) ? path : null;
+    }
+
     /// <summary>Đọc logo để in vào PDF. Chỉ đọc ảnh đã tải lên hệ thống, không gọi ra địa chỉ bên ngoài.</summary>
     public static byte[]? TryRead(string? url, string webRoot)
     {
@@ -42,13 +58,7 @@ public static class ImageFiles
             {
                 bytes = Convert.FromBase64String(url[(url.IndexOf(',') + 1)..]);
             }
-            else if (url.StartsWith(UrlPrefix, StringComparison.OrdinalIgnoreCase))
-            {
-                var root = Path.GetFullPath(Path.Combine(webRoot, "uploads", "images")) + Path.DirectorySeparatorChar;
-                var path = Path.GetFullPath(Path.Combine(root, url[UrlPrefix.Length..]));
-                if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return null;
-                bytes = File.ReadAllBytes(path);
-            }
+            else if (ResolvePath(url, webRoot) is { } path) bytes = File.ReadAllBytes(path);
             else return null;
             return DetectExtension(bytes) is null ? null : bytes;
         }

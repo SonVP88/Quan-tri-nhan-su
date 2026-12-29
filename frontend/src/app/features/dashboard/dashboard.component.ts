@@ -6,7 +6,7 @@ import {
   OnInit,
   ViewChild,
   computed,
-  inject,
+  effect, inject,
   signal
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -33,6 +33,8 @@ import {
   Wifi,
   X
 } from 'lucide-angular';
+import { ThemeService } from '../../core/services/theme.service';
+import { applyChartTheme } from '../../shared/utils/chart-theme';
 import { AuthService } from '../../core/services/auth.service';
 import { ChatTaskService } from '../../core/services/chat-task.service';
 import { ChatTask } from '../../core/models/chat-task.model';
@@ -85,7 +87,7 @@ Chart.register(...registerables);
       <!-- 1. Header chào mừng theo khung giờ -->
       <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 class="text-[20px] font-semibold text-lark-text">
+          <h1 class="text-[18px] font-semibold text-lark-text">
             {{ greetingText() }}, {{ user()?.fullName || 'Thành viên' }} 👋
           </h1>
           <p class="text-[13px] text-lark-subtext mt-1">
@@ -116,10 +118,6 @@ Chart.register(...registerables);
         </div>
       }
 
-      @if (overview(); as ov) {
-        <app-role-overview [data]="ov" class="block space-y-5" />
-      }
-
       <!-- 2. Bố cục lưới 2 cột (Trái 65% / Phải 35%) -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <!-- CỘT TRÁI (8/12 ~ 66%) -->
@@ -136,7 +134,7 @@ Chart.register(...registerables);
                     <span>Ca làm việc hôm nay: <span class="font-medium text-lark-text">Hành chính (08:30 - 17:30)</span></span>
                     @if (networkStatus()) {
                       <span
-                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium"
+                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[12px] font-medium"
                         [ngClass]="
                           networkStatus()!.isOfficeWifi
                             ? 'bg-lark-successBg text-lark-success'
@@ -156,13 +154,13 @@ Chart.register(...registerables);
                       </span>
                     }
                   </div>
-                  <div class="text-[26px] font-bold text-lark-text tabular-nums leading-tight mt-0.5">{{ liveTime() }}</div>
+                  <div class="text-[28px] font-bold text-lark-text tabular-nums leading-tight mt-0.5">{{ liveTime() }}</div>
                 </div>
               </div>
 
               <div class="flex items-center gap-3">
                 @if (!todayLog()) {
-                  <label class="inline-flex items-center gap-1.5 text-[12.5px] text-lark-subtext cursor-pointer select-none whitespace-nowrap">
+                  <label class="inline-flex items-center gap-1.5 text-[13px] text-lark-subtext cursor-pointer select-none whitespace-nowrap">
                     <input type="checkbox" [(ngModel)]="isWfh" class="rounded border-lark-border text-lark-primary focus:ring-lark-primary" />
                     Làm từ xa
                   </label>
@@ -170,7 +168,7 @@ Chart.register(...registerables);
                     type="button"
                     [disabled]="submitting()"
                     (click)="handleCheckIn()"
-                    class="h-[40px] px-5 shrink-0 whitespace-nowrap rounded-full bg-lark-primary hover:bg-lark-hover disabled:opacity-50 text-white text-[13.5px] font-medium inline-flex items-center gap-2 transition-colors"
+                    class="h-[40px] px-5 shrink-0 whitespace-nowrap rounded-full bg-lark-primary hover:bg-lark-hover disabled:opacity-50 text-white text-[14px] font-medium inline-flex items-center gap-2 transition-colors"
                   >
                     <lucide-icon [img]="LogInIcon" class="w-4 h-4"></lucide-icon>
                     {{ submitting() ? 'Đang xử lý...' : 'Chấm công vào' }}
@@ -180,7 +178,7 @@ Chart.register(...registerables);
                     type="button"
                     [disabled]="submitting()"
                     (click)="handleCheckOut()"
-                    class="h-[40px] px-5 shrink-0 whitespace-nowrap rounded-full bg-lark-warning hover:opacity-90 disabled:opacity-50 text-white text-[13.5px] font-medium inline-flex items-center gap-2 transition-colors"
+                    class="h-[40px] px-5 shrink-0 whitespace-nowrap rounded-full bg-lark-warning hover:opacity-90 disabled:opacity-50 text-white text-[14px] font-medium inline-flex items-center gap-2 transition-colors"
                   >
                     <lucide-icon [img]="LogOutIcon" class="w-4 h-4"></lucide-icon>
                     {{ submitting() ? 'Đang xử lý...' : 'Chấm công ra' }}
@@ -195,12 +193,12 @@ Chart.register(...registerables);
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mt-4">
               <div class="p-3.5 rounded-[6px] bg-lark-canvas border border-lark-border/70 flex items-center justify-between">
                 <div>
-                  <div class="text-[11.5px] text-lark-muted">Giờ vào</div>
+                  <div class="text-[12px] text-lark-muted">Giờ vào</div>
                   <div class="text-[16px] font-semibold text-lark-text mt-0.5 tabular-nums">
                     {{ todayLog()?.checkInTime ? (todayLog()!.checkInTime | date:'HH:mm:ss') : 'Chưa chấm công' }}
                   </div>
                   @if (todayLog()?.checkInSource) {
-                    <div class="text-[11px] text-lark-subtext flex items-center gap-1 mt-1">
+                    <div class="text-[12px] text-lark-subtext flex items-center gap-1 mt-1">
                       <lucide-icon [img]="MapPinIcon" class="w-3 h-3"></lucide-icon>
                       {{ todayLog()!.checkInSource | statusTranslate: 'SOURCE' }}
                       @if (todayLog()?.faceMatchScore) {
@@ -222,12 +220,12 @@ Chart.register(...registerables);
 
               <div class="p-3.5 rounded-[6px] bg-lark-canvas border border-lark-border/70 flex items-center justify-between">
                 <div>
-                  <div class="text-[11.5px] text-lark-muted">Giờ ra</div>
+                  <div class="text-[12px] text-lark-muted">Giờ ra</div>
                   <div class="text-[16px] font-semibold text-lark-text mt-0.5 tabular-nums">
                     {{ todayLog()?.checkOutTime ? (todayLog()!.checkOutTime | date:'HH:mm:ss') : 'Chưa chấm ra' }}
                   </div>
                   @if (todayLog()?.checkOutSource) {
-                    <div class="text-[11px] text-lark-subtext flex items-center gap-1 mt-1">
+                    <div class="text-[12px] text-lark-subtext flex items-center gap-1 mt-1">
                       <lucide-icon [img]="MapPinIcon" class="w-3 h-3"></lucide-icon>
                       {{ todayLog()!.checkOutSource | statusTranslate: 'SOURCE' }}
                     </div>
@@ -241,63 +239,73 @@ Chart.register(...registerables);
           </div>
 
           <!-- Card Phím tắt thao tác nhanh (Quick Actions) -->
-          <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5">
-            <h2 class="text-[14px] font-semibold text-lark-text mb-3.5">Thao tác nhanh</h2>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4" data-testid="quick-actions">
+            <h2 class="text-[14px] font-semibold text-lark-text mb-3">Thao tác nhanh</h2>
+            <div class="grid grid-cols-2 xl:grid-cols-4 gap-2.5">
               <button
                 type="button"
                 (click)="openQuickRequest('Leave')"
-                class="p-3.5 rounded-[8px] border border-lark-border hover:border-lark-primary/50 hover:bg-lark-rowHover/50 text-left transition-colors group"
+                class="px-3 py-2.5 rounded-[8px] border border-lark-border hover:border-lark-primary/50 hover:bg-lark-rowHover/50 text-left transition-colors group flex items-center gap-2.5"
               >
-                <div class="w-9 h-9 rounded-[6px] bg-lark-infoBg text-lark-primary flex items-center justify-center mb-2.5">
+                <span class="w-8 h-8 rounded-[6px] bg-lark-infoBg text-lark-primary flex items-center justify-center shrink-0">
                   <lucide-icon [img]="CalendarPlusIcon" class="w-4 h-4"></lucide-icon>
-                </div>
-                <div class="text-[13px] font-medium text-lark-text group-hover:text-lark-primary">Xin nghỉ phép</div>
-                <div class="text-[11.5px] text-lark-muted mt-0.5">Phép năm, nghỉ ốm</div>
+                </span>
+                <span class="min-w-0">
+                  <span class="block text-[13px] font-medium text-lark-text group-hover:text-lark-primary">Xin nghỉ phép</span>
+                  <span class="block text-[12px] text-lark-muted">Phép năm, ốm</span>
+                </span>
               </button>
-
               <button
                 type="button"
                 (click)="openQuickRequest('OT')"
-                class="p-3.5 rounded-[8px] border border-lark-border hover:border-lark-primary/50 hover:bg-lark-rowHover/50 text-left transition-colors group"
+                class="px-3 py-2.5 rounded-[8px] border border-lark-border hover:border-lark-primary/50 hover:bg-lark-rowHover/50 text-left transition-colors group flex items-center gap-2.5"
               >
-                <div class="w-9 h-9 rounded-[6px] bg-lark-warningBg text-lark-warning flex items-center justify-center mb-2.5">
+                <span class="w-8 h-8 rounded-[6px] bg-lark-warningBg text-lark-warning flex items-center justify-center shrink-0">
                   <lucide-icon [img]="TimerIcon" class="w-4 h-4"></lucide-icon>
-                </div>
-                <div class="text-[13px] font-medium text-lark-text group-hover:text-lark-primary">Đăng ký làm thêm giờ</div>
-                <div class="text-[11.5px] text-lark-muted mt-0.5">Làm thêm giờ</div>
+                </span>
+                <span class="min-w-0">
+                  <span class="block text-[13px] font-medium text-lark-text group-hover:text-lark-primary">Làm thêm giờ</span>
+                  <span class="block text-[12px] text-lark-muted">Đăng ký trước</span>
+                </span>
               </button>
-
               <button
                 type="button"
                 (click)="openQuickRequest('AttendanceFix')"
-                class="p-3.5 rounded-[8px] border border-lark-border hover:border-lark-primary/50 hover:bg-lark-rowHover/50 text-left transition-colors group"
+                class="px-3 py-2.5 rounded-[8px] border border-lark-border hover:border-lark-primary/50 hover:bg-lark-rowHover/50 text-left transition-colors group flex items-center gap-2.5"
               >
-                <div class="w-9 h-9 rounded-[6px] bg-lark-successBg text-lark-success flex items-center justify-center mb-2.5">
+                <span class="w-8 h-8 rounded-[6px] bg-lark-successBg text-lark-success flex items-center justify-center shrink-0">
                   <lucide-icon [img]="FileCheckIcon" class="w-4 h-4"></lucide-icon>
-                </div>
-                <div class="text-[13px] font-medium text-lark-text group-hover:text-lark-primary">Giải trình công</div>
-                <div class="text-[11.5px] text-lark-muted mt-0.5">Bổ sung giờ vào/ra</div>
+                </span>
+                <span class="min-w-0">
+                  <span class="block text-[13px] font-medium text-lark-text group-hover:text-lark-primary">Giải trình công</span>
+                  <span class="block text-[12px] text-lark-muted">Bổ sung giờ</span>
+                </span>
               </button>
-
               <a
                 routerLink="/my-payslips"
-                class="p-3.5 rounded-[8px] border border-lark-border hover:border-lark-primary/50 hover:bg-lark-rowHover/50 text-left transition-colors group"
+                class="px-3 py-2.5 rounded-[8px] border border-lark-border hover:border-lark-primary/50 hover:bg-lark-rowHover/50 text-left transition-colors group flex items-center gap-2.5"
               >
-                <div class="w-9 h-9 rounded-[6px] bg-purple-50 text-purple-600 flex items-center justify-center mb-2.5">
+                <span class="w-8 h-8 rounded-[6px] bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
                   <lucide-icon [img]="WalletIcon" class="w-4 h-4"></lucide-icon>
-                </div>
-                <div class="text-[13px] font-medium text-lark-text group-hover:text-lark-primary">Xem phiếu lương</div>
-                <div class="text-[11.5px] text-lark-muted mt-0.5">Chi tiết thu nhập</div>
+                </span>
+                <span class="min-w-0">
+                  <span class="block text-[13px] font-medium text-lark-text group-hover:text-lark-primary">Phiếu lương</span>
+                  <span class="block text-[12px] text-lark-muted">Chi tiết thu nhập</span>
+                </span>
               </a>
             </div>
           </div>
+
+          <!-- Phần riêng theo vai trò: đội, hồ sơ sắp hạn, tình hình công ty -->
+          @if (overview(); as ov) {
+            <app-role-overview [data]="ov" class="block space-y-5" />
+          }
 
           <!-- Card Đơn từ gần đây của tôi (5 dòng mới nhất) -->
           <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
             <div class="px-5 py-3.5 border-b border-lark-border flex items-center justify-between">
               <h2 class="text-[14px] font-semibold text-lark-text">Đơn từ gần đây của tôi</h2>
-              <a routerLink="/approvals" class="text-[12.5px] text-lark-primary hover:underline">Xem tất cả →</a>
+              <a routerLink="/approvals" class="text-[13px] text-lark-primary hover:underline">Xem tất cả →</a>
             </div>
 
             @if (loadingCenter()) {
@@ -311,7 +319,7 @@ Chart.register(...registerables);
               <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse">
                   <thead>
-                    <tr class="border-b border-lark-border bg-lark-canvas/60 text-[11.5px] font-semibold text-lark-muted uppercase">
+                    <tr class="border-b border-lark-border bg-lark-canvas/60 text-[12px] font-semibold text-lark-muted uppercase">
                       <th class="py-2.5 px-4">Mã đơn</th>
                       <th class="py-2.5 px-4">Loại đơn</th>
                       <th class="py-2.5 px-4">Thời gian gửi</th>
@@ -331,7 +339,7 @@ Chart.register(...registerables);
                           </lark-badge>
                         </td>
                         <td class="py-2.5 px-4 text-right">
-                          <a routerLink="/approvals" class="text-[12.5px] text-lark-primary hover:underline font-medium">Xem</a>
+                          <a routerLink="/approvals" class="text-[13px] text-lark-primary hover:underline font-medium">Xem</a>
                         </td>
                       </tr>
                     }
@@ -356,7 +364,7 @@ Chart.register(...registerables);
               </a>
             </div>
             @if (upcomingTasks().length === 0) {
-              <div class="px-5 py-6 text-center text-[12.5px] text-lark-muted">
+              <div class="px-5 py-6 text-center text-[13px] text-lark-muted">
                 Bạn không có công việc nào sắp đến hạn.
               </div>
             } @else {
@@ -373,7 +381,7 @@ Chart.register(...registerables);
                       <a [routerLink]="['/tasks']" [queryParams]="{ taskId: t.id }" class="text-[13px] font-medium text-lark-text hover:text-lark-primary line-clamp-1">
                         {{ t.title }}
                       </a>
-                      <div class="text-[11.5px] mt-0.5" [ngClass]="t.isOverdue ? 'text-lark-danger font-semibold' : 'text-lark-muted'">
+                      <div class="text-[12px] mt-0.5" [ngClass]="t.isOverdue ? 'text-lark-danger font-semibold' : 'text-lark-muted'">
                         {{ t.dueDate ? (t.dueDate | date:'dd/MM HH:mm') : 'Không có hạn' }}
                         @if (t.isOverdue) { · Quá hạn }
                       </div>
@@ -399,7 +407,7 @@ Chart.register(...registerables);
             </div>
             <div class="divide-y divide-lark-border">
               @if (announcements().length === 0) {
-                <div class="p-5 text-center text-[12.5px] text-lark-muted">Chưa có thông báo nội bộ.</div>
+                <div class="p-5 text-center text-[13px] text-lark-muted">Chưa có thông báo nội bộ.</div>
               } @else {
                 @for (ann of announcements().slice(0, 4); track ann.id) {
                   <button
@@ -413,8 +421,8 @@ Chart.register(...registerables);
                         <lark-badge variant="info">Ghim</lark-badge>
                       }
                     </div>
-                    <div class="text-[11.5px] text-lark-subtext mt-1 line-clamp-2">{{ ann.content }}</div>
-                    <div class="text-[11px] text-lark-muted mt-1.5">{{ ann.createdByName }} · {{ ann.createdAt | date:'dd/MM/yyyy' }}</div>
+                    <div class="text-[12px] text-lark-subtext mt-1 line-clamp-2">{{ ann.content }}</div>
+                    <div class="text-[12px] text-lark-muted mt-1.5">{{ ann.createdByName }} · {{ ann.createdAt | date:'dd/MM/yyyy' }}</div>
                   </button>
                 }
               }
@@ -431,7 +439,7 @@ Chart.register(...registerables);
             @if (annualLeave()) {
               <div>
                 <div class="flex items-baseline gap-2">
-                  <span class="text-[32px] font-bold text-lark-primary leading-none">{{ annualLeave()!.remainingDays }}</span>
+                  <span class="text-[28px] font-bold text-lark-primary leading-none">{{ annualLeave()!.remainingDays }}</span>
                   <span class="text-[13px] text-lark-subtext">ngày còn lại</span>
                 </div>
 
@@ -449,7 +457,7 @@ Chart.register(...registerables);
                 </div>
               </div>
             } @else {
-              <div class="text-[12.5px] text-lark-muted">Đang thử việc hoặc chưa khởi tạo phép năm.</div>
+              <div class="text-[13px] text-lark-muted">Đang thử việc hoặc chưa khởi tạo phép năm.</div>
             }
           </div>
 
@@ -464,7 +472,7 @@ Chart.register(...registerables);
 
             <div class="divide-y divide-lark-border">
               @if (pendingApprovals().length === 0) {
-                <div class="p-6 text-center text-[12.5px] text-lark-muted">
+                <div class="p-6 text-center text-[13px] text-lark-muted">
                   Không có đơn nào đang chờ bạn phê duyệt.
                 </div>
               } @else {
@@ -506,14 +514,14 @@ Chart.register(...registerables);
       <!-- HR Analytics Overview (Chart.js for HR/Manager/CB/Admin) -->
       @if (canViewAnalytics()) {
         <div class="pt-2 space-y-4">
-          <h2 class="text-[15px] font-semibold text-lark-text">Tổng quan phân tích nhân sự</h2>
+          <h2 class="text-[16px] font-semibold text-lark-text">Tổng quan phân tích nhân sự</h2>
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5">
-              <h3 class="text-[13.5px] font-semibold text-lark-text mb-3">Cơ cấu nhân sự theo phòng ban</h3>
+              <h3 class="text-[14px] font-semibold text-lark-text mb-3">Cơ cấu nhân sự theo phòng ban</h3>
               <div class="h-56"><canvas #deptChartCanvas></canvas></div>
             </div>
             <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5">
-              <h3 class="text-[13.5px] font-semibold text-lark-text mb-3">Biến động nhân sự 6 tháng gần nhất</h3>
+              <h3 class="text-[14px] font-semibold text-lark-text mb-3">Biến động nhân sự 6 tháng gần nhất</h3>
               <div class="h-56"><canvas #trendChartCanvas></canvas></div>
             </div>
           </div>
@@ -530,7 +538,7 @@ Chart.register(...registerables);
       >
         <div class="space-y-4 text-[13px]">
           @if (drawerError()) {
-            <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12.5px]">{{ drawerError() }}</div>
+            <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">{{ drawerError() }}</div>
           }
 
           <div>
@@ -625,7 +633,7 @@ Chart.register(...registerables);
           }
 
           @if (faceModalError()) {
-            <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12.5px]">{{ faceModalError() }}</div>
+            <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">{{ faceModalError() }}</div>
           }
 
           <div class="relative mx-auto w-full max-w-[380px] aspect-[4/3] rounded-[10px] overflow-hidden bg-black border border-lark-border">
@@ -636,7 +644,7 @@ Chart.register(...registerables);
                 [ngClass]="!requireLivenessCheck() || livenessVerified() ? 'border-[#00B42A]' : 'border-amber-400'"
               ></div>
             </div>
-            <div class="absolute bottom-2 inset-x-0 text-center text-[11.5px] font-medium px-2">
+            <div class="absolute bottom-2 inset-x-0 text-center text-[12px] font-medium px-2">
               @if (!requireLivenessCheck() || livenessVerified()) {
                 <span class="px-2.5 py-1 rounded-full bg-emerald-600/90 text-white">
                   {{ requireLivenessCheck() ? 'Đã xác thực người thật ✓ — Sẵn sàng chụp' : 'Đưa khuôn mặt vào chính giữa khung hình bầu dục' }}
@@ -850,6 +858,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private timerId?: ReturnType<typeof setInterval>;
   private livenessTimerId?: ReturnType<typeof setInterval>;
   private charts: Chart[] = [];
+  private readonly themeService = inject(ThemeService);
+  private chartData: HrAnalyticsDashboard | null = null;
+  /** Đổi nền sáng/tối thì vẽ lại biểu đồ theo màu mới. */
+  private readonly redrawOnTheme = effect(() => {
+    this.themeService.theme();
+    if (this.chartData && this.charts.length > 0) this.renderCharts(this.chartData);
+  });
 
   readonly announcements = signal<CompanyAnnouncement[]>([]);
   readonly upcomingTasks = signal<ChatTask[]>([]);
@@ -1326,12 +1341,15 @@ export class DashboardComponent implements OnInit, OnDestroy {
       case 'Approved': return 'Đã duyệt';
       case 'Pending': return 'Chờ duyệt';
       case 'Rejected': return 'Từ chối';
-      case 'Cancelled': return 'Đã hủy';
+      case 'Cancelled':
+      case 'Revoked': return 'Đã hủy';
       default: return status;
     }
   }
 
   private renderCharts(data: HrAnalyticsDashboard): void {
+    this.chartData = data;
+    applyChartTheme();
     this.charts.forEach((c) => c.destroy());
     this.charts = [];
 

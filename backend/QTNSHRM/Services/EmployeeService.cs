@@ -29,6 +29,8 @@ public interface IEmployeeService
     Task<Employee360Dto> UpdateAsync(int id, UpdateEmployeeRequest request, CancellationToken cancellationToken = default);
     Task DeleteAsync(int id, CancellationToken cancellationToken = default);
     Task<Employee360Dto> RegisterFaceAsync(int id, RegisterFaceRequest request, CancellationToken cancellationToken = default);
+    /// <summary>Đổi ảnh đại diện; không có tệp thì gỡ ảnh. Trả về đường dẫn ảnh mới.</summary>
+    Task<string?> SetAvatarAsync(int id, IFormFile? file, CancellationToken cancellationToken = default);
     Task<FaceRegistrationStatusDto> GetMyFaceStatusAsync(CancellationToken cancellationToken = default);
     Task<Employee360Dto> UpdateChecklistAsync(int id, UpdateChecklistRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<EmployeeAssetDto>> GetAssetsAsync(int employeeId, CancellationToken cancellationToken = default);
@@ -764,6 +766,23 @@ public class EmployeeService : IEmployeeService
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return await GetByIdAsync(id, cancellationToken);
+    }
+
+    public async Task<string?> SetAvatarAsync(int id, IFormFile? file, CancellationToken cancellationToken = default)
+    {
+        if (!_currentUser.IsHr() && _currentUser.EmployeeId != id)
+            throw new ForbiddenException("Bạn chỉ có thể đổi ảnh đại diện của chính mình.");
+
+        var employee = await _dbContext.Employees.FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy nhân viên mã {id}.");
+
+        var webRoot = _env?.WebRootPath ?? Path.Combine(_env?.ContentRootPath ?? AppContext.BaseDirectory, "wwwroot");
+        var oldUrl = employee.AvatarUrl;
+        employee.AvatarUrl = file is null ? null : await ImageFiles.SaveAsync(file, webRoot, cancellationToken);
+        employee.UpdatedAt = DateTime.UtcNow;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        ImageFiles.TryDelete(oldUrl, webRoot);
+        return employee.AvatarUrl;
     }
 
     public async Task<FaceRegistrationStatusDto> GetMyFaceStatusAsync(CancellationToken cancellationToken = default)

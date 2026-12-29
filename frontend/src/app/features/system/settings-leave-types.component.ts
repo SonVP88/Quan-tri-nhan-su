@@ -28,7 +28,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
             <div class="space-y-4 text-[13px]">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-lark-border">
                 <div>
-                  <h3 class="text-[15px] font-semibold text-lark-text">{{ 'LEAVE_TYPES.TAB_TITLE' | translate }}</h3>
+                  <h3 class="text-[16px] font-semibold text-lark-text">{{ 'LEAVE_TYPES.TAB_TITLE' | translate }}</h3>
                   <p class="text-[12px] text-lark-subtext">{{ 'LEAVE_TYPES.SUBTITLE' | translate }}</p>
                 </div>
                 <lark-button variant="primary" (click)="openLeaveTypeDrawer(null)">
@@ -60,7 +60,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
                         <tr class="hover:bg-lark-canvas/40" [class.opacity-50]="!lt.isActive">
                           <td class="py-2.5 px-3">
                             <div class="font-medium text-lark-text">{{ lt.nameVi }}</div>
-                            @if (languageService.currentLang() === 'en') { <div class="text-[11px] text-lark-muted">{{ lt.nameEn }}</div> }
+                            @if (languageService.currentLang() === 'en') { <div class="text-[12px] text-lark-muted">{{ lt.nameEn }}</div> }
                           </td>
                           <td class="py-2.5 px-3 font-mono text-[12px] text-lark-primary">{{ lt.code }}</td>
                           <td class="py-2.5 px-3">{{ minUnitLabel(lt.minUnit) | translate }}</td>
@@ -78,7 +78,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
                                 <lark-badge variant="neutral">{{ 'LEAVE_TYPES.SCOPE_OFFICIAL_ONLY' | translate }}</lark-badge>
                               }
                               @if (lt.genderRestriction === 'All' && lt.allowProbation) {
-                                <span class="text-[11px] text-lark-muted">{{ 'LEAVE_TYPES.SCOPE_ALL' | translate }}</span>
+                                <span class="text-[12px] text-lark-muted">{{ 'LEAVE_TYPES.SCOPE_ALL' | translate }}</span>
                               }
                             </div>
                           </td>
@@ -159,7 +159,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
           </div>
           <label class="flex items-center gap-2 cursor-pointer pt-1">
             <input type="checkbox" [(ngModel)]="leaveTypeForm.allowProbation" class="w-4 h-4 accent-lark-primary" />
-            <span class="text-[12.5px] text-lark-text">{{ 'LEAVE_TYPES.ALLOW_PROBATION' | translate }}</span>
+            <span class="text-[13px] text-lark-text">{{ 'LEAVE_TYPES.ALLOW_PROBATION' | translate }}</span>
           </label>
         </div>
 
@@ -185,7 +185,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
           </div>
           <label class="flex items-center gap-2 cursor-pointer pt-1">
             <input type="checkbox" [(ngModel)]="leaveTypeForm.isPaid" class="w-4 h-4 accent-lark-primary" />
-            <span class="text-[12.5px] text-lark-text">{{ 'LEAVE_TYPES.IS_PAID_LABEL' | translate }}</span>
+            <span class="text-[13px] text-lark-text">{{ 'LEAVE_TYPES.IS_PAID_LABEL' | translate }}</span>
           </label>
         </div>
 

@@ -97,6 +97,14 @@ export class AuthService {
     localStorage.setItem(USER_KEY, JSON.stringify(updated));
   }
 
+  updateStoredAvatar(avatarUrl: string | undefined): void {
+    const user = this._currentUser();
+    if (!user) return;
+    const updated = { ...user, avatarUrl };
+    this._currentUser.set(updated);
+    localStorage.setItem(USER_KEY, JSON.stringify(updated));
+  }
+
   getRefreshToken(): string | null {
     return localStorage.getItem(REFRESH_TOKEN_KEY);
   }

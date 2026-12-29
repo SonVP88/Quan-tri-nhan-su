@@ -124,6 +124,8 @@ public record AiChatStreamRequest(
     string? SkillCode = null,
     string? Mode = null, // Chat | Agent
     string? ImageBase64 = null,
-    string? Language = null
+    string? Language = null,
+    Guid? ProviderId = null,
+    string? ModelName = null
 );
 

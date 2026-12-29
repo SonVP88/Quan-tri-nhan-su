@@ -55,7 +55,7 @@ interface PeopleList { title: string; people: DashboardPerson[]; }
           </div>
           <ng-container *ngTemplateOutlet="lists; context: { $implicit: hrLists(), empty: 'Không có hồ sơ nào sắp đến hạn.' }" />
           @if (hr.overdueChecklistItems > 0) {
-            <p class="mt-3 text-[12.5px] text-lark-danger">{{ hr.overdueChecklistItems }} việc nhận việc hoặc nghỉ việc đã quá hạn.</p>
+            <p class="mt-3 text-[13px] text-lark-danger">{{ hr.overdueChecklistItems }} việc nhận việc hoặc nghỉ việc đã quá hạn.</p>
           }
         </section>
       }
@@ -63,12 +63,12 @@ interface PeopleList { title: string; people: DashboardPerson[]; }
 
     <ng-template #lists let-items let-empty="empty">
       @if (items.length === 0) {
-        <p class="text-[12.5px] text-lark-muted">{{ empty }}</p>
+        <p class="text-[13px] text-lark-muted">{{ empty }}</p>
       }
       <div class="space-y-3">
         @for (list of items; track list.title) {
           <div>
-            <h3 class="text-[12.5px] font-medium text-lark-subtext mb-1">{{ list.title }} ({{ list.people.length }})</h3>
+            <h3 class="text-[13px] font-medium text-lark-subtext mb-1">{{ list.title }} ({{ list.people.length }})</h3>
             <ul class="divide-y divide-lark-border/70">
               @for (p of list.people.slice(0, 4); track p.employeeId) {
                 <li class="py-1.5 flex items-center justify-between gap-3 text-[13px]">

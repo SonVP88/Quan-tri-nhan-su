@@ -172,6 +172,7 @@ export interface Employee360 {
 }
 
 export interface ContractItem {
+  employeeAvatarUrl?: string | null;
   id: number;
   contractNumber: string;
   employeeId: number;

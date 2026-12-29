@@ -69,10 +69,11 @@ export class PayrollService {
     return this.http.get(`${this.baseUrl}/periods/${periodId}/export-excel`, { responseType: 'blob' });
   }
 
-  submitPayslipFeedback(payslipId: number, message: string, resolve = false): Observable<ApiResponse<PayslipItem>> {
+  submitPayslipFeedback(payslipId: number, message: string, resolve = false, adjustmentAmount: number | null = null): Observable<ApiResponse<PayslipItem>> {
     return this.http.post<ApiResponse<PayslipItem>>(`${this.baseUrl}/payslips/${payslipId}/feedback`, {
       message,
-      resolve
+      resolve,
+      adjustmentAmount
     });
   }
 

@@ -1,17 +1,19 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ChevronLeft, ChevronRight, FileCheck2, LucideAngularModule } from 'lucide-angular';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
 import { ApprovalService } from '../../core/services/approval.service';
 import { ToastService } from '../../core/services/toast.service';
+import { MyAttendanceConfirmComponent } from './my-attendance-confirm.component';
 import {
   AttendanceLogItem,
   MyTimesheetDayItem,
   MyTimesheetResponse
 } from '../../core/models/attendance-leave.model';
-import { LarkButtonComponent, LarkDrawerComponent, LarkSkeletonComponent } from '../../shared/lark-ui';
+import { LarkButtonComponent, LarkDrawerComponent, LarkSkeletonComponent, LarkPageHeaderComponent, LarkStatComponent } from '../../shared/lark-ui';
 
 interface CalendarDayCell {
   day: number | null;
@@ -25,6 +27,9 @@ interface CalendarDayCell {
   selector: 'app-my-timesheet',
   standalone: true,
   imports: [
+    MyAttendanceConfirmComponent,
+    LarkStatComponent,
+    LarkPageHeaderComponent,
     CommonModule,
     FormsModule,
     RouterLink,
@@ -36,135 +41,68 @@ interface CalendarDayCell {
   template: `
     <div class="space-y-5">
       <!-- Header & Month Navigation -->
-      <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Chấm công của tôi</h1>
-          <p class="text-[13px] text-lark-subtext mt-0.5">
-            Theo dõi lịch công hàng tháng và gửi giải trình công nhanh khi thiếu chấm công
-          </p>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <div class="inline-flex items-center border border-lark-border rounded-[6px] bg-white overflow-hidden">
-            <button
-              type="button"
-              title="Tháng trước"
-              (click)="prevMonth()"
-              class="h-[36px] w-9 inline-flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
-            >
-              <lucide-icon [img]="ChevronLeftIcon" class="w-4 h-4"></lucide-icon>
-            </button>
-            <select
-              [(ngModel)]="selectedMonth"
-              (change)="loadTimesheet()"
-              class="h-[36px] px-2 border-x border-lark-border bg-white text-[13px] outline-none"
-            >
-              @for (m of months; track m) {
-                <option [ngValue]="m">Tháng {{ m }}</option>
-              }
-            </select>
-            <select
-              [(ngModel)]="selectedYear"
-              (change)="loadTimesheet()"
-              class="h-[36px] px-2 bg-white text-[13px] outline-none"
-            >
-              @for (y of years; track y) {
-                <option [ngValue]="y">{{ y }}</option>
-              }
-            </select>
-            <button
-              type="button"
-              title="Tháng sau"
-              (click)="nextMonth()"
-              class="h-[36px] w-9 inline-flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors border-l border-lark-border"
-            >
-              <lucide-icon [img]="ChevronRightIcon" class="w-4 h-4"></lucide-icon>
-            </button>
-          </div>
-          <button
-            type="button"
-            (click)="goToday()"
-            class="h-[36px] px-3 rounded-[6px] border border-lark-border bg-white text-[13px] font-medium text-lark-text hover:bg-lark-rowHover transition-colors"
-          >
-            Hôm nay
-          </button>
-        </div>
+      <lark-page-header heading="Chấm công của tôi" description="Lịch công theo tháng; gửi đơn khi thiếu công, đi muộn hoặc về sớm">
+      <div class="inline-flex items-center border border-lark-border rounded-[6px] bg-white overflow-hidden">
+        <button
+          type="button"
+          title="Tháng trước"
+          (click)="prevMonth()"
+          class="h-[36px] w-9 inline-flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
+        >
+          <lucide-icon [img]="ChevronLeftIcon" class="w-4 h-4"></lucide-icon>
+        </button>
+        <select
+          [(ngModel)]="selectedMonth"
+          (change)="loadTimesheet()"
+          class="h-[36px] px-2 border-x border-lark-border bg-white text-[13px] outline-none"
+        >
+          @for (m of months; track m) {
+            <option [ngValue]="m">Tháng {{ m }}</option>
+          }
+        </select>
+        <select
+          [(ngModel)]="selectedYear"
+          (change)="loadTimesheet()"
+          class="h-[36px] px-2 bg-white text-[13px] outline-none"
+        >
+          @for (y of years; track y) {
+            <option [ngValue]="y">{{ y }}</option>
+          }
+        </select>
+        <button
+          type="button"
+          title="Tháng sau"
+          (click)="nextMonth()"
+          class="h-[36px] w-9 inline-flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors border-l border-lark-border"
+        >
+          <lucide-icon [img]="ChevronRightIcon" class="w-4 h-4"></lucide-icon>
+        </button>
       </div>
+      <button
+        type="button"
+        (click)="goToday()"
+        class="h-[36px] px-3 rounded-[6px] border border-lark-border bg-white text-[13px] font-medium text-lark-text hover:bg-lark-rowHover transition-colors"
+      >
+        Hôm nay
+      </button>
+      </lark-page-header>
+
+      <app-my-attendance-confirm [month]="selectedMonth" [year]="selectedYear"></app-my-attendance-confirm>
 
       <!-- KPI Cards -->
       <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
-        <div class="bg-lark-surface border border-lark-border rounded-[10px] p-4">
-          <div class="flex items-center justify-between">
-            <div class="text-[12px] text-lark-muted">Công thực tế</div>
-            <span class="w-2 h-2 rounded-full bg-lark-success"></span>
-          </div>
-          <div class="text-[22px] font-bold text-lark-text mt-1 tabular-nums">
-            {{ timesheet()?.presentDays ?? 0 }}
-            <span class="text-[13px] font-normal text-lark-subtext">ngày</span>
-          </div>
-          <div class="text-[11px] text-lark-muted mt-1">
-            Công chuẩn: {{ standardWorkDays() }} ngày
-          </div>
-        </div>
-
-        <div class="bg-lark-surface border border-lark-border rounded-[10px] p-4">
-          <div class="flex items-center justify-between">
-            <div class="text-[12px] text-lark-muted">Thiếu công</div>
-            <span class="w-2 h-2 rounded-full bg-lark-danger"></span>
-          </div>
-          <div class="text-[22px] font-bold text-lark-danger mt-1 tabular-nums">
-            {{ missingDaysCount() }}
-            <span class="text-[13px] font-normal text-lark-subtext">ngày</span>
-          </div>
-          <div class="text-[11px] text-lark-muted mt-1">
-            @if (pendingExplanationCount() > 0) {
-              {{ pendingExplanationCount() }} ngày chờ duyệt giải trình
-            } @else {
-              Trong tháng {{ timesheet()?.month ?? selectedMonth }}/{{ timesheet()?.year ?? selectedYear }}
-            }
-          </div>
-        </div>
-
-        <div class="bg-lark-surface border border-lark-border rounded-[10px] p-4">
-          <div class="flex items-center justify-between">
-            <div class="text-[12px] text-lark-muted">Đi muộn / Về sớm</div>
-            <span class="w-2 h-2 rounded-full bg-lark-warning"></span>
-          </div>
-          <div class="text-[22px] font-bold text-lark-warning mt-1 tabular-nums">
-            {{ timesheet()?.lateDays ?? 0 }}
-            <span class="text-[13px] font-normal text-lark-subtext">lần</span>
-          </div>
-          <div class="text-[11px] text-lark-muted mt-1">Theo dữ liệu chấm công</div>
-        </div>
-
-        <div class="bg-lark-surface border border-lark-border rounded-[10px] p-4">
-          <div class="flex items-center justify-between">
-            <div class="text-[12px] text-lark-muted">Tổng giờ tăng ca</div>
-            <span class="w-2 h-2 rounded-full bg-lark-primary"></span>
-          </div>
-          <div class="text-[22px] font-bold text-lark-primary mt-1 tabular-nums">
-            {{ timesheet()?.totalOvertimeHours ?? 0 }}
-            <span class="text-[13px] font-normal text-lark-subtext">giờ</span>
-          </div>
-          <div class="text-[11px] text-lark-muted mt-1">Tổng giờ làm thêm</div>
-        </div>
-
-        <div class="bg-lark-surface border border-lark-border rounded-[10px] p-4">
-          <div class="flex items-center justify-between">
-            <div class="text-[12px] text-lark-muted">Ngày nghỉ phép</div>
-            <span class="w-2 h-2 rounded-full bg-purple-600"></span>
-          </div>
-          <div class="text-[22px] font-bold text-purple-600 mt-1 tabular-nums">
-            {{ leaveDaysCount() }}
-            <span class="text-[13px] font-normal text-lark-subtext">ngày</span>
-          </div>
-          <div class="text-[11px] text-lark-muted mt-1">Đơn nghỉ đã ghi nhận</div>
-        </div>
+        <lark-stat label="Công thực tế" [value]="timesheet()?.presentDays ?? 0" unit="ngày" [note]="'Công chuẩn: ' + standardWorkDays() + ' ngày'"></lark-stat>
+        <lark-stat label="Thiếu công" [value]="missingDaysCount()" unit="ngày" tone="danger"
+          [note]="pendingExplanationCount() > 0 ? pendingExplanationCount() + ' ngày chờ duyệt giải trình' : 'Trong tháng ' + (timesheet()?.month ?? selectedMonth) + '/' + (timesheet()?.year ?? selectedYear)"></lark-stat>
+        <lark-stat label="Đi muộn / Về sớm" [value]="timesheet()?.lateDays ?? 0" unit="lần" tone="warning"
+          [note]="pendingLateFixCount() > 0 ? pendingLateFixCount() + ' ngày chờ duyệt sửa công' : 'Theo dữ liệu chấm công'"></lark-stat>
+        <lark-stat label="Làm thêm" [value]="timesheet()?.totalOvertimeHours ?? 0" unit="giờ" tone="primary" note="Tổng giờ làm thêm"></lark-stat>
+        <lark-stat label="Nghỉ phép" [value]="leaveDaysCount()" unit="ngày" tone="purple" note="Đơn nghỉ đã ghi nhận"></lark-stat>
       </div>
 
       <!-- Today strip -->
       @if (isCurrentMonth() && timesheet(); as ts) {
-        <div class="bg-lark-surface border border-lark-border rounded-[10px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="bg-lark-surface border border-lark-border rounded-[8px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-2.5">
             <span class="w-2.5 h-2.5 rounded-full shrink-0" [ngClass]="ts.todayLog ? dotClass(ts.todayLog.status) : 'bg-lark-muted'"></span>
             <div>
@@ -180,7 +118,7 @@ interface CalendarDayCell {
             </div>
           </div>
           @if (!ts.todayLog) {
-            <a routerLink="/dashboard" class="text-[12.5px] font-medium text-lark-primary hover:underline">
+            <a routerLink="/dashboard" class="text-[13px] font-medium text-lark-primary hover:underline">
               Chấm công ngay →
             </a>
           }
@@ -188,16 +126,16 @@ interface CalendarDayCell {
       }
 
       <!-- Legend -->
-      <div class="bg-lark-surface border border-lark-border rounded-[10px] px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] text-lark-subtext">
+      <div class="bg-lark-surface border border-lark-border rounded-[8px] px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] text-lark-subtext">
         <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-lark-success"></span> Đủ công / Làm từ xa</span>
-        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-lark-warning"></span> Đi muộn / Về sớm</span>
+        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-lark-warning"></span> Đi muộn / Về sớm (có thể xin sửa công)</span>
         <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-600"></span> Nghỉ phép</span>
         <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-lark-danger"></span> Thiếu công (có thể giải trình)</span>
-        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Chờ duyệt giải trình</span>
+        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Chờ duyệt đơn</span>
       </div>
 
       <!-- Calendar -->
-      <div class="bg-lark-surface border border-lark-border rounded-[10px] overflow-hidden">
+      <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
         <div class="grid grid-cols-7 border-b border-lark-border bg-lark-canvas text-center text-[12px] font-semibold text-lark-subtext">
           <div class="py-2.5">Thứ 2</div>
           <div class="py-2.5">Thứ 3</div>
@@ -205,7 +143,7 @@ interface CalendarDayCell {
           <div class="py-2.5">Thứ 5</div>
           <div class="py-2.5">Thứ 6</div>
           <div class="py-2.5 text-lark-muted">Thứ 7</div>
-          <div class="py-2.5 text-lark-muted">Chủ nhật</div>
+          <div class="py-2.5 text-lark-muted"><span class="sm:hidden">CN</span><span class="hidden sm:inline">Chủ nhật</span></div>
         </div>
 
         @if (loading()) {
@@ -216,7 +154,7 @@ interface CalendarDayCell {
             <button
               type="button"
               (click)="loadTimesheet()"
-              class="mt-3 h-[32px] px-3 rounded-[6px] border border-lark-border bg-white text-[12.5px] font-medium text-lark-text hover:bg-lark-rowHover"
+              class="mt-3 h-[32px] px-3 rounded-[6px] border border-lark-border bg-white text-[13px] font-medium text-lark-text hover:bg-lark-rowHover"
             >
               Thử lại
             </button>
@@ -231,9 +169,9 @@ interface CalendarDayCell {
                 @if (cell.day) {
                   <div class="flex items-start justify-between gap-1">
                     <div class="flex items-center gap-1.5 min-w-0">
-                      <span class="text-[12.5px] font-semibold tabular-nums" [ngClass]="dayNumberClass(cell)">{{ cell.day }}</span>
+                      <span class="text-[13px] font-semibold tabular-nums" [ngClass]="dayNumberClass(cell)">{{ cell.day }}</span>
                       @if (isToday(cell)) {
-                        <span class="px-1.5 py-0.5 rounded-[4px] bg-lark-light text-lark-primary text-[10px] font-semibold">Hôm nay</span>
+                        <span class="hidden sm:inline px-1.5 py-0.5 rounded-[4px] bg-lark-light text-lark-primary text-[12px] font-semibold">Hôm nay</span>
                       }
                     </div>
                     @if (cell.log) {
@@ -244,38 +182,67 @@ interface CalendarDayCell {
                   </div>
 
                   @if (cell.log) {
-                    <div class="mt-1.5 space-y-0.5 text-[11px]">
+                    <div class="mt-1.5 space-y-0.5 text-[12px]">
+                      @if (cell.meta?.correction; as fix) {
+                        <div class="pb-1 mb-1 border-b border-dashed border-lark-border text-lark-subtext" title="Giờ chấm công ban đầu">
+                          @if (fix.originalCheckIn || fix.originalCheckOut) {
+                            <div class="tabular-nums">
+                              {{ fix.originalCheckIn ? (fix.originalCheckIn | date:'HH:mm') : '—' }} - {{ fix.originalCheckOut ? (fix.originalCheckOut | date:'HH:mm') : '—' }}
+                            </div>
+                            @if (fix.originalLateMinutes > 0) { <div class="text-[12px] text-lark-warning">Đi muộn {{ fix.originalLateMinutes }} phút</div> }
+                            @if (fix.originalEarlyLeaveMins > 0) { <div class="text-[12px] text-lark-warning">Về sớm {{ fix.originalEarlyLeaveMins }} phút</div> }
+                          } @else {
+                            <div>Không chấm công</div>
+                          }
+                        </div>
+                        <div class="text-[12px] font-medium text-lark-primary" [title]="'Theo đơn ' + fix.requestCode">Cập nhật do sửa chấm công</div>
+                      }
                       <div class="text-lark-text font-medium tabular-nums">
-                        {{ cell.log.checkInTime ? (cell.log.checkInTime | date:'HH:mm') : '—' }}
-                        -
-                        {{ cell.log.checkOutTime ? (cell.log.checkOutTime | date:'HH:mm') : '—' }}
+                        <span class="block sm:inline">{{ cell.log.checkInTime ? (cell.log.checkInTime | date:'HH:mm') : '—' }}</span>
+                        <span class="hidden sm:inline"> - </span>
+                        <span class="block sm:inline">{{ cell.log.checkOutTime ? (cell.log.checkOutTime | date:'HH:mm') : '—' }}</span>
                       </div>
-                      <div class="text-[10.5px] font-medium" [ngClass]="logStatusClass(cell)">
-                        {{ logDisplayStatus(cell) }}
+                      <!-- Điện thoại: ngày đủ công đã có chấm xanh, bỏ chữ cho đỡ chật -->
+                      <div class="text-[12px] font-medium" [class.max-sm:hidden]="logDisplayStatus(cell) === 'Đủ công'" [ngClass]="logStatusClass(cell)">
+                        {{ logDisplayStatus(cell) }}@if (cell.log.lateMinutes > 0) { {{ cell.log.lateMinutes }} phút }
                       </div>
+                      @if (cell.meta?.hasPendingExplanation) {
+                        <div class="inline-flex items-center gap-1 text-[12px] font-medium text-amber-600" title="Bảng công giữ nguyên cho tới khi đơn được duyệt xong">
+                          <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>Chờ duyệt sửa công
+                        </div>
+                      } @else if (canFixLog(cell)) {
+                        <button
+                          type="button"
+                          (click)="openFixLogDrawer(cell)"
+                          class="text-[12px] font-medium text-lark-primary hover:underline inline-flex items-center gap-1"
+                        >
+                          <lucide-icon [img]="FileCheckIcon" class="w-3 h-3"></lucide-icon>
+                          Xin sửa công
+                        </button>
+                      }
                     </div>
                   } @else if (cell.meta?.isHoliday) {
-                    <div class="mt-2 text-[11px] text-lark-subtext truncate" [title]="cell.meta?.holidayName || 'Nghỉ lễ'">
+                    <div class="mt-2 text-[12px] text-lark-subtext truncate" [title]="cell.meta?.holidayName || 'Nghỉ lễ'">
                       {{ cell.meta?.holidayName || 'Nghỉ lễ' }}
                     </div>
                   } @else if (isPastMissing(cell) && cell.meta?.hasPendingExplanation) {
-                    <div class="mt-2 text-[11px] font-medium text-lark-warning leading-snug">Chờ duyệt giải trình</div>
+                    <div class="mt-2 text-[12px] font-medium text-lark-warning leading-snug">Chờ duyệt giải trình</div>
                   } @else if (isPastMissing(cell)) {
                     <div class="mt-2 space-y-1">
-                      <div class="text-[11px] font-medium text-lark-danger">Thiếu công</div>
+                      <div class="text-[12px] font-medium text-lark-danger">Thiếu công</div>
                       <button
                         type="button"
                         (click)="openExplainDrawer(cell.dateStr)"
-                        class="text-[11px] font-medium text-lark-primary hover:underline inline-flex items-center gap-1"
+                        class="text-[12px] font-medium text-lark-primary hover:underline inline-flex items-center gap-1"
                       >
                         <lucide-icon [img]="FileCheckIcon" class="w-3 h-3"></lucide-icon>
                         Giải trình
                       </button>
                     </div>
                   } @else if (isToday(cell) && cell.meta?.isWorkingDay) {
-                    <div class="mt-2 text-[11px] text-lark-subtext">Chưa chấm công</div>
+                    <div class="mt-2 text-[12px] text-lark-subtext">Chưa chấm công</div>
                   } @else if (!cell.meta?.isWorkingDay && !cell.isWeekend && cell.meta?.isEmploymentDay && !cell.meta?.isHoliday) {
-                    <div class="mt-2 text-[11px] text-lark-muted">Ngày nghỉ</div>
+                    <div class="mt-2 text-[12px] text-lark-muted">Ngày nghỉ</div>
                   }
                 }
               </div>
@@ -287,32 +254,46 @@ interface CalendarDayCell {
       <!-- Drawer: Gửi giải trình công -->
       <lark-drawer
         [open]="drawerOpen()"
-        title="Gửi giải trình công"
+        [title]="fixLog() ? 'Xin sửa chấm công' : 'Gửi giải trình công'"
         [subtitle]="'Ngày ' + formatDateLong(fixForm.workDate)"
         size="520px"
         (closed)="drawerOpen.set(false)"
       >
         <div class="space-y-4 text-[13px]">
           <div class="p-3 rounded-[8px] bg-lark-canvas/60 border border-lark-border text-[12px] text-lark-subtext">
-            Đơn giải trình sẽ được gửi tới người phê duyệt. Sau khi được duyệt, giờ công sẽ được cập nhật vào bảng chấm công.
+            Người phê duyệt sẽ quyết định có duyệt hay không và duyệt theo giờ nào. Khi đơn chưa được duyệt xong, bảng chấm công của ngày này giữ nguyên.
           </div>
+          @if (fixLog(); as log) {
+            <div class="p-3 rounded-[8px] border border-lark-border flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="text-[12px] text-lark-subtext">Giờ chấm công thực tế</div>
+                <div class="font-semibold tabular-nums mt-0.5">
+                  {{ log.checkInTime ? (log.checkInTime | date:'HH:mm') : '—' }} - {{ log.checkOutTime ? (log.checkOutTime | date:'HH:mm') : '—' }}
+                </div>
+              </div>
+              <div class="text-[13px] font-medium text-lark-warning text-right">
+                @if (log.lateMinutes > 0) { <div>Đi muộn {{ log.lateMinutes }} phút</div> }
+                @if (log.earlyLeaveMins > 0) { <div>Về sớm {{ log.earlyLeaveMins }} phút</div> }
+              </div>
+            </div>
+          }
           <div>
             <label class="block font-medium mb-1">Tiêu đề *</label>
             <input [(ngModel)]="fixForm.title" class="w-full px-3 border border-lark-border" />
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class="block font-medium mb-1">Giờ vào bổ sung *</label>
+              <label class="block font-medium mb-1">{{ fixLog() ? 'Giờ vào xin sửa' : 'Giờ vào bổ sung' }} *</label>
               <input type="time" [(ngModel)]="fixForm.startTime" class="w-full px-3 border border-lark-border" />
             </div>
             <div>
-              <label class="block font-medium mb-1">Giờ ra bổ sung *</label>
+              <label class="block font-medium mb-1">{{ fixLog() ? 'Giờ ra xin sửa' : 'Giờ ra bổ sung' }} *</label>
               <input type="time" [(ngModel)]="fixForm.endTime" class="w-full px-3 border border-lark-border" />
             </div>
           </div>
           <div>
             <label class="block font-medium mb-1">Lý do giải trình *</label>
-            <textarea [(ngModel)]="fixForm.reason" rows="3" placeholder="VD: Quên chấm công khi đi gặp khách hàng..." class="w-full p-3 border border-lark-border rounded-[6px]"></textarea>
+            <textarea [(ngModel)]="fixForm.reason" rows="3" [placeholder]="fixLog() ? 'Ví dụ: Đi gặp khách hàng buổi sáng, máy chấm công lỗi...' : 'Ví dụ: Quên chấm công khi đi gặp khách hàng...'" class="w-full p-3 border border-lark-border rounded-[6px]"></textarea>
           </div>
         </div>
         <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
@@ -327,6 +308,8 @@ export class MyTimesheetComponent implements OnInit {
   private readonly attendanceService = inject(AttendanceLeaveService);
   private readonly approvalService = inject(ApprovalService);
   private readonly toastService = inject(ToastService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly ChevronLeftIcon = ChevronLeft;
   readonly ChevronRightIcon = ChevronRight;
@@ -340,6 +323,8 @@ export class MyTimesheetComponent implements OnInit {
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly drawerOpen = signal(false);
+  /** Bản ghi công đang xin sửa; để trống khi giải trình ngày thiếu công. */
+  readonly fixLog = signal<AttendanceLogItem | null>(null);
   readonly timesheet = signal<MyTimesheetResponse | null>(null);
   readonly errorMessage = signal<string | null>(null);
 
@@ -382,6 +367,10 @@ export class MyTimesheetComponent implements OnInit {
 
   readonly pendingExplanationCount = computed(() =>
     this.calendarCells().filter((cell) => cell.day && !cell.log && cell.meta?.hasPendingExplanation).length
+  );
+
+  readonly pendingLateFixCount = computed(() =>
+    this.calendarCells().filter((cell) => cell.log && cell.meta?.hasPendingExplanation).length
   );
 
   readonly calendarCells = computed<CalendarDayCell[]>(() => {
@@ -427,7 +416,16 @@ export class MyTimesheetComponent implements OnInit {
   });
 
   ngOnInit(): void {
-    this.loadTimesheet();
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((q) => {
+      // Thông báo đối soát mở đúng tháng cần xem.
+      const month = Number(q.get('month'));
+      const year = Number(q.get('year'));
+      if (month >= 1 && month <= 12 && year >= 2000) {
+        this.selectedMonth = month;
+        this.selectedYear = year;
+      }
+      this.loadTimesheet();
+    });
   }
 
   loadTimesheet(): void {
@@ -548,7 +546,38 @@ export class MyTimesheetComponent implements OnInit {
     }
   }
 
+  /** Ngày đi muộn/về sớm đã có đủ giờ vào ra thì được xin sửa; ngày hôm nay phải chấm công ra xong. */
+  canFixLog(cell: CalendarDayCell): boolean {
+    const log = cell.log;
+    if (!log || (log.lateMinutes <= 0 && log.earlyLeaveMins <= 0)) return false;
+    return this.isPast(cell.dateStr) || (this.isToday(cell) && !!log.checkOutTime);
+  }
+
+  openFixLogDrawer(cell: CalendarDayCell): void {
+    const log = cell.log!;
+    const minutesOf = (value: string | undefined, roundUp: boolean): number | null => {
+      if (!value) return null;
+      const time = new Date(value);
+      return time.getHours() * 60 + time.getMinutes() + (roundUp && time.getSeconds() > 0 ? 1 : 0);
+    };
+    const clock = (minutes: number): string =>
+      `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    const isLate = log.lateMinutes > 0;
+    const checkIn = minutesOf(log.checkInTime, isLate);
+    const checkOut = minutesOf(log.checkOutTime, false);
+    this.fixForm = {
+      title: `Xin sửa công ngày ${this.formatDateShort(cell.dateStr)}`,
+      workDate: cell.dateStr,
+      startTime: checkIn === null ? '08:30' : clock(checkIn - log.lateMinutes),
+      endTime: checkOut === null ? '17:30' : clock(checkOut + (isLate ? 0 : log.earlyLeaveMins)),
+      reason: ''
+    };
+    this.fixLog.set(log);
+    this.drawerOpen.set(true);
+  }
+
   openExplainDrawer(dateStr: string): void {
+    this.fixLog.set(null);
     this.fixForm = {
       title: `Giải trình công ngày ${this.formatDateShort(dateStr)}`,
       workDate: dateStr,
@@ -579,7 +608,7 @@ export class MyTimesheetComponent implements OnInit {
         this.saving.set(false);
         if (res.success) {
           this.drawerOpen.set(false);
-          this.toastService.show('Thành công', 'Đã gửi đơn giải trình công.', 'success');
+          this.toastService.show('Thành công', 'Đã gửi đơn. Bảng công sẽ được cập nhật khi đơn được duyệt xong.', 'success');
           this.loadTimesheet();
         }
       },

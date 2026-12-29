@@ -12,8 +12,8 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkSkele
   template: `
     <div class="space-y-4 text-[13px]">
       <div>
-        <h3 class="text-[15px] font-semibold text-lark-text">Tài khoản &amp; Vai trò</h3>
-        <p class="text-[12.5px] text-lark-subtext mt-0.5">
+        <h3 class="text-[16px] font-semibold text-lark-text">Tài khoản &amp; Vai trò</h3>
+        <p class="text-[13px] text-lark-subtext mt-0.5">
           Ai cũng có sẵn quyền Nhân viên. Người có cấp dưới hoặc là trưởng phòng tự có thêm quyền Quản lý.
         </p>
       </div>
@@ -86,7 +86,7 @@ import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkSkele
           </label>
         }
         @if (editing()?.isManager) {
-          <p class="text-[12.5px] text-lark-subtext">Người này đang có quyền Quản lý theo sơ đồ tổ chức.</p>
+          <p class="text-[13px] text-lark-subtext">Người này đang có quyền Quản lý theo sơ đồ tổ chức.</p>
         }
         @if (editing()?.isSuperAdmin) {
           <p class="p-3 rounded-[6px] border border-amber-200 bg-amber-50 text-amber-800">Lưu xong, tài khoản này không còn là Quản trị viên cao nhất và không lấy lại được ở đây.</p>

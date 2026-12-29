@@ -30,12 +30,15 @@ import { WorkReportsComponent } from './work-reports.component';
 import { WorkProjectsComponent } from './work-projects.component';
 import { WorkTaskDialogComponent } from './work-task-dialog.component';
 import { TaskFormModel, ProjectFormModel } from './work-hub.shared';
-
+import { LarkPageHeaderComponent, LarkStatComponent, LarkFiltersComponent } from '../../shared/lark-ui';
 
 @Component({
   selector: 'app-work-hub',
   standalone: true,
   imports: [
+    LarkFiltersComponent,
+    LarkStatComponent,
+    LarkPageHeaderComponent,
     WorkTabsComponent,
     FormsModule,
     LucideAngularModule,
@@ -50,111 +53,90 @@ import { TaskFormModel, ProjectFormModel } from './work-hub.shared';
     <div class="space-y-4">
       <app-work-tabs />
       <!-- Header -->
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 class="text-[20px] font-semibold text-lark-text">Quản lý công việc</h1>
-          <p class="text-[13px] text-lark-subtext mt-0.5">
-            Theo dõi công việc, phân cấp công việc con, dự án &amp; giai đoạn (không bao gồm đơn làm thêm giờ).
-          </p>
-        </div>
+      <lark-page-header heading="Quản lý công việc" description="Công việc, việc con, dự án và giai đoạn (không gồm đơn làm thêm giờ)">
+      @if (activeView() === 'projects' && canManage()) {
+        <lark-button variant="primary" (click)="openCreateProject()">
+          <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+          Tạo dự án
+        </lark-button>
+      } @else {
+        <lark-button variant="primary" (click)="openCreateTask()">
+          <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+          Tạo công việc
+        </lark-button>
+      }
+      </lark-page-header>
 
-        <div class="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
-          <!-- View switcher -->
-          <div class="inline-flex max-w-full overflow-x-auto whitespace-nowrap bg-lark-surface border border-lark-border rounded-[6px] p-0.5">
-            <button
-              type="button"
-              (click)="activeView.set('kanban')"
-              [class]="activeView() === 'kanban' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-              class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
-            >
-              <lucide-icon [img]="KanbanIcon" class="w-3.5 h-3.5"></lucide-icon>
-              Bảng
-            </button>
-            <button
-              type="button"
-              (click)="activeView.set('list')"
-              [class]="activeView() === 'list' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-              class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
-            >
-              <lucide-icon [img]="ListIcon" class="w-3.5 h-3.5"></lucide-icon>
-              Danh sách
-            </button>
-            <button
-              type="button"
-              (click)="activeView.set('projects')"
-              [class]="activeView() === 'projects' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-              class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
-            >
-              <lucide-icon [img]="FolderIcon" class="w-3.5 h-3.5"></lucide-icon>
-              Dự án ({{ projects().length }})
-            </button>
-            <button
-              type="button"
-              (click)="activeView.set('calendar')"
-              [class]="activeView() === 'calendar' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-              class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
-            >
-              Lịch
-            </button>
-            <button
-              type="button"
-              (click)="activeView.set('gantt')"
-              [class]="activeView() === 'gantt' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-              class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
-            >
-              Tiến độ
-            </button>
-            <button
-              type="button"
-              (click)="switchToDashboard()"
-              [class]="activeView() === 'dashboard' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-              class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
-            >
-              Tổng quan
-            </button>
-            <button
-              type="button"
-              (click)="switchToAutomations()"
-              [class]="activeView() === 'automations' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-              class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
-            >
-              Tự động hóa
-            </button>
-          </div>
-
-          @if (activeView() === 'projects' && canManage()) {
-            <lark-button variant="primary" (click)="openCreateProject()">
-              <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
-              Tạo dự án
-            </lark-button>
-          } @else {
-            <lark-button variant="primary" (click)="openCreateTask()">
-              <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
-              Tạo công việc
-            </lark-button>
-          }
-        </div>
+      <!-- View switcher -->
+      <div class="inline-flex max-w-full overflow-x-auto whitespace-nowrap bg-lark-surface border border-lark-border rounded-[6px] p-0.5">
+        <button
+          type="button"
+          (click)="activeView.set('kanban')"
+          [class]="activeView() === 'kanban' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
+          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+        >
+          <lucide-icon [img]="KanbanIcon" class="w-3.5 h-3.5"></lucide-icon>
+          Bảng
+        </button>
+        <button
+          type="button"
+          (click)="activeView.set('list')"
+          [class]="activeView() === 'list' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
+          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+        >
+          <lucide-icon [img]="ListIcon" class="w-3.5 h-3.5"></lucide-icon>
+          Danh sách
+        </button>
+        <button
+          type="button"
+          (click)="activeView.set('projects')"
+          [class]="activeView() === 'projects' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
+          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+        >
+          <lucide-icon [img]="FolderIcon" class="w-3.5 h-3.5"></lucide-icon>
+          Dự án ({{ projects().length }})
+        </button>
+        <button
+          type="button"
+          (click)="activeView.set('calendar')"
+          [class]="activeView() === 'calendar' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
+          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+        >
+          Lịch
+        </button>
+        <button
+          type="button"
+          (click)="activeView.set('gantt')"
+          [class]="activeView() === 'gantt' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
+          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+        >
+          Tiến độ
+        </button>
+        <button
+          type="button"
+          (click)="switchToDashboard()"
+          [class]="activeView() === 'dashboard' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
+          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+        >
+          Tổng quan
+        </button>
+        <button
+          type="button"
+          (click)="switchToAutomations()"
+          [class]="activeView() === 'automations' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
+          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+        >
+          Tự động hóa
+        </button>
       </div>
 
       <!-- Summary cards (Tasks view) -->
       @if (activeView() !== 'projects') {
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div class="bg-lark-surface border border-lark-border rounded-[8px] px-4 py-3">
-            <div class="text-[12px] text-lark-muted">Tổng công việc</div>
-            <div class="text-[22px] font-semibold text-lark-text mt-0.5">{{ tasks().length }}</div>
-          </div>
-          <div class="bg-lark-surface border border-lark-border rounded-[8px] px-4 py-3">
-            <div class="text-[12px] text-lark-muted">Đang thực hiện</div>
-            <div class="text-[22px] font-semibold text-lark-primary mt-0.5">{{ inProgressCount() }}</div>
-          </div>
-          <div class="bg-lark-surface border border-lark-border rounded-[8px] px-4 py-3">
-            <div class="text-[12px] text-lark-muted">Hoàn thành</div>
-            <div class="text-[22px] font-semibold text-emerald-600 mt-0.5">{{ doneCount() }}</div>
-          </div>
-          <div class="bg-lark-surface border border-lark-border rounded-[8px] px-4 py-3">
-            <div class="text-[12px] text-lark-muted">Quá hạn</div>
-            <div class="text-[22px] font-semibold text-lark-danger mt-0.5">{{ overdueCount() }}</div>
-          </div>
+          <lark-stat label="Tổng công việc" [value]="tasks().length"></lark-stat>
+          <lark-stat label="Đang thực hiện" [value]="inProgressCount()" tone="primary"></lark-stat>
+          <lark-stat label="Hoàn thành" [value]="doneCount()" tone="success"></lark-stat>
+          <lark-stat label="Quá hạn" [value]="overdueCount()" tone="danger"></lark-stat>
         </div>
 
         <!-- Filters -->
@@ -165,7 +147,7 @@ import { TaskFormModel, ProjectFormModel } from './work-hub.shared';
               type="button"
               (click)="setScope('all')"
               [class]="filterScope === 'all' ? 'bg-lark-surface text-lark-primary shadow-xs font-medium' : 'text-lark-subtext'"
-              class="px-2.5 h-[28px] rounded-[5px] text-[12.5px]"
+              class="px-2.5 h-[28px] rounded-[5px] text-[13px]"
             >
               Tất cả
             </button>
@@ -173,7 +155,7 @@ import { TaskFormModel, ProjectFormModel } from './work-hub.shared';
               type="button"
               (click)="setScope('mine')"
               [class]="filterScope === 'mine' ? 'bg-lark-surface text-lark-primary shadow-xs font-medium' : 'text-lark-subtext'"
-              class="px-2.5 h-[28px] rounded-[5px] text-[12.5px]"
+              class="px-2.5 h-[28px] rounded-[5px] text-[13px]"
             >
               Việc của tôi
             </button>
@@ -181,12 +163,13 @@ import { TaskFormModel, ProjectFormModel } from './work-hub.shared';
               type="button"
               (click)="setScope('created')"
               [class]="filterScope === 'created' ? 'bg-lark-surface text-lark-primary shadow-xs font-medium' : 'text-lark-subtext'"
-              class="px-2.5 h-[28px] rounded-[5px] text-[12.5px]"
+              class="px-2.5 h-[28px] rounded-[5px] text-[13px]"
             >
               Tôi giao
             </button>
           </div>
 
+          <lark-filters [count]="filterCount()">
           <select
             [(ngModel)]="filterProjectId"
             (ngModelChange)="onFilterProjectChange()"
@@ -243,6 +226,7 @@ import { TaskFormModel, ProjectFormModel } from './work-hub.shared';
               <option [value]="p">{{ priorityLabel(p) }}</option>
             }
           </select>
+          </lark-filters>
 
           <div class="relative flex-1 min-w-[180px]">
             <lucide-icon [img]="SearchIcon" class="w-3.5 h-3.5 text-lark-muted absolute left-2.5 top-1/2 -translate-y-1/2"></lucide-icon>
@@ -316,6 +300,10 @@ export class WorkHubComponent implements OnInit {
   filterAssigneeId: number | null = null;
   filterTaskType = '';
   filterPriority = '';
+
+  filterCount(): number {
+    return [this.filterProjectId, this.filterPhaseId, this.filterAssigneeId, this.filterTaskType, this.filterPriority].filter(Boolean).length;
+  }
   filterQuery = '';
 
   // Task Modal

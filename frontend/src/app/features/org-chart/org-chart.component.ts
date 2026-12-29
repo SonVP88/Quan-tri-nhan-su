@@ -21,18 +21,21 @@ import { CoreHrService } from '../../core/services/core-hr.service';
 import { ChatSignalRService } from '../../core/services/chat-signalr.service';
 import { ToastService } from '../../core/services/toast.service';
 import { DepartmentTree, EmployeeListItem } from '../../core/models/core-hr.model';
-import {
+import { LarkAvatarComponent,
   LarkBadgeComponent,
   LarkButtonComponent,
   LarkDrawerComponent,
   LarkEmptyStateComponent,
-  LarkSkeletonComponent
+  LarkSkeletonComponent,
+  LarkPageHeaderComponent
 } from '../../shared/lark-ui';
 
 @Component({
   selector: 'app-org-chart',
   standalone: true,
   imports: [
+    LarkAvatarComponent,
+    LarkPageHeaderComponent,
     CommonModule,
     FormsModule,
     RouterLink,
@@ -46,37 +49,28 @@ import {
   template: `
     <div class="space-y-4">
       <!-- Header & View Mode Toggle -->
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Sơ đồ tổ chức</h1>
-          <p class="text-[13px] text-lark-subtext mt-0.5">
-            Quản lý cây phòng ban, trưởng bộ phận và nhân sự trực thuộc
-          </p>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <div class="inline-flex bg-lark-surface border border-lark-border rounded-[6px] p-0.5 text-[12.5px]">
-            <button
-              type="button"
-              (click)="viewMode.set('tree')"
-              class="px-3 h-[32px] rounded-[5px] inline-flex items-center gap-1.5 font-medium transition-colors"
-              [ngClass]="viewMode() === 'tree' ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:text-lark-text'"
-            >
-              <lucide-icon [img]="ListTreeIcon" class="w-3.5 h-3.5"></lucide-icon>
-              Danh sách cây
-            </button>
-            <button
-              type="button"
-              (click)="viewMode.set('visual')"
-              class="px-3 h-[32px] rounded-[5px] inline-flex items-center gap-1.5 font-medium transition-colors"
-              [ngClass]="viewMode() === 'visual' ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:text-lark-text'"
-            >
-              <lucide-icon [img]="GitForkIcon" class="w-3.5 h-3.5"></lucide-icon>
-              Sơ đồ nhánh trực quan
-            </button>
-          </div>
-        </div>
+      <lark-page-header heading="Sơ đồ tổ chức" description="Cây phòng ban, trưởng bộ phận và nhân sự trực thuộc">
+      <div class="inline-flex bg-lark-surface border border-lark-border rounded-[6px] p-0.5 text-[13px]">
+        <button
+          type="button"
+          (click)="viewMode.set('tree')"
+          class="px-3 h-[32px] rounded-[5px] inline-flex items-center gap-1.5 font-medium transition-colors"
+          [ngClass]="viewMode() === 'tree' ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:text-lark-text'"
+        >
+          <lucide-icon [img]="ListTreeIcon" class="w-3.5 h-3.5"></lucide-icon>
+          Danh sách cây
+        </button>
+        <button
+          type="button"
+          (click)="viewMode.set('visual')"
+          class="px-3 h-[32px] rounded-[5px] inline-flex items-center gap-1.5 font-medium transition-colors"
+          [ngClass]="viewMode() === 'visual' ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:text-lark-text'"
+        >
+          <lucide-icon [img]="GitForkIcon" class="w-3.5 h-3.5"></lucide-icon>
+          Sơ đồ nhánh trực quan
+        </button>
       </div>
+      </lark-page-header>
 
       <!-- MODE 1: Split-View (30% Tree - 70% Detail) -->
       @if (viewMode() === 'tree') {
@@ -86,7 +80,7 @@ import {
             <div class="flex items-center justify-between pb-3 mb-3 border-b border-lark-border">
               <div class="flex items-center gap-2">
                 <lucide-icon [img]="BuildingIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
-                <span class="text-[13.5px] font-semibold text-lark-text">Cấu trúc phòng ban</span>
+                <span class="text-[14px] font-semibold text-lark-text">Cấu trúc phòng ban</span>
               </div>
               @if (canManage()) {
                 <button
@@ -139,7 +133,7 @@ import {
                               <lucide-icon [img]="PlusIcon" class="w-3.5 h-3.5"></lucide-icon>
                             </button>
                           }
-                          <span class="px-1.5 py-0.5 rounded-[4px] text-[11px] bg-lark-canvas text-lark-subtext">
+                          <span class="px-1.5 py-0.5 rounded-[4px] text-[12px] bg-lark-canvas text-lark-subtext">
                             {{ node.totalEmployeeCount }}
                           </span>
                         </div>
@@ -177,7 +171,7 @@ import {
                   <div class="flex items-center gap-3 mt-2 text-[13px] text-lark-subtext">
                     @if (selectedDepartment()!.managerName) {
                       <div class="flex items-center gap-2">
-                        <span class="w-6 h-6 rounded-full bg-lark-primary text-white text-[10px] font-semibold flex items-center justify-center">
+                        <span class="w-6 h-6 rounded-full bg-lark-primary text-white text-[12px] font-semibold flex items-center justify-center">
                           {{ getInitials(selectedDepartment()!.managerName!) }}
                         </span>
                         <span>Trưởng phòng: <strong class="text-lark-text">{{ selectedDepartment()!.managerName }}</strong></span>
@@ -220,11 +214,9 @@ import {
                   @for (emp of employees(); track emp.id) {
                     <div class="px-5 py-3 flex items-center justify-between gap-3 hover:bg-lark-rowHover transition-colors">
                       <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-9 h-9 rounded-full bg-lark-primary/15 text-lark-primary font-semibold text-[12px] flex items-center justify-center shrink-0">
-                          {{ getInitials(emp.fullName) }}
-                        </div>
+                        <lark-avatar [name]="emp.fullName" [url]="emp.avatarUrl" [size]="36"></lark-avatar>
                         <div class="min-w-0">
-                          <div class="text-[13.5px] font-medium text-lark-text truncate">{{ emp.fullName }}</div>
+                          <div class="text-[14px] font-medium text-lark-text truncate">{{ emp.fullName }}</div>
                           <div class="text-[12px] text-lark-muted truncate">{{ emp.employeeCode }} · {{ emp.positionName }}</div>
                         </div>
                       </div>
@@ -264,7 +256,7 @@ import {
       @if (viewMode() === 'visual') {
         <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
           <div class="px-4 py-2.5 border-b border-lark-border flex items-center justify-between bg-lark-canvas/50">
-            <span class="text-[12.5px] text-lark-subtext">Kéo ngang/dọc hoặc dùng nút phóng to/thu nhỏ để quan sát sơ đồ nhánh</span>
+            <span class="text-[13px] text-lark-subtext">Kéo ngang/dọc hoặc dùng nút phóng to/thu nhỏ để quan sát sơ đồ nhánh</span>
             <div class="flex items-center gap-1.5">
               <button type="button" (click)="zoomOut()" class="p-1.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover" title="Thu nhỏ">
                 <lucide-icon [img]="ZoomOutIcon" class="w-4 h-4"></lucide-icon>
@@ -287,8 +279,8 @@ import {
                         class="w-56 p-3.5 rounded-[8px] bg-white border cursor-pointer transition-colors shadow-sm text-center"
                         [ngClass]="selectedDepartment()?.id === node.id ? 'border-lark-primary ring-2 ring-lark-primary/20' : 'border-lark-border hover:border-lark-primary/50'"
                       >
-                        <div class="text-[11px] font-semibold text-lark-primary">{{ node.departmentCode }}</div>
-                        <div class="text-[13.5px] font-semibold text-lark-text mt-0.5">{{ node.departmentName }}</div>
+                        <div class="text-[12px] font-semibold text-lark-primary">{{ node.departmentCode }}</div>
+                        <div class="text-[14px] font-semibold text-lark-text mt-0.5">{{ node.departmentName }}</div>
                         <div class="text-[12px] text-lark-subtext mt-1">{{ node.managerName || 'Chưa gán trưởng phòng' }}</div>
                         <div class="mt-2">
                           <lark-badge variant="info">{{ node.totalEmployeeCount }} nhân sự</lark-badge>

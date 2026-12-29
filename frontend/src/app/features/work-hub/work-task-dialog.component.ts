@@ -34,13 +34,13 @@ import type { WorkHubComponent } from './work-hub.component';
         <!-- Left / Main Form -->
         <div [class]="host.editingTaskId() ? 'lg:col-span-7 space-y-3' : 'space-y-3'">
           @if (host.taskError()) {
-            <div class="p-2.5 rounded-[6px] bg-red-50 border border-red-200 text-[12.5px] text-red-700">
+            <div class="p-2.5 rounded-[6px] bg-red-50 border border-red-200 text-[13px] text-red-700">
               {{ host.taskError() }}
             </div>
           }
 
           @if (host.taskForm.parentTaskId) {
-            <div class="px-3 py-2 rounded-[6px] bg-lark-light/70 border border-lark-primary/20 text-[12.5px] text-lark-primary">
+            <div class="px-3 py-2 rounded-[6px] bg-lark-light/70 border border-lark-primary/20 text-[13px] text-lark-primary">
               Công việc con của <strong>#{{ host.taskForm.parentTaskId }}</strong>
               @if (host.taskForm.parentTaskTitle) {
                 <span> — {{ host.taskForm.parentTaskTitle }}</span>
@@ -49,18 +49,18 @@ import type { WorkHubComponent } from './work-hub.component';
           }
 
           <div>
-            <label class="block text-[12.5px] font-medium text-lark-text mb-1">Tiêu đề công việc <span class="text-lark-danger">*</span></label>
+            <label class="block text-[13px] font-medium text-lark-text mb-1">Tiêu đề công việc <span class="text-lark-danger">*</span></label>
             <input
               type="text"
               [(ngModel)]="host.taskForm.title"
               placeholder="Nhập tiêu đề công việc..."
-              class="w-full h-[36px] px-3 rounded-[6px] border border-lark-border bg-lark-surface text-[13.5px] focus:outline-none focus:border-lark-primary"
+              class="w-full h-[36px] px-3 rounded-[6px] border border-lark-border bg-lark-surface text-[14px] focus:outline-none focus:border-lark-primary"
             />
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-[12.5px] font-medium text-lark-text mb-1">Dự án</label>
+              <label class="block text-[13px] font-medium text-lark-text mb-1">Dự án</label>
               <select
                 [(ngModel)]="host.taskForm.projectId"
                 [disabled]="!!host.taskForm.parentTaskId"
@@ -75,7 +75,7 @@ import type { WorkHubComponent } from './work-hub.component';
             </div>
 
             <div>
-              <label class="block text-[12.5px] font-medium text-lark-text mb-1">
+              <label class="block text-[13px] font-medium text-lark-text mb-1">
                 Giai đoạn @if (host.formProjectPhases().length > 0) { <span class="text-lark-danger">*</span> }
               </label>
               <select
@@ -93,7 +93,7 @@ import type { WorkHubComponent } from './work-hub.component';
 
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label class="block text-[12.5px] font-medium text-lark-text mb-1">Loại công việc</label>
+              <label class="block text-[13px] font-medium text-lark-text mb-1">Loại công việc</label>
               <select
                 [(ngModel)]="host.taskForm.taskType"
                 (ngModelChange)="onFormTaskTypeChange()"
@@ -106,7 +106,7 @@ import type { WorkHubComponent } from './work-hub.component';
             </div>
 
             <div>
-              <label class="block text-[12.5px] font-medium text-lark-text mb-1">Trạng thái</label>
+              <label class="block text-[13px] font-medium text-lark-text mb-1">Trạng thái</label>
               <select
                 [(ngModel)]="host.taskForm.status"
                 class="w-full h-[36px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]"
@@ -118,7 +118,7 @@ import type { WorkHubComponent } from './work-hub.component';
             </div>
 
             <div>
-              <label class="block text-[12.5px] font-medium text-lark-text mb-1">Độ ưu tiên</label>
+              <label class="block text-[13px] font-medium text-lark-text mb-1">Độ ưu tiên</label>
               <select
                 [(ngModel)]="host.taskForm.priority"
                 class="w-full h-[36px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]"
@@ -133,7 +133,7 @@ import type { WorkHubComponent } from './work-hub.component';
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-[12.5px] font-medium text-lark-text mb-1">Lặp lại</label>
+              <label class="block text-[13px] font-medium text-lark-text mb-1">Lặp lại</label>
               <select [(ngModel)]="host.taskForm.recurrenceRule" class="w-full h-[36px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]">
                 <option value="None">Không lặp lại</option>
                 <option value="Daily">Hàng ngày</option>
@@ -142,15 +142,15 @@ import type { WorkHubComponent } from './work-hub.component';
               </select>
             </div>
             <div>
-              <label class="block text-[12.5px] font-medium text-lark-text mb-1">Trường tùy chỉnh</label>
+              <label class="block text-[13px] font-medium text-lark-text mb-1">Trường tùy chỉnh</label>
               <input type="text" [(ngModel)]="host.taskForm.customFieldsJson" placeholder='{"module":"HRM","sprint":"S1"}' class="w-full h-[36px] px-2.5 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]" />
             </div>
           </div>
 
           <!-- Assignees (Primary + Co-assignees) -->
           <div>
-            <label class="block text-[12.5px] font-medium text-lark-text mb-1">
-              Người phụ trách <span class="text-[11px] font-normal text-lark-muted">(người đầu tiên = phụ trách chính, còn lại = đồng phụ trách)</span>
+            <label class="block text-[13px] font-medium text-lark-text mb-1">
+              Người phụ trách <span class="text-[12px] font-normal text-lark-muted">(người đầu tiên = phụ trách chính, còn lại = đồng phụ trách)</span>
             </label>
             <div class="flex flex-wrap gap-1.5 mb-1.5">
               @for (uid of host.taskForm.assigneeIds; track uid; let idx = $index) {
@@ -177,10 +177,10 @@ import type { WorkHubComponent } from './work-hub.component';
           <!-- CC Users & Creator -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-[12.5px] font-medium text-lark-text mb-1">Người theo dõi</label>
+              <label class="block text-[13px] font-medium text-lark-text mb-1">Người theo dõi</label>
               <div class="flex flex-wrap gap-1 mb-1">
                 @for (uid of host.taskForm.ccUserIds; track uid) {
-                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] bg-lark-canvas border border-lark-border text-lark-subtext">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[12px] bg-lark-canvas border border-lark-border text-lark-subtext">
                     {{ host.userName(uid) }}
                     <button type="button" (click)="removeCc(uid)" class="hover:text-lark-danger">×</button>
                   </span>
@@ -201,7 +201,7 @@ import type { WorkHubComponent } from './work-hub.component';
             </div>
 
             <div>
-              <label class="block text-[12.5px] font-medium text-lark-text mb-1">Người giao việc</label>
+              <label class="block text-[13px] font-medium text-lark-text mb-1">Người giao việc</label>
               <select
                 [(ngModel)]="host.taskForm.createdBy"
                 [disabled]="!host.canManage()"
@@ -222,7 +222,7 @@ import type { WorkHubComponent } from './work-hub.component';
                 type="date"
                 [(ngModel)]="host.taskForm.startDate"
                 (ngModelChange)="onDateRangeChange()"
-                class="w-full h-[34px] px-2 rounded-[6px] border border-lark-border bg-lark-surface text-[12.5px]"
+                class="w-full h-[34px] px-2 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]"
               />
             </div>
             <div>
@@ -231,7 +231,7 @@ import type { WorkHubComponent } from './work-hub.component';
                 type="date"
                 [(ngModel)]="host.taskForm.endDate"
                 (ngModelChange)="onDateRangeChange()"
-                class="w-full h-[34px] px-2 rounded-[6px] border border-lark-border bg-lark-surface text-[12.5px]"
+                class="w-full h-[34px] px-2 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]"
               />
             </div>
             <div>
@@ -239,7 +239,7 @@ import type { WorkHubComponent } from './work-hub.component';
               <input
                 type="date"
                 [(ngModel)]="host.taskForm.deadline"
-                class="w-full h-[34px] px-2 rounded-[6px] border border-lark-border bg-lark-surface text-[12.5px]"
+                class="w-full h-[34px] px-2 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]"
               />
             </div>
             <div>
@@ -250,13 +250,13 @@ import type { WorkHubComponent } from './work-hub.component';
                 step="0.5"
                 [(ngModel)]="host.taskForm.estimatedHours"
                 placeholder="Tự tính"
-                class="w-full h-[34px] px-2 rounded-[6px] border border-lark-border bg-lark-surface text-[12.5px]"
+                class="w-full h-[34px] px-2 rounded-[6px] border border-lark-border bg-lark-surface text-[13px]"
               />
             </div>
           </div>
 
           <div>
-            <label class="block text-[12.5px] font-medium text-lark-text mb-1">Mô tả chi tiết</label>
+            <label class="block text-[13px] font-medium text-lark-text mb-1">Mô tả chi tiết</label>
             <textarea
               [(ngModel)]="host.taskForm.description"
               rows="3"
@@ -269,7 +269,7 @@ import type { WorkHubComponent } from './work-hub.component';
           @if (host.editingTaskId() && host.taskDetail()) {
             <div class="pt-2 border-t border-lark-border">
               <div class="flex items-center justify-between mb-1.5">
-                <span class="text-[12.5px] font-semibold text-lark-text">
+                <span class="text-[13px] font-semibold text-lark-text">
                   Việc con ({{ host.taskDetail()!.subTasks.length }})
                 </span>
                 <button
@@ -284,10 +284,10 @@ import type { WorkHubComponent } from './work-hub.component';
                 @for (sub of host.taskDetail()!.subTasks; track sub.id) {
                   <div
                     (click)="host.openTaskDetail(sub.id)"
-                    class="flex items-center justify-between px-2.5 py-1.5 rounded bg-lark-canvas hover:bg-lark-rowHover cursor-pointer text-[12.5px]"
+                    class="flex items-center justify-between px-2.5 py-1.5 rounded bg-lark-canvas hover:bg-lark-rowHover cursor-pointer text-[13px]"
                   >
                     <span class="truncate">#{{ sub.id }} {{ sub.title }}</span>
-                    <span class="text-[11px] px-1.5 py-0.5 rounded bg-lark-surface border border-lark-border shrink-0">
+                    <span class="text-[12px] px-1.5 py-0.5 rounded bg-lark-surface border border-lark-border shrink-0">
                       {{ host.statusLabel(sub.status) }}
                     </span>
                   </div>
@@ -322,7 +322,7 @@ import type { WorkHubComponent } from './work-hub.component';
                 type="button"
                 (click)="host.detailTab.set('comments')"
                 [class]="host.detailTab() === 'comments' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:bg-lark-rowHover'"
-                class="px-2.5 py-1 rounded-[5px] text-[12.5px]"
+                class="px-2.5 py-1 rounded-[5px] text-[13px]"
               >
                 Bình luận ({{ host.taskDetail()!.comments.length }})
               </button>
@@ -330,7 +330,7 @@ import type { WorkHubComponent } from './work-hub.component';
                 type="button"
                 (click)="host.detailTab.set('checklist')"
                 [class]="host.detailTab() === 'checklist' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:bg-lark-rowHover'"
-                class="px-2.5 py-1 rounded-[5px] text-[12.5px]"
+                class="px-2.5 py-1 rounded-[5px] text-[13px]"
               >
                 Việc cần làm ({{ checklistDoneCount() }}/{{ host.taskDetail()!.checklist.length }})
               </button>
@@ -338,7 +338,7 @@ import type { WorkHubComponent } from './work-hub.component';
                 type="button"
                 (click)="host.detailTab.set('history')"
                 [class]="host.detailTab() === 'history' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:bg-lark-rowHover'"
-                class="px-2.5 py-1 rounded-[5px] text-[12.5px]"
+                class="px-2.5 py-1 rounded-[5px] text-[13px]"
               >
                 Lịch sử ({{ host.taskDetail()!.history.length }})
               </button>
@@ -349,7 +349,7 @@ import type { WorkHubComponent } from './work-hub.component';
               <div class="flex-1 space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
                 @for (c of host.taskDetail()!.comments; track c.id) {
                   <div class="p-2.5 rounded-[6px] bg-lark-canvas border border-lark-border/70">
-                    <div class="flex items-center justify-between text-[11.5px] text-lark-muted mb-1">
+                    <div class="flex items-center justify-between text-[12px] text-lark-muted mb-1">
                       <strong class="text-lark-text">{{ c.userName }}</strong>
                       <div class="flex items-center gap-1.5">
                         <span>{{ formatDateTime(c.createdAt) }}</span>
@@ -358,7 +358,7 @@ import type { WorkHubComponent } from './work-hub.component';
                         }
                       </div>
                     </div>
-                    <div class="text-[12.5px] text-lark-text whitespace-pre-wrap">{{ c.content }}</div>
+                    <div class="text-[13px] text-lark-text whitespace-pre-wrap">{{ c.content }}</div>
                   </div>
                 }
                 @if (host.taskDetail()!.comments.length === 0) {
@@ -386,8 +386,8 @@ import type { WorkHubComponent } from './work-hub.component';
                             (mousedown)="$event.preventDefault(); selectMention(u)"
                             class="w-full text-left px-2.5 py-1.5 hover:bg-lark-rowHover transition-colors"
                           >
-                            <div class="text-[12.5px] font-medium text-lark-text">{{ u.fullName }}</div>
-                            <div class="text-[11px] text-lark-muted">{{ u.email }}</div>
+                            <div class="text-[13px] font-medium text-lark-text">{{ u.fullName }}</div>
+                            <div class="text-[12px] text-lark-muted">{{ u.email }}</div>
                           </button>
                         }
                       </div>
@@ -398,7 +398,7 @@ import type { WorkHubComponent } from './work-hub.component';
                 @if (commentMentions().length > 0) {
                   <div class="mt-2 flex flex-wrap gap-1.5">
                     @for (m of commentMentions(); track m.id) {
-                      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-lark-light text-lark-primary text-[11px] font-medium">
+                      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-lark-light text-lark-primary text-[12px] font-medium">
                         &#64;{{ m.name }}
                         <button type="button" (click)="removeMention(m.id)" class="hover:text-lark-danger">×</button>
                       </span>
@@ -412,7 +412,7 @@ import type { WorkHubComponent } from './work-hub.component';
             @if (host.detailTab() === 'checklist') {
               <div class="flex-1 space-y-1.5 max-h-[340px] overflow-y-auto pr-1">
                 @for (item of host.taskDetail()!.checklist; track item.id) {
-                  <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-lark-canvas text-[12.5px]">
+                  <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-lark-canvas text-[13px]">
                     <label class="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
                       <input
                         type="checkbox"
@@ -450,7 +450,7 @@ import type { WorkHubComponent } from './work-hub.component';
               <div class="flex-1 space-y-2 max-h-[380px] overflow-y-auto pr-1">
                 @for (h of host.taskDetail()!.history; track h.id) {
                   <div class="text-[12px] pb-2 border-b border-lark-border/60">
-                    <div class="flex items-center justify-between text-lark-muted text-[11px]">
+                    <div class="flex items-center justify-between text-lark-muted text-[12px]">
                       <strong class="text-lark-text">{{ h.changedByName }}</strong>
                       <span>{{ formatDateTime(h.createdAt) }}</span>
                     </div>

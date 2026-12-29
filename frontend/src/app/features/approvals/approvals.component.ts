@@ -28,7 +28,8 @@ import { ApprovalService } from '../../core/services/approval.service';
 import { AdminSettingsService, ApprovalTemplateRuleItem } from '../../core/services/admin-settings.service';
 import { AuthService } from '../../core/services/auth.service';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
-import { LarkBadgeComponent, LarkButtonComponent, LarkEmptyStateComponent, LarkSkeletonComponent } from '../../shared/lark-ui';
+import { ApprovalProgressComponent } from '../../shared/components/approval-flow/approval-flow.component';
+import { LarkAvatarComponent, LarkBadgeComponent, LarkButtonComponent, LarkEmptyStateComponent, LarkSkeletonComponent, LarkPageHeaderComponent, LarkTabsComponent, LarkTab } from '../../shared/lark-ui';
 import { ApprovalCreateComponent } from './approval-create.component';
 import { ApprovalDetailComponent } from './approval-detail.component';
 import { ApprovalDialogsComponent } from './approval-dialogs.component';
@@ -38,6 +39,10 @@ import { ApprovalTab, CategoryFilter } from './approvals.shared';
   selector: 'app-approvals',
   standalone: true,
   imports: [
+    ApprovalProgressComponent,
+    LarkAvatarComponent,
+    LarkTabsComponent,
+    LarkPageHeaderComponent,
     CommonModule,
     FormsModule,
     LucideAngularModule,
@@ -52,97 +57,55 @@ import { ApprovalTab, CategoryFilter } from './approvals.shared';
   template: `
     <div class="space-y-4">
       <!-- Top Header -->
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Trung tâm Phê duyệt</h1>
-          <p class="text-[13px] text-lark-subtext mt-0.5">
-            Hỗ trợ đầy đủ đơn Chấm công, Tài chính/Thanh toán, Nhân sự và Hành chính với định tuyến tự động
-          </p>
-        </div>
-
-        <div class="flex items-center gap-2">
-          @if (canApprove()) {
-            <lark-button variant="secondary" (click)="showDelegation.set(true)" data-testid="open-delegation">Ủy quyền duyệt</lark-button>
-          }
-          @if (canHandoverApprovals()) {
-            <lark-button variant="secondary" (click)="openHandoverModal()">Bàn giao đơn</lark-button>
-          }
-          <lark-button variant="primary" (click)="openTemplateGallery()">
-            <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
-            Tạo đơn mới
-          </lark-button>
-        </div>
-      </div>
+      <lark-page-header heading="Trung tâm phê duyệt" description="Duyệt đơn được gửi tới bạn và theo dõi đơn bạn đã gửi">
+      @if (canApprove()) {
+        <lark-button variant="secondary" (click)="showDelegation.set(true)" data-testid="open-delegation">Ủy quyền duyệt</lark-button>
+      }
+      @if (canHandoverApprovals()) {
+        <lark-button variant="secondary" (click)="openHandoverModal()">Bàn giao đơn</lark-button>
+      }
+      <lark-button variant="primary" (click)="openTemplateGallery()">
+        <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+        Tạo đơn mới
+      </lark-button>
+      </lark-page-header>
 
       <!-- Master-Detail 2-Column Split-View -->
       <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden grid grid-cols-1 lg:grid-cols-[400px_1fr] min-h-[660px] lg:h-[calc(100vh-175px)]">
         <!-- 1. Left Column: Tabs + Filters + Cards -->
         <div class="border-b lg:border-b-0 lg:border-r border-lark-border flex flex-col min-h-0">
           <!-- Tabs -->
-          <div class="grid border-b border-lark-border bg-lark-canvas/40 shrink-0" [ngClass]="isFinancePayer() ? 'grid-cols-4' : 'grid-cols-3'">
-            <button
-              type="button"
-              (click)="switchTab('pending')"
-              class="py-3 text-[12px] font-medium border-b-2 transition-colors flex items-center justify-center gap-1"
-              [ngClass]="activeTab() === 'pending' ? 'border-lark-primary text-lark-primary bg-white' : 'border-transparent text-lark-subtext hover:text-lark-text'"
-            >
-              Chờ duyệt
-              @if ((center()?.pendingApprovalCount ?? 0) > 0) {
-                <span class="px-1.5 py-0.2 rounded-full bg-lark-danger text-white text-[10.5px] font-semibold">
-                  {{ center()!.pendingApprovalCount }}
-                </span>
-              }
-            </button>
-            <button
-              type="button"
-              (click)="switchTab('my')"
-              class="py-3 text-[12px] font-medium border-b-2 transition-colors"
-              [ngClass]="activeTab() === 'my' ? 'border-lark-primary text-lark-primary bg-white' : 'border-transparent text-lark-subtext hover:text-lark-text'"
-            >
-              Tôi gửi đi
-            </button>
-            <button
-              type="button"
-              (click)="switchTab('processed')"
-              class="py-3 text-[12px] font-medium border-b-2 transition-colors"
-              [ngClass]="activeTab() === 'processed' ? 'border-lark-primary text-lark-primary bg-white' : 'border-transparent text-lark-subtext hover:text-lark-text'"
-            >
-              Đã xử lý
-            </button>
-            @if (isFinancePayer()) {
-              <button
-                type="button"
-                (click)="switchTab('waitingPayment')"
-                class="py-3 text-[12px] font-medium border-b-2 transition-colors flex items-center justify-center gap-1"
-                [ngClass]="activeTab() === 'waitingPayment' ? 'border-lark-primary text-lark-primary bg-white' : 'border-transparent text-lark-subtext hover:text-lark-text'"
-              >
-                Chờ chi
-                @if ((center()?.waitingPayment?.length ?? 0) > 0) {
-                  <span class="px-1.5 py-0.2 rounded-full bg-lark-warning text-white text-[10.5px] font-semibold">
-                    {{ center()!.waitingPayment.length }}
-                  </span>
-                }
-              </button>
-            }
+          <div class="px-3 border-b border-lark-border shrink-0">
+            <lark-tabs [stretch]="true" [tabs]="listTabs()" [active]="activeTab()" (activeChange)="switchTab($event)"></lark-tabs>
           </div>
 
           <!-- Search & Category Filter Chips -->
           <div class="p-3 border-b border-lark-border space-y-2.5 shrink-0">
-            <div class="relative">
-              <lucide-icon [img]="SearchIcon" class="w-4 h-4 text-lark-muted absolute left-3 top-1/2 -translate-y-1/2"></lucide-icon>
+            <div class="lark-search-box flex items-center gap-2 h-[34px] px-3 border border-lark-border bg-white rounded-[6px] focus-within:border-lark-primary transition-colors">
+              <lucide-icon [img]="SearchIcon" class="w-4 h-4 text-lark-muted shrink-0"></lucide-icon>
               <input
                 type="text"
                 [(ngModel)]="searchText"
                 placeholder="Tìm mã đơn, tiêu đề, người gửi..."
-                class="w-full h-[34px] pl-9 pr-3 border border-lark-border rounded-[6px] text-[13px]"
+                class="lark-search-input flex-1 min-w-0 !h-full !border-0 !bg-transparent !p-0 text-[13px] text-lark-text placeholder:text-lark-muted focus:outline-none"
               />
+              @if (searchText) {
+                <button
+                  type="button"
+                  (click)="searchText = ''"
+                  class="text-lark-muted hover:text-lark-text shrink-0 p-0.5 rounded"
+                  aria-label="Xóa tìm kiếm"
+                >
+                  <lucide-icon [img]="XIcon" class="w-3.5 h-3.5"></lucide-icon>
+                </button>
+              }
             </div>
             <div class="flex items-center gap-1.5 flex-wrap">
               @for (chip of categoryChips; track chip.key) {
                 <button
                   type="button"
                   (click)="categoryFilter.set(chip.key)"
-                  class="px-2.5 py-1 rounded-full text-[11.5px] font-medium transition-colors"
+                  class="px-2.5 py-1 rounded-full text-[12px] font-medium transition-colors"
                   [ngClass]="
                     categoryFilter() === chip.key
                       ? 'bg-lark-primary text-white'
@@ -156,7 +119,7 @@ import { ApprovalTab, CategoryFilter } from './approvals.shared';
           </div>
 
           @if (activeTab() === 'pending' && filteredList().length > 1) {
-            <label class="px-3.5 py-2 border-b border-lark-border flex items-center gap-2 text-[12.5px] text-lark-subtext cursor-pointer shrink-0">
+            <label class="px-3.5 py-2 border-b border-lark-border flex items-center gap-2 text-[13px] text-lark-subtext cursor-pointer shrink-0">
               <input type="checkbox" [checked]="allBatchSelected()" (change)="toggleSelectAll()" data-testid="select-all" class="rounded border-lark-border text-lark-primary" />
               Chọn tất cả {{ filteredList().length }} đơn đang hiện
             </label>
@@ -169,8 +132,10 @@ import { ApprovalTab, CategoryFilter } from './approvals.shared';
             } @else if (filteredList().length === 0) {
               <div class="p-8">
                 <lark-empty-state
-                  title="Không có đơn nào"
-                  description="Chưa có yêu cầu nào trong danh mục này."
+                  [title]="emptyState().title"
+                  [description]="emptyState().text"
+                  [actionLabel]="emptyState().action"
+                  (actionClick)="onEmptyAction()"
                 ></lark-empty-state>
               </div>
             } @else {
@@ -198,12 +163,10 @@ import { ApprovalTab, CategoryFilter } from './approvals.shared';
                           class="rounded border-lark-border text-lark-primary shrink-0"
                         />
                       }
-                      <span class="w-7 h-7 rounded-full bg-lark-light text-lark-primary text-[11px] font-semibold flex items-center justify-center shrink-0">
-                        {{ getInitials(item.requesterName) }}
-                      </span>
+                      <lark-avatar [name]="item.requesterName" [url]="item.requesterAvatarUrl" [size]="28"></lark-avatar>
                       <div class="min-w-0">
                         <div class="text-[13px] font-semibold text-lark-text truncate">{{ item.requesterName }}</div>
-                        <div class="text-[11.5px] text-lark-muted truncate">{{ typeLabel(item.requestType) }} · {{ categoryLabel(item.category) }}</div>
+                        <div class="text-[12px] text-lark-muted truncate">{{ typeLabel(item.requestType) }} · {{ categoryLabel(item.category) }}</div>
                       </div>
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
@@ -215,16 +178,21 @@ import { ApprovalTab, CategoryFilter } from './approvals.shared';
                       } @else if (item.paymentStatus === 'Paid') {
                         <lark-badge variant="success">Đã chi</lark-badge>
                       }
-                      <lark-badge [variant]="statusVariant(item.status)">{{ statusLabel(item.status) }}</lark-badge>
+                      @if (item.revokeStatus === 'PendingRevoke') {
+                        <lark-badge variant="warning">Chờ hủy</lark-badge>
+                      } @else {
+                        <lark-badge [variant]="statusVariant(item.status)">{{ statusLabel(item.status) }}</lark-badge>
+                      }
                     </div>
                   </div>
-                  <div class="text-[12.5px] font-medium text-lark-text mt-2 truncate">{{ item.title }}</div>
+                  <div class="text-[13px] font-medium text-lark-text mt-2 truncate">{{ item.title }}</div>
                   <div class="flex items-center justify-between gap-2 mt-1">
-                    <span class="text-[11.5px] text-lark-subtext truncate">{{ item.requestCode }} · {{ item.submittedAt | date:'dd/MM HH:mm' }}</span>
+                    <span class="text-[12px] text-lark-subtext truncate">{{ item.requestCode }} · {{ item.submittedAt | date:'dd/MM HH:mm' }}</span>
                     @if (item.totalAmount && item.totalAmount > 0) {
-                      <span class="text-[12.5px] font-bold text-lark-text tabular-nums shrink-0">{{ item.totalAmount | number:'1.0-0' }} ₫</span>
+                      <span class="text-[13px] font-bold text-lark-text tabular-nums shrink-0">{{ item.totalAmount | number:'1.0-0' }} ₫</span>
                     }
                   </div>
+                  <app-approval-progress class="mt-2" [steps]="item.steps" [status]="item.status" [submittedAt]="item.submittedAt"></app-approval-progress>
                 </div>
               }
             }
@@ -372,6 +340,8 @@ export class ApprovalsComponent implements OnInit {
         ? c.myRequests
         : this.activeTab() === 'waitingPayment'
           ? (c.waitingPayment ?? [])
+          : this.activeTab() === 'revoke'
+            ? (c.pendingRevokes ?? [])
           : c.processedByMe;
 
     const cf = this.categoryFilter();
@@ -449,6 +419,19 @@ export class ApprovalsComponent implements OnInit {
     };
   }
 
+  readonly listTabs = computed<LarkTab<ApprovalTab>[]>(() => {
+    const pending = this.center()?.pendingApprovalCount || undefined;
+    const waiting = this.center()?.waitingPayment?.length || undefined;
+    const revokes = this.center()?.pendingRevokes?.length || undefined;
+    return [
+      { key: 'pending', label: 'Chờ duyệt', count: pending, countTone: 'danger' },
+      ...(revokes || this.activeTab() === 'revoke' ? [{ key: 'revoke' as const, label: 'Xin hủy', count: revokes, countTone: 'warning' as const }] : []),
+      { key: 'my', label: 'Tôi gửi đi' },
+      { key: 'processed', label: 'Đã xử lý' },
+      ...(this.isFinancePayer() ? [{ key: 'waitingPayment' as const, label: 'Chờ chi', count: waiting, countTone: 'warning' as const }] : [])
+    ];
+  });
+
   switchTab(tab: ApprovalTab): void {
     this.activeTab.set(tab);
     this.selectedRequest.set(this.filteredList()[0] ?? null);
@@ -467,7 +450,9 @@ export class ApprovalsComponent implements OnInit {
             const my = res.data.myRequests.find((x) => x.id === qReqId);
             const processed = res.data.processedByMe.find((x) => x.id === qReqId);
             const waiting = (res.data.waitingPayment ?? []).find((x) => x.id === qReqId);
-            if (pending) { this.activeTab.set('pending'); this.selectRequest(pending); }
+            const revoke = (res.data.pendingRevokes ?? []).find((x) => x.id === qReqId);
+            if (revoke) { this.activeTab.set('revoke'); this.selectRequest(revoke); }
+            else if (pending) { this.activeTab.set('pending'); this.selectRequest(pending); }
             else if (my) { this.activeTab.set('my'); this.selectRequest(my); }
             else if (processed) { this.activeTab.set('processed'); this.selectRequest(processed); }
             else if (waiting) { this.activeTab.set('waitingPayment'); this.selectRequest(waiting); }
@@ -618,7 +603,10 @@ export class ApprovalsComponent implements OnInit {
     this.refreshPreviewFlow();
   }
 
+  private previewRequestNo = 0;
+
   refreshPreviewFlow(): void {
+    const requestNo = ++this.previewRequestNo;
     this.approvalService.previewFlow({
       requestType: this.form.requestType,
       totalAmount: this.form.totalAmount || null,
@@ -628,7 +616,8 @@ export class ApprovalsComponent implements OnInit {
       otHours: this.form.otHours || null
     }).subscribe({
       next: (res) => {
-        if (res.success) this.previewFlow.set(res.data);
+        // Gõ nhanh thì câu trả lời cũ có thể về sau câu mới
+        if (res.success && requestNo === this.previewRequestNo) this.previewFlow.set(res.data);
       },
       error: () => this.previewFlow.set(null)
     });
@@ -676,10 +665,31 @@ export class ApprovalsComponent implements OnInit {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
-  getInitials(name: string): string {
-    const parts = name.trim().split(/\s+/);
-    return parts.length >= 2 ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase() : name.slice(0, 2).toUpperCase();
+  emptyState(): { title: string; text: string; action: string } {
+    if (this.searchText || this.categoryFilter() !== 'ALL') {
+      return { title: 'Không có đơn phù hợp', text: 'Không có đơn nào khớp với từ khóa hoặc loại đơn đang chọn.', action: 'Xóa bộ lọc' };
+    }
+    switch (this.activeTab()) {
+      case 'pending':
+        return { title: 'Đã xử lý hết đơn', text: 'Không có đơn nào đang chờ bạn duyệt.', action: '' };
+      case 'revoke':
+        return { title: 'Không còn yêu cầu hủy', text: 'Đơn đã duyệt mà người gửi xin hủy sẽ nằm ở đây.', action: '' };
+      case 'my':
+        return { title: 'Bạn chưa gửi đơn nào', text: 'Tạo đơn nghỉ phép, làm thêm giờ, thanh toán và theo dõi tiến trình duyệt tại đây.', action: 'Tạo đơn mới' };
+      default:
+        return { title: 'Không có đơn nào', text: 'Chưa có đơn nào trong mục này.', action: '' };
+    }
   }
+
+  onEmptyAction(): void {
+    if (this.searchText || this.categoryFilter() !== 'ALL') {
+      this.searchText = '';
+      this.categoryFilter.set('ALL');
+    } else {
+      this.openTemplateGallery();
+    }
+  }
+
 
   categoryLabel(category: string): string {
     switch (category) {
@@ -717,7 +727,8 @@ export class ApprovalsComponent implements OnInit {
       case 'Approved': return 'Đã duyệt';
       case 'Rejected': return 'Từ chối';
       case 'Withdrawn': return 'Đã thu hồi';
-      case 'Cancelled': return 'Đã hủy';
+      case 'Cancelled':
+      case 'Revoked': return 'Đã hủy';
       default: return status;
     }
   }

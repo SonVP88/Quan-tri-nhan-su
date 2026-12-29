@@ -16,8 +16,8 @@ import { isTopOverlay, trackOverlay } from '../../utils/overlay-stack';
               <lucide-icon [img]="AlertIcon" class="w-5 h-5"></lucide-icon>
             </div>
             <div>
-              <h3 class="text-sm font-semibold text-lark-text">{{ title }}</h3>
-              <p class="text-xs text-lark-subtext mt-1 leading-relaxed">{{ message }}</p>
+              <h3 class="text-[14px] font-semibold text-lark-text">{{ title }}</h3>
+              <p class="text-[12px] text-lark-subtext mt-1 leading-relaxed">{{ message }}</p>
             </div>
           </div>
 
@@ -25,14 +25,14 @@ import { isTopOverlay, trackOverlay } from '../../utils/overlay-stack';
             <button
               type="button"
               (click)="cancelled.emit()"
-              class="px-4 py-2 rounded-lg border border-lark-border text-xs font-medium text-lark-text hover:bg-lark-canvas"
+              class="px-4 py-2 rounded-lg border border-lark-border text-[12px] font-medium text-lark-text hover:bg-lark-canvas"
             >
               Hủy bỏ
             </button>
             <button
               type="button"
               (click)="confirmed.emit()"
-              class="px-4 py-2 rounded-lg text-white text-xs font-semibold"
+              class="px-4 py-2 rounded-lg text-white text-[12px] font-semibold"
               [ngClass]="danger ? 'bg-lark-danger hover:opacity-90' : 'bg-lark-primary hover:bg-lark-hover'"
             >
               {{ confirmLabel }}

@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { CalendarClock, Clock, Edit3, LucideAngularModule, Plus, Trash2, Users, Wifi } from 'lucide-angular';
+import { BookOpen, CalendarClock, CalendarDays, Clock, Edit3, LucideAngularModule, Plus, Trash2, Users, Wifi } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
 import { ToastService } from '../../core/services/toast.service';
@@ -11,7 +11,7 @@ import {
   LeaveBalanceItem,
   OfficeLocationItem
 } from '../../core/models/attendance-leave.model';
-import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModalComponent } from '../../shared/lark-ui';
+import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkModalComponent, LarkPageHeaderComponent, LarkTabsComponent } from '../../shared/lark-ui';
 import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
 import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 import { LeaveRolloverComponent } from './leave-rollover.component';
@@ -34,75 +34,14 @@ interface WorkShiftItem {
 @Component({
   selector: 'app-attendance-settings',
   standalone: true,
-  imports: [SortHeaderComponent, LeaveRolloverComponent, StatusTranslatePipe, VnDatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkDrawerComponent, LarkModalComponent],
+  imports: [LarkTabsComponent, LarkPageHeaderComponent, SortHeaderComponent, LeaveRolloverComponent, StatusTranslatePipe, VnDatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkDrawerComponent, LarkModalComponent],
   template: `
     <div class="space-y-5">
-      <div>
-        <h1 class="text-[18px] font-semibold text-lark-text">Ca làm việc &amp; Quỹ phép</h1>
-        <p class="text-[13px] text-lark-subtext mt-0.5">
-          Quản lý cấu hình ca làm việc và theo dõi/điều chỉnh quỹ phép năm toàn công ty
-        </p>
-      </div>
+      <lark-page-header heading="Ca làm việc và quỹ phép" description="Thiết lập ca, văn phòng, nhóm chấm công và quỹ phép của cả công ty"></lark-page-header>
 
       <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
-        <!-- 2 Tabs -->
-        <div class="px-5 border-b border-lark-border flex items-center justify-between">
-          <div class="flex gap-6">
-            <button
-              type="button"
-              (click)="activeTab.set('shifts')"
-              class="py-3.5 text-[13.5px] font-medium border-b-2 flex items-center gap-2"
-              [ngClass]="activeTab() === 'shifts' ? 'border-lark-primary text-lark-primary' : 'border-transparent text-lark-subtext'"
-            >
-              <lucide-icon [img]="ClockIcon" class="w-4 h-4"></lucide-icon>
-              Ca làm việc
-            </button>
-            <button
-              type="button"
-              (click)="switchToBalances()"
-              class="py-3.5 text-[13.5px] font-medium border-b-2 flex items-center gap-2"
-              [ngClass]="activeTab() === 'balances' ? 'border-lark-primary text-lark-primary' : 'border-transparent text-lark-subtext'"
-            >
-              <lucide-icon [img]="CalendarClockIcon" class="w-4 h-4"></lucide-icon>
-              Quản lý Quỹ phép
-            </button>
-            <button
-              type="button"
-              (click)="switchToOffices()"
-              class="py-3.5 text-[13.5px] font-medium border-b-2 flex items-center gap-2"
-              [ngClass]="activeTab() === 'offices' ? 'border-lark-primary text-lark-primary' : 'border-transparent text-lark-subtext'"
-            >
-              <lucide-icon [img]="WifiIcon" class="w-4 h-4"></lucide-icon>
-              Văn phòng &amp; Wi-Fi
-            </button>
-            <button
-              type="button"
-              (click)="switchToGroups()"
-              class="py-3.5 text-[13.5px] font-medium border-b-2 flex items-center gap-2"
-              [ngClass]="activeTab() === 'groups' ? 'border-lark-primary text-lark-primary' : 'border-transparent text-lark-subtext'"
-            >
-              <lucide-icon [img]="UsersIcon" class="w-4 h-4"></lucide-icon>
-              Nhóm chấm công
-            </button>
-            <button
-              type="button"
-              (click)="switchToPolicies()"
-              class="py-3.5 text-[13.5px] font-medium border-b-2 flex items-center gap-2"
-              [ngClass]="activeTab() === 'policies' ? 'border-lark-primary text-lark-primary' : 'border-transparent text-lark-subtext'"
-            >
-              <lucide-icon [img]="CalendarClockIcon" class="w-4 h-4"></lucide-icon>
-              Chính sách &amp; Sổ phép
-            </button>
-            <button
-              type="button"
-              (click)="switchToHolidays()"
-              class="py-3.5 text-[13.5px] font-medium border-b-2 flex items-center gap-2"
-              [ngClass]="activeTab() === 'holidays' ? 'border-lark-primary text-lark-primary' : 'border-transparent text-lark-subtext'"
-            >
-              <lucide-icon [img]="CalendarClockIcon" class="w-4 h-4"></lucide-icon>
-              Lịch nghỉ lễ
-            </button>
-          </div>
+        <div class="px-5 border-b border-lark-border flex flex-col-reverse md:flex-row md:items-center justify-between gap-x-4">
+          <lark-tabs [tabs]="settingTabs" [active]="activeTab()" (activeChange)="openTab($event)"></lark-tabs>
 
           @if (activeTab() === 'shifts' && canManage()) {
             <lark-button variant="primary" (click)="openAddShift()">
@@ -194,7 +133,7 @@ interface WorkShiftItem {
                         <button
                           type="button"
                           (click)="openAdjustBalance(b)"
-                          class="text-[12.5px] text-lark-primary hover:underline font-medium"
+                          class="text-[13px] text-lark-primary hover:underline font-medium"
                         >
                           Điều chỉnh
                         </button>
@@ -210,7 +149,7 @@ interface WorkShiftItem {
         <!-- Tab 3: Văn phòng & Wi-Fi (IP) -->
         @if (activeTab() === 'offices') {
           <div class="px-5 pt-5">
-            <div class="p-3 rounded-[6px] bg-lark-canvas border border-lark-border text-[12.5px] text-lark-subtext">
+            <div class="p-3 rounded-[6px] bg-lark-canvas border border-lark-border text-[13px] text-lark-subtext">
               Xác thực khuôn mặt được bật/tắt duy nhất tại
               <strong>Cài đặt &amp; Phân quyền → Chấm công, Lễ &amp; Wi-Fi</strong> và áp dụng cho toàn công ty.
             </div>
@@ -271,7 +210,7 @@ interface WorkShiftItem {
               @if (anomaliesLoaded()) {
                 <div class="mt-3">
                   @if (anomalies().length === 0) {
-                    <div class="text-[12.5px] text-lark-success">Không phát hiện bất thường chấm công trong tháng.</div>
+                    <div class="text-[13px] text-lark-success">Không phát hiện bất thường chấm công trong tháng.</div>
                   } @else {
                     <div class="text-[12px] text-lark-warning font-medium mb-2">Phát hiện {{ anomalies().length }} bất thường</div>
                     <div class="max-h-48 overflow-auto rounded-[6px] border border-lark-border bg-white">
@@ -323,7 +262,7 @@ interface WorkShiftItem {
                       </div>
                     }
                   </div>
-                  <div class="text-[12.5px] text-lark-subtext">
+                  <div class="text-[13px] text-lark-subtext">
                     <span class="font-medium text-lark-text">Ca:</span>
                     @for (s of g.shifts; track s.id) {
                       <span class="inline-flex items-center gap-1 mr-2">
@@ -331,7 +270,7 @@ interface WorkShiftItem {
                       </span>
                     }
                   </div>
-                  <div class="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                  <div class="flex flex-wrap items-center gap-1.5 text-[12px]">
                     <span class="px-2 py-0.5 rounded-full" [ngClass]="g.requireFaceMatch === false ? 'bg-lark-canvas text-lark-muted' : 'bg-lark-successBg text-lark-success'">
                       Khuôn mặt: {{ g.requireFaceMatch === false ? 'Tắt' : 'Bật' }}
                     </span>
@@ -380,12 +319,12 @@ interface WorkShiftItem {
                 + Lấy IP hiện tại
               </button>
             </div>
-            <textarea [(ngModel)]="officeForm.allowedIpsText" rows="2" placeholder="127.0.0.1, 14.232.10.5, 192.168.1.0/24" class="w-full p-2.5 border border-lark-border rounded-[6px] font-mono text-[12.5px]"></textarea>
+            <textarea [(ngModel)]="officeForm.allowedIpsText" rows="2" placeholder="127.0.0.1, 14.232.10.5, 192.168.1.0/24" class="w-full p-2.5 border border-lark-border rounded-[6px] font-mono text-[13px]"></textarea>
           </div>
           <div>
             <label class="block font-medium mb-1">Mã nhận dạng bộ phát Wi-Fi (BSSID, cách nhau bởi dấu phẩy)</label>
-            <textarea [(ngModel)]="officeForm.wifiBssidsText" rows="2" placeholder="AA:BB:CC:DD:EE:FF, 11:22:33:44:55:66" class="w-full p-2.5 border border-lark-border rounded-[6px] font-mono text-[12.5px]"></textarea>
-            <p class="text-[11.5px] text-lark-muted mt-1">Dùng khi thiết bị gửi kèm mã bộ phát Wi-Fi; hệ thống đối chiếu mã này cùng danh sách IP cho phép.</p>
+            <textarea [(ngModel)]="officeForm.wifiBssidsText" rows="2" placeholder="AA:BB:CC:DD:EE:FF, 11:22:33:44:55:66" class="w-full p-2.5 border border-lark-border rounded-[6px] font-mono text-[13px]"></textarea>
+            <p class="text-[12px] text-lark-muted mt-1">Dùng khi thiết bị gửi kèm mã bộ phát Wi-Fi; hệ thống đối chiếu mã này cùng danh sách IP cho phép.</p>
           </div>
           <div class="grid grid-cols-3 gap-2">
             <div>
@@ -512,13 +451,13 @@ interface WorkShiftItem {
 
           <div class="p-3 rounded-[8px] border border-lark-border space-y-2">
             <div class="font-semibold text-lark-text">Lịch phân ca theo tuần</div>
-            <p class="text-[11.5px] text-lark-muted">
+            <p class="text-[12px] text-lark-muted">
               Nếu bật lịch, nhân viên chỉ chấm công vào theo đúng ca được phân cho ngày hôm đó; bỏ chọn ngày nghỉ sẽ chặn chấm công vào.
             </p>
             <div class="space-y-1.5">
               @for (day of groupForm.schedule; track day.dayOfWeek) {
                 <div class="flex items-center gap-2">
-                  <label class="w-24 inline-flex items-center gap-2 cursor-pointer text-[12.5px]">
+                  <label class="w-24 inline-flex items-center gap-2 cursor-pointer text-[13px]">
                     <input
                       type="checkbox"
                       [checked]="day.isWorkingDay"
@@ -554,13 +493,13 @@ interface WorkShiftItem {
               multiple
               [(ngModel)]="groupForm.employeeIds"
               size="7"
-              class="w-full p-2 border border-lark-border rounded-[6px] bg-white font-sans text-[12.5px]"
+              class="w-full p-2 border border-lark-border rounded-[6px] bg-white font-sans text-[13px]"
             >
               @for (e of employeeCandidates(); track e.id) {
                 <option [ngValue]="e.id">{{ e.employeeCode }} - {{ e.fullName }} ({{ e.departmentName }})</option>
               }
             </select>
-            <p class="text-[11.5px] text-lark-muted mt-1">Mỗi nhân viên chỉ thuộc một nhóm; chọn nhân viên ở nhóm mới sẽ tự động chuyển khỏi nhóm cũ.</p>
+            <p class="text-[12px] text-lark-muted mt-1">Mỗi nhân viên chỉ thuộc một nhóm; chọn nhân viên ở nhóm mới sẽ tự động chuyển khỏi nhóm cũ.</p>
           </div>
         </div>
         <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
@@ -629,7 +568,7 @@ interface WorkShiftItem {
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 class="text-[14px] font-semibold text-lark-text">Chính sách phép theo đối tượng</h3>
               @if (canManage()) {
-                <div class="flex flex-wrap items-center gap-2 text-[12.5px]">
+                <div class="flex flex-wrap items-center gap-2 text-[13px]">
                   <input type="text" [(ngModel)]="newPolicy.policyName" placeholder="Tên chính sách..." class="h-[32px] px-2.5 border border-lark-border rounded-[6px]" />
                   <select [(ngModel)]="newPolicy.targetEmploymentType" class="h-[32px] px-2 border border-lark-border rounded-[6px]">
                     <option value="Official">Chính thức</option>
@@ -676,7 +615,7 @@ interface WorkShiftItem {
           <div class="space-y-3">
             <h3 class="text-[14px] font-semibold text-lark-text">Sổ phép chi tiết</h3>
             <div class="overflow-x-auto border border-lark-border rounded-[6px]">
-              <table class="w-full text-left border-collapse text-[12.5px]">
+              <table class="w-full text-left border-collapse text-[13px]">
                 <thead class="bg-lark-canvas text-lark-subtext">
                   <tr>
                     <th class="px-3 py-2 font-medium">Thời gian</th>
@@ -718,7 +657,7 @@ interface WorkShiftItem {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-[14px] font-semibold text-lark-text">Lịch nghỉ lễ công ty</h3>
             @if (canManage()) {
-              <div class="flex flex-wrap items-center gap-2 text-[12.5px]">
+              <div class="flex flex-wrap items-center gap-2 text-[13px]">
                 <input type="date" [(ngModel)]="newHoliday.date" class="h-[32px] px-2.5 border border-lark-border rounded-[6px]" />
                 <input type="text" [(ngModel)]="newHoliday.name" placeholder="Tên ngày lễ..." class="h-[32px] px-2.5 border border-lark-border rounded-[6px]" />
                 <lark-button variant="primary" (click)="addHoliday()">+ Thêm ngày lễ</lark-button>
@@ -767,7 +706,7 @@ interface WorkShiftItem {
             <div>
               <label class="block font-medium mb-1">Định mức phép cả năm (ngày/năm)</label>
               <input type="number" [(ngModel)]="adjustTotalDays" step="0.5" class="w-full px-3 border border-lark-border" />
-              <p class="text-[11.5px] text-lark-muted mt-1">
+              <p class="text-[12px] text-lark-muted mt-1">
                 Nhập định mức cả năm (VD: 12 ngày/năm). Hệ thống tự tích luỹ 1/12 mỗi tháng và cộng dồn nếu chưa dùng.
               </p>
             </div>
@@ -887,6 +826,26 @@ export class AttendanceSettingsComponent implements OnInit {
     this.attendanceService.getWorkShifts().subscribe((res) => {
       if (res.success) this.shifts.set(res.data);
     });
+  }
+
+  readonly settingTabs = [
+    { key: 'shifts' as const, label: 'Ca làm việc', icon: Clock },
+    { key: 'balances' as const, label: 'Quỹ phép', icon: CalendarClock },
+    { key: 'offices' as const, label: 'Văn phòng và Wi-Fi', icon: Wifi },
+    { key: 'groups' as const, label: 'Nhóm chấm công', icon: Users },
+    { key: 'policies' as const, label: 'Chính sách và sổ phép', icon: BookOpen },
+    { key: 'holidays' as const, label: 'Lịch nghỉ lễ', icon: CalendarDays }
+  ];
+
+  openTab(key: (typeof this.settingTabs)[number]['key']): void {
+    switch (key) {
+      case 'balances': return this.switchToBalances();
+      case 'offices': return this.switchToOffices();
+      case 'groups': return this.switchToGroups();
+      case 'policies': return this.switchToPolicies();
+      case 'holidays': return this.switchToHolidays();
+      default: this.activeTab.set('shifts');
+    }
   }
 
   switchToBalances(): void {

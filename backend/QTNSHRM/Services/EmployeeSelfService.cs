@@ -424,5 +424,5 @@ public sealed class EmployeeSelfService : IEmployeeSelfService
         string? departmentName = null) => new(
         d.Id, d.EmployeeId, d.DocumentType, d.FileName, d.ContentType, d.FileSize,
         d.ExpiryDate, d.Status, d.ReviewNote, d.UploadedAt, d.ReviewedAt,
-        reviewedByName, employeeName, employeeCode, departmentName);
+        reviewedByName, employeeName, employeeCode, departmentName, d.Employee?.AvatarUrl);
 }

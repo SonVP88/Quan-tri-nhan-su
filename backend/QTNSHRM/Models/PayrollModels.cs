@@ -26,14 +26,17 @@ public record CreatePayrollPeriodRequest(
 );
 
 public record PayrollActionRequest(string? Comment);
-public record PayslipFeedbackRequest(string Message, bool Resolve = false);
+/// <param name="AdjustmentAmount">Khoản chuyển sang kỳ lương sau: dương là bù thêm, âm là thu hồi. Chỉ dùng khi Resolve = true.</param>
+public record PayslipFeedbackRequest(string Message, bool Resolve = false, decimal? AdjustmentAmount = null);
 
 public record PayslipFeedbackMessage(
     int UserId,
     string SenderName,
     string SenderRole,
     string Message,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    string? Kind = null, // Question | Reply | Resolved
+    decimal? AdjustmentAmount = null
 );
 
 public record PayrollPeriodDto(
@@ -54,7 +57,8 @@ public record PayrollPeriodDto(
     int PayslipCount,
     decimal TotalNetSalary,
     string PeriodType = "Monthly",
-    decimal TotalGrossSalary = 0m
+    decimal TotalGrossSalary = 0m,
+    int OpenFeedbackCount = 0
 );
 
 public record UpdatePayslipAdjustmentRequest(

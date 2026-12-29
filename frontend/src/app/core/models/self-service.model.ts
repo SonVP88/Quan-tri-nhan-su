@@ -53,6 +53,7 @@ export interface ProfileChangePayload {
 }
 
 export interface EmployeeDocumentItem {
+  employeeAvatarUrl?: string | null;
   id: number;
   employeeId: number;
   documentType: string;

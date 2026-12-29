@@ -196,7 +196,15 @@ public class PayrollService : IPayrollService
             .Where(p => !includedEmployeeIds.Contains(p.EmployeeId))
             .ToList();
         if (stalePayslips.Count > 0)
+        {
             _dbContext.Payslips.RemoveRange(stalePayslips);
+            var staleEmployeeIds = stalePayslips.Select(p => p.EmployeeId).ToList();
+            var released = await _dbContext.PayrollAdjustments
+                .Where(a => a.SourcePayslipId != null && a.AppliedPeriodId == period.Id && staleEmployeeIds.Contains(a.EmployeeId))
+                .ToListAsync(cancellationToken);
+            foreach (var item in released) item.AppliedPeriodId = null;
+        }
+        var corrections = await LoadPendingCorrectionsAsync(period, cancellationToken);
 
         var data = await LoadPayrollRunDataAsync(
             period,
@@ -227,6 +235,8 @@ public class PayrollService : IPayrollService
 
             if (payslip.Allowances == 0m && defaultAllowance > 0m)
                 payslip.Allowances = defaultAllowance;
+            if (corrections.TryGetValue(emp.Id, out var pending))
+                ApplyCorrections(payslip, period.Id, pending);
 
             ApplyPayslipCalculation(payslip, emp, data);
             payslip.UpdatedAt = DateTime.UtcNow;
@@ -1372,7 +1382,8 @@ public class PayrollService : IPayrollService
         p.Payslips.Count,
         p.Payslips.Sum(ps => ps.NetSalary),
         p.PeriodType,
-        p.Payslips.Sum(ps => ps.GrossSalary)
+        p.Payslips.Sum(ps => ps.GrossSalary),
+        p.Payslips.Count(ps => ps.HasOpenFeedback)
     );
 
     private static PayslipDto MapPayslipDto(Payslip p) => new(
@@ -1415,7 +1426,7 @@ public class PayrollService : IPayrollService
         p.CalculationBreakdownJson,
         p.Status,
         p.Notes,
-        p.FeedbackJson,
+        NormalizeFeedback(p.FeedbackJson),
         p.HasOpenFeedback,
         p.GrossSalary - (p.BHXH_Employee + p.BHYT_Employee + p.BHTN_Employee) - p.PIT_Tax - p.OtherDeductions,
         p.NetSalaryOverride,
@@ -1427,9 +1438,6 @@ public class PayrollService : IPayrollService
         PayslipFeedbackRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(request.Message) && !request.Resolve)
-            throw new AppException("Vui lòng nhập nội dung thắc mắc hoặc phản hồi.");
-
         var payslip = await _dbContext.Payslips
             .Include(p => p.PayrollPeriod)
             .Include(p => p.Employee).ThenInclude(e => e.Department)
@@ -1438,12 +1446,41 @@ public class PayrollService : IPayrollService
             .FirstOrDefaultAsync(p => p.Id == payslipId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy phiếu lương.");
 
-        var isCbOrAdmin = HasPerm(Permissions.PayrollManage);
-        if (!isCbOrAdmin && payslip.EmployeeId != _currentUser.EmployeeId)
-            throw new ForbiddenException("Bạn không có quyền gửi thắc mắc cho phiếu lương của người khác.");
+        // Chủ phiếu lương luôn là người hỏi, kể cả khi có quyền quản lý lương, để không tự giải quyết thắc mắc của mình.
+        var isOwner = payslip.EmployeeId == _currentUser.EmployeeId;
+        var canManage = HasPerm(Permissions.PayrollManage);
+        if (!isOwner && !canManage && !HasPerm(Permissions.PayrollApprove))
+            throw new ForbiddenException("Bạn không có quyền trao đổi về phiếu lương của người khác.");
+        if (isOwner && payslip.PayrollPeriod.Status is not ("Paid" or "TaxFiled"))
+            throw new ForbiddenException("Phiếu lương chưa được phát hành.");
+
+        var message = request.Message?.Trim() ?? "";
+        if (message.Length == 0 && !(isOwner && request.Resolve))
+            throw new BusinessValidationException("message", isOwner
+                ? "Vui lòng nhập nội dung thắc mắc."
+                : "Vui lòng nhập nội dung trả lời nhân viên.");
+        if (message.Length > 2000)
+            throw new BusinessValidationException("message", "Nội dung tối đa 2.000 ký tự.");
+        if (request.Resolve && !payslip.HasOpenFeedback)
+            throw new BusinessValidationException("resolve", "Thắc mắc này đã được giải quyết trước đó.");
+
+        var amount = request.AdjustmentAmount is { } value ? Math.Round(value, 0) : 0m;
+        if (amount != 0m)
+        {
+            if (isOwner || !canManage)
+                throw new ForbiddenException("Chỉ bộ phận Lương & Phúc lợi được ghi khoản bù hoặc thu hồi.");
+            if (!request.Resolve)
+                throw new BusinessValidationException("adjustmentAmount", "Khoản bù hoặc thu hồi chỉ được ghi khi kết thúc thắc mắc.");
+            if (Math.Abs(amount) > payslip.GrossSalary)
+                throw new BusinessValidationException("adjustmentAmount", "Số tiền không được lớn hơn tổng thu nhập của phiếu lương này.");
+            if (payslip.PayrollPeriod.Status is not ("Paid" or "TaxFiled"))
+                throw new BusinessValidationException("adjustmentAmount", "Kỳ lương chưa chi trả, hãy sửa trực tiếp trên phiếu lương.");
+            if (payslip.Employee.Status == "Resigned" || payslip.Employee.TerminationDate.HasValue)
+                throw new BusinessValidationException("adjustmentAmount", "Nhân viên đã hoặc sắp nghỉ việc nên có thể không còn kỳ lương sau. Hãy xử lý ngay trong kỳ này.");
+        }
 
         var userId = _currentUser.UserId ?? 0;
-        var senderName = _currentUser.Email ?? "User";
+        var senderName = _currentUser.Email ?? "Người dùng";
         if (_currentUser.EmployeeId.HasValue)
         {
             var empName = await _dbContext.Employees
@@ -1454,58 +1491,119 @@ public class PayrollService : IPayrollService
             if (!string.IsNullOrWhiteSpace(empName)) senderName = empName;
         }
 
-        var list = string.IsNullOrWhiteSpace(payslip.FeedbackJson)
-            ? new List<PayslipFeedbackMessage>()
-            : (JsonSerializer.Deserialize<List<PayslipFeedbackMessage>>(payslip.FeedbackJson) ?? new List<PayslipFeedbackMessage>());
-
-        var msgText = !string.IsNullOrWhiteSpace(request.Message)
-            ? request.Message.Trim()
-            : "Đã xác nhận giải quyết thắc mắc phiếu lương.";
-
+        var msgText = message.Length > 0 ? message : "Đã rõ, tôi không còn thắc mắc.";
+        var now = DateTime.UtcNow;
+        var list = ReadFeedback(payslip.FeedbackJson);
         list.Add(new PayslipFeedbackMessage(
             userId,
             senderName,
-            _currentUser.Role ?? "Employee",
+            isOwner ? "Employee" : _currentUser.Role ?? "Employee",
             msgText,
-            DateTime.UtcNow));
+            now,
+            request.Resolve ? "Resolved" : isOwner ? "Question" : "Reply",
+            amount != 0m ? amount : null));
 
-        payslip.FeedbackJson = JsonSerializer.Serialize(list);
-        payslip.HasOpenFeedback = !(isCbOrAdmin && request.Resolve);
-        payslip.UpdatedAt = DateTime.UtcNow;
+        payslip.FeedbackJson = JsonSerializer.Serialize(list, FeedbackJsonOptions);
+        if (request.Resolve) payslip.HasOpenFeedback = false;
+        else if (isOwner) payslip.HasOpenFeedback = true;
+        payslip.UpdatedAt = now;
+
+        var periodText = $"{payslip.PayrollPeriod.Month:00}/{payslip.PayrollPeriod.Year}";
+        if (amount != 0m)
+        {
+            _dbContext.PayrollAdjustments.Add(new PayrollAdjustment
+            {
+                PayrollPeriodId = payslip.PayrollPeriodId,
+                EmployeeId = payslip.EmployeeId,
+                AdjustmentType = amount > 0m ? "RetroPay" : "Deduction",
+                Title = $"{(amount > 0m ? "Bù" : "Thu hồi")} sai lệch lương tháng {periodText}",
+                Amount = Math.Abs(amount),
+                IsTaxable = amount > 0m,
+                Reason = msgText.Length > 500 ? msgText[..500] : msgText,
+                CreatedByUserId = userId,
+                CreatedAt = now,
+                SourcePayslipId = payslip.Id
+            });
+        }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        // Two-way notification
-        if (isCbOrAdmin)
+        if (!isOwner)
         {
             if (payslip.Employee.User is not null)
             {
+                var outcome = amount > 0m ? $" Bù {amount:N0} ₫ vào kỳ lương sau." : amount < 0m ? $" Trừ {-amount:N0} ₫ vào kỳ lương sau." : "";
                 await NotifyUsersAsync(
                     new[] { payslip.Employee.User.Id },
-                    request.Resolve ? "Thắc mắc phiếu lương đã được giải quyết" : "Bộ phận Lương & Phúc lợi đã phản hồi thắc mắc phiếu lương",
-                    $"{senderName}: {msgText}",
+                    request.Resolve ? $"Thắc mắc phiếu lương tháng {periodText} đã được giải quyết" : $"Có phản hồi về phiếu lương tháng {periodText}",
+                    Shorten($"{senderName}: {msgText}") + outcome,
                     "Payroll",
                     payslip.Id,
-                    "/payroll/my-payslips",
+                    $"/payroll/my-payslips?feedback={payslip.Id}",
                     cancellationToken);
             }
         }
-        else
+        else if (!request.Resolve)
         {
-            var cbIds = await GetUserIdsWithPermissionAsync(Permissions.PayrollManage, cancellationToken);
+            var handlerIds = (await GetUserIdsWithPermissionAsync(Permissions.PayrollManage, cancellationToken))
+                .Where(id => id != userId).ToList();
+            // Người duy nhất phụ trách lương hỏi về phiếu của chính mình: chuyển cho người duyệt lương.
+            if (handlerIds.Count == 0)
+                handlerIds = (await GetUserIdsWithPermissionAsync(Permissions.PayrollApprove, cancellationToken))
+                    .Where(id => id != userId).ToList();
 
             await NotifyUsersAsync(
-                cbIds,
-                $"Thắc mắc phiếu lương kỳ {payslip.PayrollPeriod.Month:00}/{payslip.PayrollPeriod.Year}",
-                $"{payslip.Employee.FullName} ({payslip.Employee.EmployeeCode}): {msgText}",
+                handlerIds,
+                $"Thắc mắc phiếu lương tháng {periodText}",
+                Shorten($"{payslip.Employee.FullName} ({payslip.Employee.EmployeeCode}): {msgText}"),
                 "Payroll",
                 payslip.PayrollPeriodId,
-                $"/payroll/periods/{payslip.PayrollPeriodId}",
+                $"/payroll/periods/{payslip.PayrollPeriodId}?feedback={payslip.Id}",
                 cancellationToken);
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
         return MapPayslipDto(payslip);
+    }
+
+    private static readonly JsonSerializerOptions FeedbackJsonOptions = new(JsonSerializerDefaults.Web);
+
+    private static string Shorten(string text) => text.Length <= 300 ? text : text[..297] + "...";
+
+    private static List<PayslipFeedbackMessage> ReadFeedback(string? json) =>
+        string.IsNullOrWhiteSpace(json)
+            ? new List<PayslipFeedbackMessage>()
+            : JsonSerializer.Deserialize<List<PayslipFeedbackMessage>>(json, FeedbackJsonOptions) ?? new List<PayslipFeedbackMessage>();
+
+    /// <summary>Dữ liệu cũ lưu tên trường viết hoa chữ đầu; chuẩn hóa để giao diện đọc được.</summary>
+    private static string? NormalizeFeedback(string? json) =>
+        string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Serialize(ReadFeedback(json), FeedbackJsonOptions);
+
+    /// <summary>Cộng các khoản bù/thu hồi đang chờ của kỳ trước vào phiếu lương. Mỗi khoản chỉ được cộng một lần.</summary>
+    private async Task<Dictionary<int, List<PayrollAdjustment>>> LoadPendingCorrectionsAsync(PayrollPeriod period, CancellationToken cancellationToken)
+    {
+        if (period.PeriodType != "Monthly") return new();
+        var list = await _dbContext.PayrollAdjustments
+            .Where(a => a.SourcePayslipId != null && a.AppliedPeriodId == null
+                && (a.PayrollPeriod!.Year < period.Year
+                    || (a.PayrollPeriod.Year == period.Year && a.PayrollPeriod.Month < period.Month)))
+            .ToListAsync(cancellationToken);
+        return list.GroupBy(a => a.EmployeeId).ToDictionary(g => g.Key, g => g.ToList());
+    }
+
+    private static void ApplyCorrections(Payslip payslip, int periodId, IEnumerable<PayrollAdjustment> corrections)
+    {
+        // Thực nhận đang bị ghi đè thủ công thì khoản bù không có tác dụng: để chờ kỳ sau.
+        if (payslip.NetSalaryOverride.HasValue) return;
+        foreach (var item in corrections)
+        {
+            if (item.AdjustmentType == "Deduction") payslip.OtherDeductions += item.Amount;
+            else payslip.Bonus += item.Amount;
+            var note = $"{item.Title}: {item.Amount:N0} ₫";
+            payslip.Notes = string.IsNullOrWhiteSpace(payslip.Notes) ? note : $"{payslip.Notes}; {note}";
+            if (payslip.Notes.Length > 500) payslip.Notes = payslip.Notes[..500];
+            item.AppliedPeriodId = periodId;
+        }
     }
 
     private bool HasPerm(string permission) =>

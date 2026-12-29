@@ -7,7 +7,7 @@
   "Approval.AlreadyRevokedOrCancelled": "Đơn này đã được hủy hoặc gửi yêu cầu hủy trước đó.",
   "Approval.NotPendingRevoke": "Đơn này không ở trạng thái chờ duyệt hủy.",
   "Approval.ForbiddenRevoke": "Bạn không có quyền xử lý yêu cầu hủy đơn này.",
-  "Payroll.AttendanceNotLocked": "Bảng công tháng {0:00}/{1} chưa được chốt. Vui lòng chốt bảng công trước khi tính lương.",
+  "Payroll.AttendanceNotLocked": "Bảng công tháng {0:00}/{1} chưa được chốt. Vui lòng chốt công ở màn Bảng công tổng hợp trước khi tính lương.",
   "Chat.DepartmentCannotKickOrLeave": "Nhóm phòng ban được đồng bộ tự động theo sơ đồ tổ chức, không thể mời ra, rời nhóm hoặc giải tán.",
   "Chat.OnlyAdminCanSend": "Nhóm đang bật chế độ chỉ Trưởng nhóm hoặc Phó nhóm được phép gửi tin nhắn.",
   "Chat.InsufficientPermissionToKickAdmin": "Phó nhóm chỉ có thể mời thành viên thường khỏi nhóm, không thể mời Trưởng nhóm hoặc Phó nhóm khác.",

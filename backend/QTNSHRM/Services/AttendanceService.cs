@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using QTNSHRM.Common;
 using QTNSHRM.Context;
@@ -15,6 +16,7 @@ public interface IAttendanceService
     Task<AttendanceLogDto> CheckOutAsync(CheckOutRequest request, CancellationToken cancellationToken = default);
     Task<MyTimesheetResponse> GetMyTimesheetAsync(int month, int year, CancellationToken cancellationToken = default);
     Task<AttendanceSummaryResponse> GetSummaryAsync(int month, int year, int? departmentId, CancellationToken cancellationToken = default);
+    Task<AttendanceDayDetailDto> GetDayDetailAsync(int employeeId, DateOnly workDate, CancellationToken cancellationToken = default);
     Task<AttendanceLogDto> UpsertManualLogAsync(ManualAttendanceLogRequest request, CancellationToken cancellationToken = default);
     Task<NetworkCheckDto> GetNetworkStatusAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<OfficeLocationDto>> GetOfficeLocationsAsync(CancellationToken cancellationToken = default);
@@ -119,7 +121,7 @@ public partial class AttendanceService : IAttendanceService
             : (matchedOffice is not null
                 ? $"WiFi:{matchedOffice.WifiLabel ?? matchedOffice.Name}"
                 : (request.Latitude.HasValue && request.Longitude.HasValue
-                    ? $"GPS({request.Latitude:F4},{request.Longitude:F4})"
+                    ? FormattableString.Invariant($"GPS({request.Latitude:F4},{request.Longitude:F4})")
                     : $"IP({clientIp})"));
 
         string status = (request.IsWfh || hasRemoteApproval)
@@ -237,7 +239,7 @@ public partial class AttendanceService : IAttendanceService
         string outSource = log.Status == "WFH"
             ? "WFH"
             : (request.Latitude.HasValue && request.Longitude.HasValue
-                ? $"GPS({request.Latitude:F4},{request.Longitude:F4})"
+                ? FormattableString.Invariant($"GPS({request.Latitude:F4},{request.Longitude:F4})")
                 : $"IP({_currentUser.IpAddress ?? "Web"})");
 
         log.CheckOutTime = nowLocal;
@@ -356,6 +358,7 @@ public partial class AttendanceService : IAttendanceService
             : null;
 
         var pendingExplanationDates = await GetPendingAttendanceFixDatesAsync(empId, cancellationToken);
+        var corrections = await GetApprovedCorrectionsAsync(empId, logs, cancellationToken);
         var days = new List<MyTimesheetDayDto>();
         for (var date = startDate; date <= endDate; date = date.AddDays(1))
         {
@@ -374,7 +377,8 @@ public partial class AttendanceService : IAttendanceService
                 isHoliday,
                 isEmploymentDay,
                 holidayName,
-                pendingExplanationDates.Contains(date)));
+                pendingExplanationDates.Contains(date),
+                corrections.GetValueOrDefault(date)));
         }
 
         var standardWorkDays = days.Count(d => d.IsWorkingDay);
@@ -395,6 +399,51 @@ public partial class AttendanceService : IAttendanceService
             MissingDays: missingDays,
             Days: days
         );
+    }
+
+    /// <summary>Các ngày đang mang giờ do đơn sửa công đã duyệt, kèm giờ chấm công ban đầu.</summary>
+    private async Task<Dictionary<DateOnly, AttendanceCorrectionDto>> GetApprovedCorrectionsAsync(
+        int employeeId, IReadOnlyCollection<AttendanceLog> logs, CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<DateOnly, AttendanceCorrectionDto>();
+        var fixedLogs = logs.Where(l => l.CheckInSource == "ManualExplanation").ToDictionary(l => l.WorkDate);
+        if (fixedLogs.Count == 0) return result;
+
+        var approved = await _dbContext.ApprovalRequests.AsNoTracking()
+            .Where(r => r.RequesterId == employeeId && r.Status == "Approved"
+                && (r.RequestType == "AttendanceFix" || r.RequestType == "ATTENDANCE_EXPLANATION"))
+            .OrderBy(r => r.CompletedAt).ThenBy(r => r.Id)
+            .Select(r => new { r.RequestCode, r.PayloadJson, r.CompletedAt })
+            .ToListAsync(cancellationToken);
+        foreach (var item in approved)
+        {
+            var payload = JsonNode.Parse(item.PayloadJson);
+            // Đơn duyệt trước khi hệ thống lưu giờ cũ thì không có gì để đối chiếu.
+            if (payload?["approvedLateMinutes"] is null ||
+                !DateOnly.TryParse(payload["workDate"]?.ToString(), out var date) || !fixedLogs.ContainsKey(date)) continue;
+
+            // Sửa nhiều lần trong một ngày: giữ giờ chấm công thật của lần đầu.
+            if (result.TryGetValue(date, out var first))
+            {
+                result[date] = first with { RequestCode = item.RequestCode, ApprovedAt = item.CompletedAt };
+                continue;
+            }
+            var previous = payload["previousLog"];
+            result[date] = new AttendanceCorrectionDto(
+                item.RequestCode,
+                previous?["CheckInTime"]?.GetValue<DateTime>(),
+                previous?["CheckOutTime"]?.GetValue<DateTime>(),
+                previous?["LateMinutes"]?.GetValue<int>() ?? 0,
+                previous?["EarlyLeaveMins"]?.GetValue<int>() ?? 0,
+                item.CompletedAt,
+                previous?["CheckInSource"]?.ToString(),
+                previous?["CheckOutSource"]?.ToString());
+        }
+
+        // Ngày đã được Nhân sự sửa tay sau đó thì giờ hiện tại không còn là của đơn.
+        foreach (var date in result.Keys.ToList())
+            if (fixedLogs[date].Notes?.EndsWith(result[date].RequestCode, StringComparison.Ordinal) != true) result.Remove(date);
+        return result;
     }
 
     private async Task<HashSet<DateOnly>> GetPendingAttendanceFixDatesAsync(int employeeId, CancellationToken cancellationToken)
@@ -426,6 +475,65 @@ public partial class AttendanceService : IAttendanceService
         return dates;
     }
 
+    /// <summary>Giới hạn danh sách nhân viên theo phạm vi dữ liệu của người đang xem.</summary>
+    private async Task<IQueryable<Employee>> ApplyDataScopeAsync(IQueryable<Employee> empQuery, CancellationToken cancellationToken)
+    {
+        var dataScope = GetEffectiveDataScope();
+        if (string.Equals(dataScope, "Self", StringComparison.OrdinalIgnoreCase))
+        {
+            var selfEmpId = _currentUser.EmployeeId;
+            empQuery = selfEmpId.HasValue
+                ? empQuery.Where(e => e.Id == selfEmpId.Value)
+                : empQuery.Where(e => false);
+        }
+        else if (string.Equals(dataScope, "DepartmentSubtree", StringComparison.OrdinalIgnoreCase) && _currentUser.EmployeeId.HasValue)
+        {
+            var managedDeptIds = await GetManagedDepartmentIdsAsync(_currentUser.EmployeeId.Value, cancellationToken);
+            var mgrEmpId = _currentUser.EmployeeId.Value;
+            empQuery = empQuery.Where(e =>
+                managedDeptIds.Contains(e.DepartmentId) ||
+                e.ManagerId == mgrEmpId ||
+                e.Id == mgrEmpId);
+        }
+        return empQuery;
+    }
+
+    public async Task<AttendanceDayDetailDto> GetDayDetailAsync(int employeeId, DateOnly workDate, CancellationToken cancellationToken = default)
+    {
+        var visible = await ApplyDataScopeAsync(
+            _dbContext.Employees.AsNoTracking().Include(e => e.DefaultShift).Where(e => e.Id == employeeId), cancellationToken);
+        var employee = await visible.FirstOrDefaultAsync(cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy nhân viên trong phạm vi bạn được xem.");
+
+        var log = await _dbContext.AttendanceLogs.AsNoTracking()
+            .Include(a => a.WorkShift)
+            .Include(a => a.OfficeLocation)
+            .FirstOrDefaultAsync(a => a.EmployeeId == employeeId && a.WorkDate == workDate, cancellationToken);
+        var shift = log?.WorkShift ?? employee.DefaultShift
+            ?? await _dbContext.WorkShifts.AsNoTracking().OrderBy(w => w.Id).FirstAsync(cancellationToken);
+
+        var punches = await (
+            from punch in _dbContext.AttendancePunches.AsNoTracking()
+            where punch.EmployeeId == employeeId && punch.WorkDate == workDate
+            join office in _dbContext.OfficeLocations.AsNoTracking() on punch.OfficeLocationId equals (int?)office.Id into offices
+            from office in offices.DefaultIfEmpty()
+            orderby punch.CheckInTime
+            select new AttendancePunchDto(
+                punch.CheckInTime, punch.CheckOutTime, punch.CheckInSource, punch.CheckOutSource,
+                punch.CheckInPhotoUrl, punch.CheckOutPhotoUrl, punch.FaceMatchScore, punch.CheckInIp,
+                office != null ? office.Name : null)).ToListAsync(cancellationToken);
+
+        var corrections = log is null
+            ? new Dictionary<DateOnly, AttendanceCorrectionDto>()
+            : await GetApprovedCorrectionsAsync(employeeId, new[] { log }, cancellationToken);
+        var pendingDates = await GetPendingAttendanceFixDatesAsync(employeeId, cancellationToken);
+
+        return new AttendanceDayDetailDto(
+            employeeId, workDate, shift.ShiftName, shift.StartTime, shift.EndTime, shift.GraceMinutes,
+            log is null ? null : MapDto(log, employee, shift),
+            punches, corrections.GetValueOrDefault(workDate), pendingDates.Contains(workDate));
+    }
+
     public async Task<AttendanceSummaryResponse> GetSummaryAsync(
         int month,
         int year,
@@ -445,23 +553,7 @@ public partial class AttendanceService : IAttendanceService
             .Include(e => e.Department)
             .Where(e => e.Status != "Resigned");
 
-        var dataScope = GetEffectiveDataScope();
-        if (string.Equals(dataScope, "Self", StringComparison.OrdinalIgnoreCase))
-        {
-            var selfEmpId = _currentUser.EmployeeId;
-            empQuery = selfEmpId.HasValue
-                ? empQuery.Where(e => e.Id == selfEmpId.Value)
-                : empQuery.Where(e => false);
-        }
-        else if (string.Equals(dataScope, "DepartmentSubtree", StringComparison.OrdinalIgnoreCase) && _currentUser.EmployeeId.HasValue)
-        {
-            var managedDeptIds = await GetManagedDepartmentIdsAsync(_currentUser.EmployeeId.Value, cancellationToken);
-            var mgrEmpId = _currentUser.EmployeeId.Value;
-            empQuery = empQuery.Where(e =>
-                managedDeptIds.Contains(e.DepartmentId) ||
-                e.ManagerId == mgrEmpId ||
-                e.Id == mgrEmpId);
-        }
+        empQuery = await ApplyDataScopeAsync(empQuery, cancellationToken);
 
         if (departmentId.HasValue)
         {
@@ -491,7 +583,8 @@ public partial class AttendanceService : IAttendanceService
                     days.Add(new AttendanceDayCellDto(
                         day, log.Status, log.WorkHours, log.LateMinutes, log.CheckInTime, log.CheckOutTime,
                         log.CheckInPhotoUrl, log.CheckOutPhotoUrl, log.FaceMatchScore, log.CheckInIp,
-                        log.OfficeLocation?.WifiLabel ?? log.OfficeLocation?.Name));
+                        log.OfficeLocation?.WifiLabel ?? log.OfficeLocation?.Name,
+                        log.CheckInSource == "ManualExplanation"));
                 }
                 else
                 {
@@ -509,7 +602,8 @@ public partial class AttendanceService : IAttendanceService
                 empLogs.Count(l => l.Status == "WFH"),
                 empLogs.Sum(l => l.WorkHours),
                 empLogs.Sum(l => l.OvertimeHours),
-                days
+                days,
+                emp.AvatarUrl
             );
         }).ToList();
 

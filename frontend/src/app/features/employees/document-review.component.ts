@@ -2,11 +2,11 @@ import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
-import { FileText, LucideAngularModule } from 'lucide-angular';
+import { LucideAngularModule, RefreshCw } from 'lucide-angular';
 import { EmployeeDocumentItem } from '../../core/models/self-service.model';
 import { SelfServiceService } from '../../core/services/self-service.service';
 import { ToastService } from '../../core/services/toast.service';
-import { LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent } from '../../shared/lark-ui';
+import { LarkAvatarComponent, LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmptyStateComponent, LarkPageHeaderComponent, LarkTabsComponent, LarkSkeletonComponent } from '../../shared/lark-ui';
 import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
 
 type DocumentStatusFilter = 'Pending' | 'Approved' | 'Rejected' | 'All';
@@ -14,80 +14,57 @@ type DocumentStatusFilter = 'Pending' | 'Approved' | 'Rejected' | 'All';
 @Component({
   selector: 'app-document-review',
   standalone: true,
-  imports: [VnDatePipe, CommonModule, FormsModule, LucideAngularModule, LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent],
+  imports: [LarkAvatarComponent, LarkEmptyStateComponent, LarkSkeletonComponent, LarkTabsComponent, LarkPageHeaderComponent, VnDatePipe, CommonModule, FormsModule, LucideAngularModule, LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent],
   template: `
     <div class="space-y-5">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Duyệt tài liệu nhân viên</h1>
-          <p class="text-[13px] text-lark-subtext mt-0.5">
-            Kiểm tra, xem trước và duyệt hoặc từ chối tài liệu. Có thể tra cứu lại lịch sử đã xử lý.
-          </p>
-        </div>
-        <lark-button variant="secondary" [loading]="loading()" (click)="load()">
-          <lucide-icon [img]="FileIcon" class="w-4 h-4"></lucide-icon>
-          Tải lại danh sách
-        </lark-button>
-      </div>
+      <lark-page-header heading="Duyệt tài liệu nhân viên" description="Xem trước rồi duyệt hoặc từ chối; tra cứu lại được tài liệu đã xử lý">
+      @if (lastLoadedAt(); as time) {
+        <span class="text-[12px] text-lark-muted whitespace-nowrap">Cập nhật lúc {{ time | date:'HH:mm:ss' }}</span>
+      }
+      <lark-button variant="secondary" [loading]="refreshing()" [disabled]="loading()" (click)="refresh()">
+        @if (!refreshing()) {
+          <lucide-icon [img]="RefreshIcon" class="w-4 h-4"></lucide-icon>
+        }
+        <span class="whitespace-nowrap">Làm mới danh sách</span>
+      </lark-button>
+      </lark-page-header>
 
       <div class="bg-lark-surface border border-lark-border rounded-[8px] p-3 space-y-3">
-        <div class="flex flex-wrap items-center gap-1">
-          <button type="button" (click)="statusFilter.set('Pending')"
-            class="h-[32px] px-3 rounded-[6px] text-[12.5px] font-medium"
-            [ngClass]="statusFilter() === 'Pending' ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:bg-lark-rowHover'">
-            Chờ duyệt ({{ countByStatus('Pending') }})
-          </button>
-          <button type="button" (click)="statusFilter.set('Approved')"
-            class="h-[32px] px-3 rounded-[6px] text-[12.5px] font-medium"
-            [ngClass]="statusFilter() === 'Approved' ? 'bg-lark-successBg text-lark-success' : 'text-lark-subtext hover:bg-lark-rowHover'">
-            Đã duyệt ({{ countByStatus('Approved') }})
-          </button>
-          <button type="button" (click)="statusFilter.set('Rejected')"
-            class="h-[32px] px-3 rounded-[6px] text-[12.5px] font-medium"
-            [ngClass]="statusFilter() === 'Rejected' ? 'bg-lark-dangerBg text-lark-danger' : 'text-lark-subtext hover:bg-lark-rowHover'">
-            Từ chối ({{ countByStatus('Rejected') }})
-          </button>
-          <button type="button" (click)="statusFilter.set('All')"
-            class="h-[32px] px-3 rounded-[6px] text-[12.5px] font-medium"
-            [ngClass]="statusFilter() === 'All' ? 'bg-lark-canvas text-lark-text' : 'text-lark-subtext hover:bg-lark-rowHover'">
-            Tất cả ({{ countByStatus('All') }})
-          </button>
-        </div>
+        <lark-tabs kind="filter" [tabs]="statusTabs()" [active]="statusFilter()" (activeChange)="statusFilter.set($event)"></lark-tabs>
         <div class="relative">
           <input
             type="text"
             [ngModel]="searchTerm()"
             (ngModelChange)="searchTerm.set($event)"
             placeholder="Tìm theo tên nhân viên, mã NV, phòng ban, tên tệp..."
-            class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] text-[12.5px]"
+            class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] text-[13px]"
           />
         </div>
       </div>
 
       @if (loading()) {
-        <div class="p-8 text-center text-[13px] text-lark-subtext bg-lark-surface border border-lark-border rounded-[8px]">
-          Đang tải danh sách tài liệu...
-        </div>
+        <div class="bg-lark-surface border border-lark-border rounded-[8px]"><lark-skeleton [rows]="5"></lark-skeleton></div>
       } @else if (filteredDocuments().length === 0) {
-        <div class="p-8 text-center bg-lark-surface border border-dashed border-lark-border rounded-[8px]">
-          <div class="text-[14px] font-semibold text-lark-text">Không có tài liệu phù hợp</div>
-          <div class="text-[12.5px] text-lark-muted mt-1">
-            Thử đổi trạng thái hoặc xóa từ khóa tìm kiếm.
-          </div>
+        <div class="bg-lark-surface border border-lark-border rounded-[8px]">
+          @if (allDocuments().length === 0) {
+            <lark-empty-state title="Chưa có tài liệu nào" description="Tài liệu nhân viên tải lên ở trang Hồ sơ cá nhân sẽ hiện tại đây để duyệt."></lark-empty-state>
+          } @else if (statusFilter() === 'Pending' && !searchTerm()) {
+            <lark-empty-state title="Đã xử lý hết tài liệu" description="Không còn tài liệu nào chờ duyệt." actionLabel="Xem tất cả tài liệu" (actionClick)="statusFilter.set('All')"></lark-empty-state>
+          } @else {
+            <lark-empty-state title="Không có tài liệu phù hợp" description="Thử đổi trạng thái hoặc xóa từ khóa tìm kiếm." actionLabel="Xóa bộ lọc" (actionClick)="searchTerm.set(''); statusFilter.set('All')"></lark-empty-state>
+          }
         </div>
       } @else {
-        <div class="text-[12.5px] text-lark-subtext">{{ filteredDocuments().length }} tài liệu</div>
+        <div class="text-[13px] text-lark-subtext">{{ filteredDocuments().length }} tài liệu</div>
         <div class="space-y-3">
           @for (doc of filteredDocuments(); track doc.id) {
             <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4 space-y-3">
               <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div class="flex items-start gap-3 min-w-0">
-                  <div class="w-10 h-10 rounded-full bg-lark-light text-lark-primary text-[12px] font-semibold flex items-center justify-center shrink-0">
-                    {{ initials(doc.employeeName) }}
-                  </div>
+                  <lark-avatar [name]="doc.employeeName" [url]="doc.employeeAvatarUrl" [size]="40"></lark-avatar>
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-2">
-                      <span class="text-[13.5px] font-semibold text-lark-text">{{ doc.employeeName || 'Nhân viên' }}</span>
+                      <span class="text-[14px] font-semibold text-lark-text">{{ doc.employeeName || 'Nhân viên' }}</span>
                       <span class="text-[12px] text-lark-muted">{{ doc.employeeCode }}</span>
                       <lark-badge variant="info">{{ documentTypeLabel(doc.documentType) }}</lark-badge>
                       <lark-badge [variant]="statusVariant(doc.status)">{{ statusLabel(doc.status) }}</lark-badge>
@@ -96,13 +73,13 @@ type DocumentStatusFilter = 'Pending' | 'Approved' | 'Rejected' | 'All';
                       }
                     </div>
                     <div class="text-[12px] text-lark-subtext">{{ doc.departmentName || '—' }} · gửi lúc {{ doc.uploadedAt | date:'dd/MM/yyyy HH:mm' }}</div>
-                    <div class="text-[12.5px] font-medium text-lark-text mt-1 truncate">{{ doc.fileName }}</div>
-                    <div class="text-[11.5px] text-lark-muted">
+                    <div class="text-[13px] font-medium text-lark-text mt-1 truncate">{{ doc.fileName }}</div>
+                    <div class="text-[12px] text-lark-muted">
                       {{ fileSizeLabel(doc.fileSize) }}
                       @if (doc.expiryDate) { · Hết hạn: {{ doc.expiryDate | vnDate }} }
                     </div>
                     @if (doc.status !== 'Pending') {
-                      <div class="mt-1.5 text-[11.5px] text-lark-subtext">
+                      <div class="mt-1.5 text-[12px] text-lark-subtext">
                         {{ doc.reviewedByName ? 'Người duyệt: ' + doc.reviewedByName : 'Đã xử lý' }}
                         @if (doc.reviewedAt) { · {{ doc.reviewedAt | date:'dd/MM/yyyy HH:mm' }} }
                       </div>
@@ -130,7 +107,7 @@ type DocumentStatusFilter = 'Pending' | 'Approved' | 'Rejected' | 'All';
                       type="text"
                       [(ngModel)]="notes[doc.id]"
                       placeholder="Nhập ghi chú cho nhân viên (bắt buộc khi từ chối)"
-                      class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] text-[12.5px]"
+                      class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] text-[13px]"
                     />
                   </div>
                   <div class="flex items-center gap-2">
@@ -173,9 +150,11 @@ export class DocumentReviewComponent implements OnInit, OnDestroy {
   private readonly toastService = inject(ToastService);
   private readonly sanitizer = inject(DomSanitizer);
 
-  readonly FileIcon = FileText;
+  readonly RefreshIcon = RefreshCw;
   readonly allDocuments = signal<EmployeeDocumentItem[]>([]);
   readonly loading = signal(true);
+  readonly refreshing = signal(false);
+  readonly lastLoadedAt = signal<Date | null>(null);
   readonly actingId = signal<number | null>(null);
   readonly statusFilter = signal<DocumentStatusFilter>('Pending');
   readonly searchTerm = signal('');
@@ -203,23 +182,44 @@ export class DocumentReviewComponent implements OnInit, OnDestroy {
     this.closePreview();
   }
 
-  load(showSpinner = true): void {
-    if (showSpinner) this.loading.set(true);
+  refresh(): void {
+    if (this.loading() || this.refreshing()) return;
+    this.refreshing.set(true);
+    this.load(true);
+  }
+
+  private load(announce = false): void {
     this.selfService.getReviewQueue().subscribe({
       next: (res) => {
         this.loading.set(false);
+        this.refreshing.set(false);
         if (res.success) {
           this.allDocuments.set(res.data);
+          this.lastLoadedAt.set(new Date());
+          // Giữ lại ghi chú đang nhập dở của các tài liệu còn chờ duyệt.
+          const typed = this.notes;
           this.notes = {};
-          res.data.filter((d) => d.status === 'Pending').forEach((d) => (this.notes[d.id] = ''));
+          res.data.filter((d) => d.status === 'Pending').forEach((d) => (this.notes[d.id] = typed[d.id] ?? ''));
+          if (announce) {
+            const pending = this.countByStatus('Pending');
+            this.toastService.show('Đã làm mới', pending > 0 ? `Có ${pending} tài liệu chờ duyệt.` : 'Không có tài liệu nào chờ duyệt.', 'success');
+          }
         }
       },
       error: (err) => {
         this.loading.set(false);
+        this.refreshing.set(false);
         this.toastService.show('Lỗi', err?.error?.message || 'Không thể tải danh sách tài liệu.', 'danger');
       }
     });
   }
+
+  readonly statusTabs = computed(() => [
+    { key: 'Pending' as const, label: 'Chờ duyệt', count: this.countByStatus('Pending') },
+    { key: 'Approved' as const, label: 'Đã duyệt', count: this.countByStatus('Approved') },
+    { key: 'Rejected' as const, label: 'Từ chối', count: this.countByStatus('Rejected') },
+    { key: 'All' as const, label: 'Tất cả', count: this.countByStatus('All') }
+  ]);
 
   countByStatus(status: DocumentStatusFilter): number {
     const list = this.allDocuments();
@@ -278,7 +278,7 @@ export class DocumentReviewComponent implements OnInit, OnDestroy {
         this.actingId.set(null);
         if (res.success) {
           this.toastService.show('Đã cập nhật', res.message, 'success');
-          this.load(false);
+          this.load();
         }
       },
       error: (err) => {
@@ -301,10 +301,6 @@ export class DocumentReviewComponent implements OnInit, OnDestroy {
     return `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} KB`;
   }
 
-  initials(name?: string): string {
-    const parts = (name || 'NV').trim().split(/\s+/);
-    return parts.length >= 2 ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase() : (name || 'NV').slice(0, 2).toUpperCase();
-  }
 
   documentTypeLabel(type: string): string {
     const labels: Record<string, string> = {

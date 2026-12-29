@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using QTNSHRM.Common;
+
 namespace QTNSHRM.Models;
 
 public record CheckInRequest(
@@ -28,8 +31,8 @@ public record AttendanceLogDto(
     int WorkShiftId,
     string ShiftName,
     DateOnly WorkDate,
-    DateTime? CheckInTime,
-    DateTime? CheckOutTime,
+    [property: JsonConverter(typeof(NullableLocalDateTimeJsonConverter))] DateTime? CheckInTime,
+    [property: JsonConverter(typeof(NullableLocalDateTimeJsonConverter))] DateTime? CheckOutTime,
     string? CheckInSource,
     string? CheckOutSource,
     string? CheckInPhotoUrl,
@@ -69,7 +72,20 @@ public record MyTimesheetDayDto(
     bool IsHoliday,
     bool IsEmploymentDay,
     string? HolidayName,
-    bool HasPendingExplanation
+    bool HasPendingExplanation,
+    AttendanceCorrectionDto? Correction = null
+);
+
+/// <summary>Giờ chấm công ban đầu của ngày đã được duyệt sửa công (giờ vào/ra để trống nếu hôm đó không chấm công).</summary>
+public record AttendanceCorrectionDto(
+    string RequestCode,
+    [property: JsonConverter(typeof(NullableLocalDateTimeJsonConverter))] DateTime? OriginalCheckIn,
+    [property: JsonConverter(typeof(NullableLocalDateTimeJsonConverter))] DateTime? OriginalCheckOut,
+    int OriginalLateMinutes,
+    int OriginalEarlyLeaveMins,
+    DateTime? ApprovedAt,
+    string? OriginalCheckInSource = null,
+    string? OriginalCheckOutSource = null
 );
 
 public record AttendanceDayCellDto(
@@ -77,13 +93,41 @@ public record AttendanceDayCellDto(
     string Status, // Present, Late, EarlyLeave, WFH, Absent, OnLeave, Holiday, None
     decimal WorkHours,
     int LateMinutes,
-    DateTime? CheckInTime,
-    DateTime? CheckOutTime,
+    [property: JsonConverter(typeof(NullableLocalDateTimeJsonConverter))] DateTime? CheckInTime,
+    [property: JsonConverter(typeof(NullableLocalDateTimeJsonConverter))] DateTime? CheckOutTime,
     string? CheckInPhotoUrl = null,
     string? CheckOutPhotoUrl = null,
     decimal? FaceMatchScore = null,
     string? CheckInIp = null,
-    string? WifiLabel = null
+    string? WifiLabel = null,
+    bool IsCorrected = false
+);
+
+/// <summary>Một lượt chấm vào/ra trong ngày.</summary>
+public record AttendancePunchDto(
+    [property: JsonConverter(typeof(NullableLocalDateTimeJsonConverter))] DateTime? CheckInTime,
+    [property: JsonConverter(typeof(NullableLocalDateTimeJsonConverter))] DateTime? CheckOutTime,
+    string? CheckInSource,
+    string? CheckOutSource,
+    string? CheckInPhotoUrl,
+    string? CheckOutPhotoUrl,
+    decimal? FaceMatchScore,
+    string? CheckInIp,
+    string? OfficeName
+);
+
+/// <summary>Toàn bộ thông tin chấm công một ngày của một nhân viên, dành cho người quản lý đối chiếu.</summary>
+public record AttendanceDayDetailDto(
+    int EmployeeId,
+    DateOnly WorkDate,
+    string ShiftName,
+    TimeOnly ShiftStart,
+    TimeOnly ShiftEnd,
+    int GraceMinutes,
+    AttendanceLogDto? Log,
+    IReadOnlyList<AttendancePunchDto> Punches,
+    AttendanceCorrectionDto? Correction,
+    bool HasPendingCorrection
 );
 
 public record OfficeLocationDto(
@@ -135,7 +179,8 @@ public record EmployeeAttendanceSummaryDto(
     int WfhDays,
     decimal TotalWorkHours,
     decimal TotalOvertimeHours,
-    IReadOnlyList<AttendanceDayCellDto> Days
+    IReadOnlyList<AttendanceDayCellDto> Days,
+    string? AvatarUrl = null
 );
 
 public record AttendanceSummaryResponse(

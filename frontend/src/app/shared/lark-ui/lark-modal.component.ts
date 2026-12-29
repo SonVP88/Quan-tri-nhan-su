@@ -15,7 +15,7 @@ import { isTopOverlay, trackOverlay } from '../utils/overlay-stack';
           (click)="$event.stopPropagation()"
         >
           <div class="px-5 py-3.5 border-b border-lark-border flex items-center justify-between">
-            <h3 class="text-[15px] font-semibold text-lark-text">{{ title }}</h3>
+            <h3 class="text-[16px] font-semibold text-lark-text">{{ title }}</h3>
             <button
               type="button"
               (click)="closed.emit()"

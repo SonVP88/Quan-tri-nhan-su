@@ -21,7 +21,7 @@ import { ChatAttachment, ChatMember } from '../../core/models/chat.model';
 import { AuthService } from '../../core/services/auth.service';
 import { ChatSignalRService } from '../../core/services/chat-signalr.service';
 import { ToastService } from '../../core/services/toast.service';
-import { LarkButtonComponent, LarkModalComponent } from '../../shared/lark-ui';
+import { LarkAvatarComponent, LarkButtonComponent, LarkModalComponent } from '../../shared/lark-ui';
 import { ImageUploadComponent } from '../../shared/components/image-upload/image-upload.component';
 import type { MessagesComponent } from './messages.component';
 
@@ -30,6 +30,7 @@ import type { MessagesComponent } from './messages.component';
   selector: 'app-chat-room-info',
   standalone: true,
   imports: [
+    LarkAvatarComponent,
     ImageUploadComponent,
     CommonModule,
     FormsModule,
@@ -48,16 +49,14 @@ import type { MessagesComponent } from './messages.component';
           @if (host.activeRoom()!.roomType === 'Direct') {
             @if (peerMember(); as peer) {
               <div class="text-center space-y-2 pb-4 border-b border-[#DEE0E3]">
-                <div class="w-14 h-14 rounded-full bg-lark-primary/15 text-lark-primary font-bold text-[18px] mx-auto flex items-center justify-center">
-                  {{ host.initials(peer.fullName) }}
-                </div>
+                <lark-avatar [name]="peer.fullName" [url]="peer.avatarUrl" [size]="56"></lark-avatar>
                 <div>
                   <div class="text-[14.5px] font-semibold text-[#1F2329]">{{ peer.fullName }}</div>
                   <div class="text-[12px] text-lark-subtext">{{ peer.positionName || 'Nhân viên' }}</div>
                   @if (peer.departmentName) {
-                    <div class="text-[11.5px] text-lark-muted">{{ peer.departmentName }}</div>
+                    <div class="text-[12px] text-lark-muted">{{ peer.departmentName }}</div>
                   }
-                  <div class="text-[11.5px] text-lark-muted mt-1 break-all">{{ peer.email }}</div>
+                  <div class="text-[12px] text-lark-muted mt-1 break-all">{{ peer.email }}</div>
                 </div>
                 @if (peer.employeeId && canViewEmployee360()) {
                   <a
@@ -95,9 +94,9 @@ import type { MessagesComponent } from './messages.component';
                     }
                   </div>
                   @if (host.activeRoom()!.description) {
-                    <p class="text-[11.5px] text-lark-subtext line-clamp-2 mt-0.5">{{ host.activeRoom()!.description }}</p>
+                    <p class="text-[12px] text-lark-subtext line-clamp-2 mt-0.5">{{ host.activeRoom()!.description }}</p>
                   } @else {
-                    <p class="text-[11.5px] text-lark-muted mt-0.5">
+                    <p class="text-[12px] text-lark-muted mt-0.5">
                       {{ host.activeRoom()!.roomType === 'Department' ? 'Nhóm phòng ban tự động' : 'Nhóm trò chuyện nội bộ' }}
                     </p>
                   }
@@ -125,27 +124,25 @@ import type { MessagesComponent } from './messages.component';
                 @for (mb of host.activeRoom()!.members; track mb.userId) {
                   <div class="relative flex items-center gap-2 py-1 px-1 rounded-[6px] hover:bg-lark-rowHover group">
                     <div class="relative shrink-0">
-                      <div class="w-7 h-7 rounded-full bg-slate-200 text-slate-700 text-[11px] font-semibold flex items-center justify-center">
-                        {{ host.initials(mb.fullName) }}
-                      </div>
+                      <lark-avatar [name]="mb.fullName" [url]="mb.avatarUrl" [size]="28"></lark-avatar>
                       @if (mb.isOnline) {
                         <span class="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-emerald-500 border border-white"></span>
                       }
                     </div>
                     <div class="min-w-0 flex-1">
                       <div class="flex items-center gap-1 flex-wrap">
-                        <span class="text-[12.5px] font-medium text-[#1F2329] truncate">{{ mb.fullName }}</span>
+                        <span class="text-[13px] font-medium text-[#1F2329] truncate">{{ mb.fullName }}</span>
                         @if (mb.memberRole === 'Owner') {
-                          <span class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-amber-100 text-amber-700 leading-none">
+                          <span class="px-1.5 py-0.5 rounded text-[12px] font-semibold bg-amber-100 text-amber-700 leading-none">
                             Trưởng nhóm
                           </span>
                         } @else if (mb.memberRole === 'Admin') {
-                          <span class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold bg-[#EBF2FF] text-lark-primary leading-none">
+                          <span class="px-1.5 py-0.5 rounded text-[12px] font-semibold bg-[#EBF2FF] text-lark-primary leading-none">
                             Phó nhóm
                           </span>
                         }
                       </div>
-                      <div class="text-[11px] text-lark-muted truncate">{{ mb.positionName || mb.email }}</div>
+                      <div class="text-[12px] text-lark-muted truncate">{{ mb.positionName || mb.email }}</div>
                     </div>
 
                     @if (mb.userId !== host.currentUserId()) {
@@ -219,7 +216,7 @@ import type { MessagesComponent } from './messages.component';
             <!-- Group Settings (Owner / Admin) -->
             @if (isRoomAdmin()) {
               <div class="pb-3 border-b border-[#DEE0E3] space-y-2.5">
-                <div class="text-[12.5px] font-semibold text-[#1F2329] flex items-center gap-1.5">
+                <div class="text-[13px] font-semibold text-[#1F2329] flex items-center gap-1.5">
                   <lucide-icon [img]="ShieldIcon" class="w-3.5 h-3.5 text-lark-primary"></lucide-icon>
                   <span>Cài đặt nhóm</span>
                 </div>
@@ -315,7 +312,7 @@ import type { MessagesComponent } from './messages.component';
               <button
                 type="button"
                 (click)="onLeaveGroupClick()"
-                class="w-full h-[34px] rounded-[6px] border border-red-300 text-lark-danger hover:bg-red-50 text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
+                class="w-full h-[34px] rounded-[6px] border border-red-300 text-lark-danger hover:bg-red-50 text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
               >
                 <lucide-icon [img]="LogOutIcon" class="w-3.5 h-3.5"></lucide-icon>
                 Rời khỏi nhóm
@@ -324,7 +321,7 @@ import type { MessagesComponent } from './messages.component';
                 <button
                   type="button"
                   (click)="confirmDissolveGroup()"
-                  class="w-full h-[34px] rounded-[6px] bg-lark-danger hover:bg-red-600 text-white text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
+                  class="w-full h-[34px] rounded-[6px] bg-lark-danger hover:bg-red-600 text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <lucide-icon [img]="TrashIcon" class="w-3.5 h-3.5"></lucide-icon>
                   Giải tán nhóm
@@ -395,7 +392,7 @@ import type { MessagesComponent } from './messages.component';
             >
               <div>
                 <div class="font-medium text-[#1F2329]">{{ mb.fullName }}</div>
-                <div class="text-[11.5px] text-lark-muted">{{ mb.positionName || mb.email }}</div>
+                <div class="text-[12px] text-lark-muted">{{ mb.positionName || mb.email }}</div>
               </div>
               @if (transferTargetUserId() === mb.userId) {
                 <lucide-icon [img]="CheckIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>

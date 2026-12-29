@@ -32,6 +32,7 @@ public interface ISystemSettingService
 public class SystemSettingService : ISystemSettingService
 {
     private const string PasswordMask = "********";
+    private static readonly string[] ApprovalStepRoles = { "DirectManager", "DepartmentHead", "HR", "CB", "SuperAdmin", "Director" };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly QTNSHRMDbContext _dbContext;
@@ -261,6 +262,14 @@ public class SystemSettingService : ISystemSettingService
                     throw new AppException("Ngưỡng duyệt không được âm.");
                 if (model.EscalateAfterDays is < 0 or > 30)
                     throw new AppException("Số ngày chuyển cấp phải từ 0 đến 30.");
+                foreach (var steps in model.Templates.Select(t => t.Steps).Append(model.FinanceTiers.SelectMany(t => t.Roles)))
+                    if (steps is not null && steps.Any(s => string.IsNullOrWhiteSpace(s)
+                            || s.Split('|').Any(r => !ApprovalStepRoles.Contains(r.Trim(), StringComparer.OrdinalIgnoreCase))))
+                        throw new AppException("Mỗi bước duyệt phải có ít nhất một người duyệt hợp lệ.");
+                if (model.FinanceTiers.Any(t => t.Roles.Count == 0))
+                    throw new AppException("Mỗi mốc tiền phải có ít nhất một bước duyệt.");
+                if (model.FinanceTiers.GroupBy(t => t.MaxAmount).Any(g => g.Count() > 1))
+                    throw new AppException("Các mốc tiền không được trùng nhau.");
                 return JsonSerializer.Serialize(model, JsonOptions);
             }
             case SettingKeys.PayrollRules:

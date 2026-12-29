@@ -38,7 +38,7 @@ const MONTH_ENDS = ['01-31', '02-29', '03-31', '04-30', '05-31', '06-30', '07-31
                 </div>
                 <input type="range" min="60" max="95" step="1" [(ngModel)]="host.attendance.faceMatchThreshold" (input)="host.markDirty()" class="w-full accent-[#3370FF]" />
               </div>
-              <p class="text-[11.5px] text-lark-muted">
+              <p class="text-[12px] text-lark-muted">
                 Đây là cấu hình khuôn mặt duy nhất của hệ thống, áp dụng cho tất cả văn phòng và chấm công vào/ra.
               </p>
             </div>
@@ -93,7 +93,7 @@ const MONTH_ENDS = ['01-31', '02-29', '03-31', '04-30', '05-31', '06-30', '07-31
               </div>
             }
           </div>
-          <p class="text-[12.5px]" [class]="losesDays ? 'text-lark-warning' : 'text-lark-muted'">
+          <p class="text-[13px]" [class]="losesDays ? 'text-lark-warning' : 'text-lark-muted'">
             @if (losesDays) {
               Với lựa chọn này nhân viên có thể mất ngày phép. Công ty nên ghi rõ trong nội quy và báo trước cho nhân viên.
             } @else {
@@ -107,7 +107,7 @@ const MONTH_ENDS = ['01-31', '02-29', '03-31', '04-30', '05-31', '06-30', '07-31
         <div class="p-5 rounded-[8px] border border-lark-border space-y-3">
           <div class="flex items-center justify-between">
             <h3 class="text-[14px] font-semibold text-lark-text">3. Danh sách Văn phòng &amp; IP công khai</h3>
-            <button type="button" (click)="addQuickOffice()" class="text-[12.5px] font-medium text-lark-primary hover:underline">+ Thêm văn phòng</button>
+            <button type="button" (click)="addQuickOffice()" class="text-[13px] font-medium text-lark-primary hover:underline">+ Thêm văn phòng</button>
           </div>
           <div class="space-y-2">
             @for (o of host.offices(); track o.id) {
@@ -117,7 +117,7 @@ const MONTH_ENDS = ['01-31', '02-29', '03-31', '04-30', '05-31', '06-30', '07-31
                   <div class="text-[12px] font-mono text-lark-subtext">IPs: {{ o.allowedIps.join(', ') }}</div>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button type="button" (click)="appendMyIpToOffice(o)" class="h-[28px] px-2.5 rounded border border-lark-border bg-white hover:bg-lark-rowHover text-[11.5px] font-medium text-lark-primary">
+                  <button type="button" (click)="appendMyIpToOffice(o)" class="h-[28px] px-2.5 rounded border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-primary">
                     Lấy IP hiện tại của tôi
                   </button>
                   <button type="button" (click)="deleteOffice(o.id)" class="p-1.5 text-lark-muted hover:text-lark-danger">
@@ -133,7 +133,7 @@ const MONTH_ENDS = ['01-31', '02-29', '03-31', '04-30', '05-31', '06-30', '07-31
         <div class="p-5 rounded-[8px] border border-lark-border space-y-3">
           <div class="flex items-center justify-between">
             <h3 class="text-[14px] font-semibold text-lark-text">4. Lịch nghỉ lễ trong năm (Tính làm thêm giờ 300%)</h3>
-            <button type="button" (click)="addHolidayRow()" class="text-[12.5px] font-medium text-lark-primary hover:underline">+ Thêm ngày lễ</button>
+            <button type="button" (click)="addHolidayRow()" class="text-[13px] font-medium text-lark-primary hover:underline">+ Thêm ngày lễ</button>
           </div>
           <div class="space-y-2">
             @for (h of host.attendance.holidays; track $index) {

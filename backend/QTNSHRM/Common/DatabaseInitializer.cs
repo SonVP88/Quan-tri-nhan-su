@@ -13,6 +13,8 @@ namespace QTNSHRM.Common;
 public static class DatabaseInitializer
 {
     private const string BaseSeedKey = "BaseData";
+    private const string BaselineMigrationId = "20261229012510_InitialCreate";
+    private const string EfProductVersion = "8.0.11";
     private const int CannotOpenDatabase = 4060;
 
     /// <summary>
@@ -32,8 +34,8 @@ public static class DatabaseInitializer
         Console.WriteLine($"Đã tạo {target} từ appsettings.Example.json. Sửa ConnectionStrings:DefaultConnection nếu SQL Server của máy này khác mặc định.");
     }
 
-    /// <summary>Tạo database nếu chưa có. Database trống thì tạo bảng và nạp dữ liệu mẫu; đã có dữ liệu thì giữ nguyên.</summary>
-    public static async Task InitializeAsync(QTNSHRMDbContext db, ILogger logger, CancellationToken ct = default)
+    /// <summary>Tạo database nếu chưa có. Database trống thì tạo bảng và nạp dữ liệu mẫu (trừ khi bật UseMigrationsOnly); đã có dữ liệu thì giữ nguyên.</summary>
+    public static async Task InitializeAsync(QTNSHRMDbContext db, ILogger logger, bool useMigrationsOnly = false, CancellationToken ct = default)
     {
         if (!db.Database.IsRelational()) return;
         var connectionString = db.Database.GetConnectionString();
@@ -45,6 +47,14 @@ public static class DatabaseInitializer
         var hasUsers = await ScalarAsync(conn, "SELECT CASE WHEN OBJECT_ID('dbo.Users', 'U') IS NULL THEN 0 ELSE 1 END", ct) == 1;
         if (!hasUsers)
         {
+            if (useMigrationsOnly)
+            {
+                logger.LogInformation("Database {Database} đang trống, sẽ khởi tạo schema bằng EF Core Migrations.", conn.Database);
+                await db.Database.MigrateAsync(ct);
+                await ExecuteAsync(conn, null, SeedHistory.CreateTableSql, ct);
+                return;
+            }
+
             // File khởi tạo có lệnh xóa bảng, nên chỉ được chạy trên database hoàn toàn trống
             if (await ScalarAsync(conn, "SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped = 0", ct) > 0)
                 throw new InvalidOperationException($"Database {conn.Database} đã có bảng nhưng không phải của QTNSHRM. Hãy đổi tên database trong ConnectionStrings:DefaultConnection.");
@@ -54,6 +64,59 @@ public static class DatabaseInitializer
             logger.LogWarning("Đã nạp dữ liệu mẫu. Các tài khoản mẫu dùng chung mật khẩu mặc định, hãy đổi trước khi dùng thật.");
         }
         await ExecuteAsync(conn, null, SeedHistory.CreateTableSql, ct);
+    }
+
+    /// <summary>
+    /// Đồng bộ lịch sử EF Core Migrations cho database sẵn có (baseline InitialCreate nếu bảng đã tồn tại)
+    /// và tự động áp dụng mọi migration mới phát sinh.
+    /// </summary>
+    public static async Task ApplyMigrationsAsync(QTNSHRMDbContext db, ILogger logger, CancellationToken ct = default)
+    {
+        if (!db.Database.IsRelational()) return;
+        var connectionString = db.Database.GetConnectionString();
+        if (string.IsNullOrWhiteSpace(connectionString)) return;
+
+        await using (var conn = await OpenAsync(connectionString, ct))
+        {
+            var hasUsers = await ScalarAsync(conn, "SELECT CASE WHEN OBJECT_ID('dbo.Users', 'U') IS NULL THEN 0 ELSE 1 END", ct) == 1;
+            var hasHistory = await ScalarAsync(conn, "SELECT CASE WHEN OBJECT_ID('dbo.__EFMigrationsHistory', 'U') IS NULL THEN 0 ELSE 1 END", ct) == 1;
+
+            if (hasUsers && !hasHistory)
+            {
+                await ExecuteAsync(conn, null, """
+                    CREATE TABLE [dbo].[__EFMigrationsHistory] (
+                        [MigrationId] NVARCHAR(150) NOT NULL,
+                        [ProductVersion] NVARCHAR(32) NOT NULL,
+                        CONSTRAINT [PK___EFMigrationsHistory] PRIMARY KEY ([MigrationId])
+                    );
+                    """, ct);
+                await ExecuteAsync(conn, null, $"""
+                    INSERT INTO [dbo].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+                    VALUES (N'{BaselineMigrationId}', N'{EfProductVersion}');
+                    """, ct);
+                logger.LogInformation("Đã gắn mốc baseline EF Core Migration ({MigrationId}) cho database hiện tại.", BaselineMigrationId);
+            }
+            else if (hasUsers && hasHistory)
+            {
+                var historyCount = await ScalarAsync(conn, "SELECT COUNT(*) FROM [dbo].[__EFMigrationsHistory]", ct);
+                if (historyCount == 0)
+                {
+                    await ExecuteAsync(conn, null, $"""
+                        INSERT INTO [dbo].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+                        VALUES (N'{BaselineMigrationId}', N'{EfProductVersion}');
+                        """, ct);
+                    logger.LogInformation("Đã gắn mốc baseline EF Core Migration ({MigrationId}) cho bảng lịch sử trống.", BaselineMigrationId);
+                }
+            }
+        }
+
+        var pending = (await db.Database.GetPendingMigrationsAsync(ct)).ToList();
+        if (pending.Count > 0)
+        {
+            logger.LogInformation("Đang áp dụng {Count} EF Core Migration: {Migrations}", pending.Count, string.Join(", ", pending));
+            await db.Database.MigrateAsync(ct);
+            logger.LogInformation("Đã áp dụng xong EF Core Migrations.");
+        }
     }
 
     /// <summary>Đối chiếu mọi bảng và cột mà mã nguồn dùng với database, thiếu thì báo rõ tên thay vì lỗi lúc đang dùng.</summary>

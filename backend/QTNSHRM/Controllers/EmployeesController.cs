@@ -132,6 +132,19 @@ public class EmployeesController : ControllerBase
         return Ok(ApiResponse<Employee360Dto>.Ok(updated, "Đăng ký khuôn mặt chấm công thành công."));
     }
 
+    /// <summary>Nhân viên tự đổi ảnh của mình; Nhân sự đổi được cho người khác (kiểm tra trong dịch vụ).</summary>
+    [HttpPut("{id:int}/avatar")]
+    [RequestSizeLimit(ImageFiles.MaxBytes + 64 * 1024)]
+    public async Task<ActionResult<ApiResponse<string>>> SetAvatar(int id, IFormFile file, CancellationToken cancellationToken)
+        => Ok(ApiResponse<string>.Ok((await _employeeService.SetAvatarAsync(id, file, cancellationToken))!, "Đã đổi ảnh đại diện."));
+
+    [HttpDelete("{id:int}/avatar")]
+    public async Task<ActionResult<ApiResponse<object>>> RemoveAvatar(int id, CancellationToken cancellationToken)
+    {
+        await _employeeService.SetAvatarAsync(id, null, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { }, "Đã gỡ ảnh đại diện."));
+    }
+
     [HttpPut("{id:int}/checklist")]
     [RequirePermission(Permissions.EmployeesManage)]
     public async Task<ActionResult<ApiResponse<Employee360Dto>>> UpdateChecklist(

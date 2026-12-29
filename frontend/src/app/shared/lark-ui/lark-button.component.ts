@@ -9,7 +9,7 @@ import { Component, Input } from '@angular/core';
     <button
       [type]="type"
       [disabled]="disabled || loading"
-      class="inline-flex items-center justify-center gap-1.5 h-[36px] px-3.5 rounded-[6px] text-[13.5px] font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+      class="inline-flex items-center justify-center gap-1.5 h-[36px] px-3.5 rounded-[6px] text-[14px] font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       [ngClass]="variantClasses"
       [class.w-full]="fullWidth"
     >

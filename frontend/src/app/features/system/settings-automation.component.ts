@@ -132,7 +132,7 @@ import { AuditLogItem, AuditDiffRow, RawAuditDiff, isAuditRecord } from './syste
                 </div>
 
                 <div class="border border-lark-border rounded-[8px] overflow-hidden">
-                  <table class="w-full text-left border-collapse text-[12.5px]">
+                  <table class="w-full text-left border-collapse text-[13px]">
                     <thead>
                       <tr class="border-b border-lark-border bg-lark-canvas font-semibold text-lark-subtext">
                         <th class="py-2.5 px-4">Thời gian</th>
@@ -152,14 +152,14 @@ import { AuditLogItem, AuditDiffRow, RawAuditDiff, isAuditRecord } from './syste
                           </td>
                           <td class="py-2 px-4">
                             <div class="font-medium text-lark-text">{{ auditEntityLabel(log) }}</div>
-                            <div class="text-[11.5px] text-lark-muted mt-0.5">{{ auditRowSummaries().get(log.id) }}</div>
+                            <div class="text-[12px] text-lark-muted mt-0.5">{{ auditRowSummaries().get(log.id) }}</div>
                           </td>
                           <td class="py-2 px-4 text-right text-lark-primary font-medium whitespace-nowrap">Xem chi tiết →</td>
                         </tr>
                       }
                       @if (host.auditLogs().length === 0) {
                         <tr>
-                          <td colspan="5" class="py-8 text-center text-[12.5px] text-lark-muted">Không có nhật ký phù hợp.</td>
+                          <td colspan="5" class="py-8 text-center text-[13px] text-lark-muted">Không có nhật ký phù hợp.</td>
                         </tr>
                       }
                     </tbody>
@@ -218,7 +218,7 @@ import { AuditLogItem, AuditDiffRow, RawAuditDiff, isAuditRecord } from './syste
       (closed)="selectedAuditLog.set(null)"
     >
       @if (selectedAuditLog()) {
-        <div class="space-y-4 text-[12.5px]">
+        <div class="space-y-4 text-[13px]">
           <div class="flex flex-wrap items-center gap-2.5 p-3 rounded-[8px] bg-lark-canvas/60 border border-lark-border text-[12px]">
             <lark-badge [variant]="auditActionVariant(selectedAuditLog()!.action)">{{ auditActionLabel(selectedAuditLog()!.action) }}</lark-badge>
             <span class="text-lark-subtext">{{ selectedAuditLog()!.createdAt | date:'dd/MM/yyyy HH:mm:ss' }}</span>
@@ -341,6 +341,7 @@ export class SettingsAutomationComponent {
     approvalrevoked: 'Thu hồi phê duyệt',
     markpaid: 'Xác nhận đã chi trả',
     attendanceperiodlocked: 'Khóa kỳ chấm công',
+    attendancedisputeresolved: 'Trả lời sai lệch công',
     attendanceperiodunlocked: 'Mở khóa kỳ chấm công',
     chatmessagerecalled: 'Thu hồi tin nhắn',
     aichatconfirmaction: 'Xác nhận hành động AI',

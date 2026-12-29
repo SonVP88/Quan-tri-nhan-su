@@ -16,7 +16,7 @@ import { normalizeText } from '../../shared/utils/download';
   template: `
     <!-- Composer Area -->
     @if (!canSendMessage()) {
-      <div class="px-4 py-3 border-t border-[#DEE0E3] bg-lark-canvas/70 flex items-center justify-center gap-2 text-[12.5px] text-lark-muted shrink-0">
+      <div class="px-4 py-3 border-t border-[#DEE0E3] bg-lark-canvas/70 flex items-center justify-center gap-2 text-[13px] text-lark-muted shrink-0">
         <lucide-icon [img]="LockIcon" class="w-4 h-4"></lucide-icon>
         <span>Chỉ Trưởng nhóm và Phó nhóm được phép gửi tin nhắn</span>
       </div>
@@ -29,16 +29,16 @@ import { normalizeText } from '../../shared/utils/download';
             <button
               type="button"
               (click)="pickMention(item)"
-              class="w-full px-3 py-2 text-left hover:bg-[#EBF2FF] flex items-center gap-2 text-[12.5px]"
+              class="w-full px-3 py-2 text-left hover:bg-[#EBF2FF] flex items-center gap-2 text-[13px]"
             >
               @if (item.isBot) {
                 <div class="w-6 h-6 rounded-full bg-lark-primary text-white flex items-center justify-center shrink-0">
                   <lucide-icon [img]="SparklesIcon" class="w-3.5 h-3.5"></lucide-icon>
                 </div>
                 <span class="font-semibold text-lark-primary truncate">{{ item.label }}</span>
-                <span class="ml-auto shrink-0 px-1.5 rounded border border-lark-primary/30 text-lark-primary text-[11px] font-semibold">AI Agent</span>
+                <span class="ml-auto shrink-0 px-1.5 rounded border border-lark-primary/30 text-lark-primary text-[12px] font-semibold">AI Agent</span>
               } @else {
-                <div class="w-6 h-6 rounded-full bg-slate-200 text-slate-700 text-[10px] font-semibold flex items-center justify-center shrink-0">
+                <div class="w-6 h-6 rounded-full bg-slate-200 text-slate-700 text-[12px] font-semibold flex items-center justify-center shrink-0">
                   {{ host.initials(item.label) }}
                 </div>
                 <span class="font-medium text-[#1F2329] truncate">{{ item.label }}</span>
@@ -99,8 +99,8 @@ import { normalizeText } from '../../shared/utils/download';
           (input)="onComposerInput()"
           (keydown)="onComposerKeyDown($event)"
           rows="1"
-          placeholder="Nhập tin nhắn... (gõ @ để nhắc thành viên hoặc giao việc cho AI Agent)"
-          class="flex-1 min-h-[38px] max-h-28 px-3 py-2 rounded-[6px] border border-[#DEE0E3] focus:border-[#3370FF] text-[13.5px] resize-none focus:outline-none"
+          placeholder="Nhập tin nhắn, gõ @ để nhắc tên..."
+          class="flex-1 min-h-[38px] max-h-28 px-3 py-2 rounded-[6px] border border-[#DEE0E3] focus:border-[#3370FF] text-[14px] resize-none focus:outline-none"
         ></textarea>
 
         <button

@@ -36,7 +36,7 @@ import {
             <div class="space-y-4 text-[13px]">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-lark-border">
                 <div>
-                  <h3 class="text-[15px] font-semibold text-lark-text">Chính sách Thuế TNCN &amp; BHXH theo phiên bản</h3>
+                  <h3 class="text-[16px] font-semibold text-lark-text">Chính sách Thuế TNCN &amp; BHXH theo phiên bản</h3>
                   <p class="text-[12px] text-lark-subtext">
                     @if (host.canEditTaxPolicy()) {
                       Người phụ trách bộ phận Lương &amp; Phúc lợi tạo phiên bản mới khi luật thay đổi. Phiên bản đã dùng tính lương bị khóa chỉnh sửa.
@@ -185,7 +185,7 @@ import {
                 </tbody>
               </table>
             </div>
-            <div class="text-[11.5px] text-lark-muted">
+            <div class="text-[12px] text-lark-muted">
               Bậc đầu tiên bắt đầu từ 0; bậc cuối để trống “Đến” = không giới hạn. Mức giảm trừ nhanh được tự tính khi lưu.
             </div>
           </div>
@@ -271,7 +271,7 @@ import {
                 </tbody>
               </table>
             </div>
-            <div class="text-[11.5px] text-lark-muted mt-1">Mức giảm trừ nhanh được hệ thống tự tính từ biểu thuế này.</div>
+            <div class="text-[12px] text-lark-muted mt-1">Mức giảm trừ nhanh được hệ thống tự tính từ biểu thuế này.</div>
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div class="p-3 rounded-[8px] border border-lark-border space-y-1.5">
@@ -295,16 +295,16 @@ import {
             <div class="p-3.5 border-t border-lark-border space-y-3">
               <div>
                 <div class="font-semibold mb-1">Biểu thuế</div>
-                <pre class="p-2.5 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[11.5px] overflow-x-auto">{{ host.formatJson(tp.taxBracketsJson) }}</pre>
+                <pre class="p-2.5 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[12px] overflow-x-auto">{{ host.formatJson(tp.taxBracketsJson) }}</pre>
               </div>
               <div class="grid grid-cols-2 gap-3">
                 <div>
                   <div class="font-semibold mb-1">Tỷ lệ người lao động</div>
-                  <pre class="p-2.5 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[11.5px] overflow-x-auto">{{ host.formatJson(tp.employeeRatesJson) }}</pre>
+                  <pre class="p-2.5 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[12px] overflow-x-auto">{{ host.formatJson(tp.employeeRatesJson) }}</pre>
                 </div>
                 <div>
                   <div class="font-semibold mb-1">Tỷ lệ doanh nghiệp</div>
-                  <pre class="p-2.5 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[11.5px] overflow-x-auto">{{ host.formatJson(tp.employerRatesJson) }}</pre>
+                  <pre class="p-2.5 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[12px] overflow-x-auto">{{ host.formatJson(tp.employerRatesJson) }}</pre>
                 </div>
               </div>
             </div>

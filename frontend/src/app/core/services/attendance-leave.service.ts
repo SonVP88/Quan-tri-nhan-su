@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/auth.model';
 import {
+  AttendanceDayDetail,
   AttendanceAnomalyItem,
   AttendanceGroupItem,
   AttendanceLogItem,
@@ -111,6 +112,12 @@ export class AttendanceLeaveService {
     let params = new HttpParams().set('month', String(month)).set('year', String(year));
     if (departmentId) params = params.set('departmentId', String(departmentId));
     return this.http.get<ApiResponse<AttendanceSummaryResponse>>(`${this.baseUrl}/attendance/summary`, { params });
+  }
+
+  getAttendanceDayDetail(employeeId: number, workDate: string): Observable<ApiResponse<AttendanceDayDetail>> {
+    return this.http.get<ApiResponse<AttendanceDayDetail>>(`${this.baseUrl}/attendance/day-detail`, {
+      params: { employeeId, workDate }
+    });
   }
 
   exportAttendanceExcel(month: number, year: number, departmentId?: number | null): Observable<Blob> {

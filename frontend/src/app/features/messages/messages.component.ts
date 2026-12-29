@@ -26,7 +26,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { ChatSignalRService } from '../../core/services/chat-signalr.service';
 import { ChatTaskService } from '../../core/services/chat-task.service';
 import { ToastService } from '../../core/services/toast.service';
-import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
+import { LarkAvatarComponent, LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
 import { ChatRoomListComponent } from './chat-room-list.component';
 import { ChatComposerComponent } from './chat-composer.component';
 import { ChatRoomInfoComponent } from './chat-room-info.component';
@@ -39,6 +39,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
   selector: 'app-messages',
   standalone: true,
   imports: [
+    LarkAvatarComponent,
     CommonModule,
     FormsModule,
     RouterLink,
@@ -83,23 +84,20 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
               </button>
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
-                  <h2 class="text-[15px] font-semibold text-[#1F2329] truncate">{{ activeRoom()!.name }}</h2>
-                  @if (activeRoom()!.roomType === 'Department') {
-                    <lark-badge variant="info">Phòng ban</lark-badge>
-                  }
+                  <h2 class="text-[16px] font-semibold text-[#1F2329] truncate" [title]="activeRoom()!.name">{{ activeRoom()!.name }}</h2>
                 </div>
-                <div class="text-[11.5px] text-lark-subtext flex items-center gap-1.5">
+                <div class="text-[12px] text-lark-subtext flex items-center gap-1.5">
                   @if (activeRoom()!.roomType === 'Direct') {
                     <span class="w-2 h-2 rounded-full" [ngClass]="activeRoom()!.isOnline ? 'bg-emerald-500' : 'bg-slate-300'"></span>
                     <span>{{ activeRoom()!.isOnline ? 'Đang hoạt động' : 'Ngoại tuyến' }}</span>
                   } @else {
-                    <span>{{ activeRoom()!.memberCount }} thành viên</span>
+                    <span class="whitespace-nowrap">{{ activeRoom()!.roomType === 'Department' ? 'Phòng ban · ' : '' }}{{ activeRoom()!.memberCount }} thành viên</span>
                   }
                 </div>
               </div>
             </div>
 
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 shrink-0">
               <div class="hidden sm:flex items-center gap-1 bg-lark-canvas border border-[#DEE0E3] rounded-[6px] px-2 h-[30px]">
                 <lucide-icon [img]="SearchIcon" class="w-3.5 h-3.5 text-lark-muted"></lucide-icon>
                 <input
@@ -107,10 +105,10 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                   [(ngModel)]="msgSearchQuery"
                   (keyup.enter)="searchInRoom()"
                   placeholder="Tìm tin nhắn..."
-                  class="w-32 bg-transparent text-[12px] focus:outline-none"
+                  class="w-24 2xl:w-40 bg-transparent text-[12px] focus:outline-none"
                 />
                 @if (msgSearchResults().length > 0) {
-                  <button type="button" (click)="msgSearchResults.set([]); msgSearchQuery = ''" class="text-[11px] text-lark-muted hover:text-lark-danger">×</button>
+                  <button type="button" (click)="msgSearchResults.set([]); msgSearchQuery = ''" class="text-[12px] text-lark-muted hover:text-lark-danger">×</button>
                 }
               </div>
 
@@ -122,7 +120,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                 title="AI tóm tắt hội thoại"
               >
                 <lucide-icon [img]="SparklesIcon" class="w-3.5 h-3.5"></lucide-icon>
-                <span class="hidden md:inline">{{ summarizing() ? 'Đang tóm tắt...' : 'Tóm tắt AI' }}</span>
+                <span class="hidden 2xl:inline whitespace-nowrap">{{ summarizing() ? 'Đang tóm tắt...' : 'Tóm tắt AI' }}</span>
               </button>
 
               <button
@@ -138,7 +136,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
           </header>
 
           @if (roomSummaryText()) {
-            <div class="px-4 py-2.5 bg-[#F4F8FF] border-b border-[#D6E4FF] flex items-start justify-between gap-3 text-[12.5px] shrink-0">
+            <div class="px-4 py-2.5 bg-[#F4F8FF] border-b border-[#D6E4FF] flex items-start justify-between gap-3 text-[13px] shrink-0">
               <div class="whitespace-pre-line text-[#1F2329]">
                 <strong class="text-lark-primary">✨ Tóm tắt AI:</strong> {{ roomSummaryText() }}
               </div>
@@ -189,13 +187,13 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
             class="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-[#FAFBFD]"
           >
             @if (loadingMore()) {
-              <div class="text-center text-[11.5px] text-lark-muted py-1">Đang tải tin nhắn cũ...</div>
+              <div class="text-center text-[12px] text-lark-muted py-1">Đang tải tin nhắn cũ...</div>
             }
 
             @for (m of messages(); track m.id) {
               @if (m.messageType === 'System') {
                 <div class="flex justify-center my-1">
-                  <span class="px-3 py-1 rounded-full bg-slate-100 text-[11.5px] text-lark-subtext">
+                  <span class="px-3 py-1 rounded-full bg-slate-100 text-[12px] text-lark-subtext">
                     {{ m.content }}
                   </span>
                 </div>
@@ -212,9 +210,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                         <lucide-icon [img]="SparklesIcon" class="w-4 h-4"></lucide-icon>
                       </div>
                     } @else {
-                      <div class="w-8 h-8 rounded-full bg-slate-200 text-slate-700 font-semibold text-[11.5px] flex items-center justify-center shrink-0 mt-0.5">
-                        {{ initials(m.senderName) }}
-                      </div>
+                      <lark-avatar [name]="m.senderName" [url]="m.senderAvatarUrl" [size]="32" class="mt-0.5"></lark-avatar>
                     }
                   }
 
@@ -222,9 +218,9 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                     <!-- Sender Name + Bot badge -->
                     @if (!isMine(m)) {
                       <div class="flex items-center gap-1.5 mb-1 px-0.5">
-                        <span class="text-[11.5px] font-medium text-lark-subtext">{{ m.senderName }}</span>
+                        <span class="text-[12px] font-medium text-lark-subtext">{{ m.senderName }}</span>
                         @if (m.isBotMessage) {
-                          <span class="px-1.5 py-0.2 rounded border border-blue-200 bg-blue-50 text-blue-600 text-[10px] font-semibold">AI Agent</span>
+                          <span class="px-1.5 py-0.2 rounded border border-blue-200 bg-blue-50 text-blue-600 text-[12px] font-semibold">AI Agent</span>
                         }
                       </div>
                     }
@@ -232,7 +228,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                     <div class="flex items-center gap-1.5" [ngClass]="isMine(m) ? 'flex-row-reverse' : ''">
                       <!-- Bubble -->
                       <div
-                        class="rounded-[10px] px-3.5 py-2 text-[13.5px] leading-relaxed"
+                        class="rounded-[10px] px-3.5 py-2 text-[14px] leading-relaxed"
                         [ngClass]="
                           m.isRecalled
                             ? 'bg-slate-100 text-lark-muted italic border border-slate-200'
@@ -243,7 +239,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                       >
                         <!-- Reply Quote -->
                         @if (m.replyToMessageId && findReplyMessage(m.replyToMessageId); as quoted) {
-                          <div class="mb-1.5 pl-2.5 border-l-2 border-lark-primary/60 text-[11.5px] text-lark-subtext bg-white/60 rounded-r px-2 py-1">
+                          <div class="mb-1.5 pl-2.5 border-l-2 border-lark-primary/60 text-[12px] text-lark-subtext bg-white/60 rounded-r px-2 py-1">
                             <div class="font-medium">{{ quoted.senderName }}</div>
                             <div class="truncate max-w-[260px]">{{ quoted.content }}</div>
                           </div>
@@ -268,7 +264,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                               [href]="att.url"
                               target="_blank"
                               [download]="att.fileName"
-                              class="mt-2 flex items-center gap-2 px-2.5 py-2 rounded-[6px] bg-white border border-[#DEE0E3] hover:border-lark-primary text-[12.5px]"
+                              class="mt-2 flex items-center gap-2 px-2.5 py-2 rounded-[6px] bg-white border border-[#DEE0E3] hover:border-lark-primary text-[13px]"
                             >
                               <lucide-icon [img]="FileIcon" class="w-4 h-4 text-lark-primary shrink-0"></lucide-icon>
                               <span class="truncate max-w-[180px] font-medium text-[#1F2329]">{{ att.fileName }}</span>
@@ -292,7 +288,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                             <div class="flex items-start justify-between gap-2">
                               <div>
                                 <div class="text-[13px] font-semibold text-[#1F2329]">{{ card.title }}</div>
-                                <div class="text-[11.5px] text-lark-subtext mt-0.5">{{ card.description }}</div>
+                                <div class="text-[12px] text-lark-subtext mt-0.5">{{ card.description }}</div>
                               </div>
                               @if (m.actionStatus === 'Confirmed') {
                                 <lark-badge variant="success">Đã thực hiện ✅</lark-badge>
@@ -310,7 +306,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                                   <lark-button variant="primary" (click)="confirmBotAction(m)">Xác nhận</lark-button>
                                 </div>
                               } @else {
-                                <div class="text-[11.5px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
+                                <div class="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
                                   Đang chờ <strong>{{ memberNameById(m.actionRequestedByUserId) }}</strong> xác nhận
                                 </div>
                               }
@@ -340,7 +336,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                                 >
                                   {{ tc.title }}
                                 </div>
-                                <div class="flex items-center gap-2 mt-1.5 text-[11.5px] text-lark-subtext flex-wrap">
+                                <div class="flex items-center gap-2 mt-1.5 text-[12px] text-lark-subtext flex-wrap">
                                   <span class="inline-flex items-center gap-1">
                                     <span class="w-4 h-4 rounded-full bg-[#EBF2FF] text-lark-primary text-[8.5px] font-bold flex items-center justify-center">
                                       {{ initials(tc.assigneeName) }}
@@ -355,7 +351,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                                 </div>
                               </div>
                             </div>
-                            <div class="pt-1.5 border-t border-[#F0F1F5] flex items-center justify-between text-[11.5px]">
+                            <div class="pt-1.5 border-t border-[#F0F1F5] flex items-center justify-between text-[12px]">
                               <lark-badge [variant]="tc.status === 'Done' ? 'success' : 'info'">
                                 {{ tc.status === 'Done' ? 'Hoàn thành' : tc.status === 'InProgress' ? 'Đang làm' : 'Chờ làm' }}
                               </lark-badge>
@@ -423,7 +419,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                           <button
                             type="button"
                             (click)="openThread(m)"
-                            class="px-1.5 py-0.5 rounded hover:bg-[#F5F6F7] text-[11px] text-lark-subtext"
+                            class="px-1.5 py-0.5 rounded hover:bg-[#F5F6F7] text-[12px] text-lark-subtext"
                             title="Xem trả lời"
                           >
                             Trả lời
@@ -439,7 +435,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                             type="button"
                             (click)="reactToMessage(m, rx.emoji)"
                             [ngClass]="rx.reactedByMe ? 'bg-[#EBF2FF] border-lark-primary text-lark-primary' : 'bg-white border-[#DEE0E3] text-lark-subtext'"
-                            class="px-1.5 py-0.5 rounded-full border text-[11px] inline-flex items-center gap-1"
+                            class="px-1.5 py-0.5 rounded-full border text-[12px] inline-flex items-center gap-1"
                           >
                             <span>{{ rx.emoji }}</span>
                             <span>{{ rx.count }}</span>
@@ -448,7 +444,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                       </div>
                     }
 
-                    <span class="text-[10.5px] text-lark-muted mt-0.5 px-0.5">{{ formatTime(m.createdAt) }}</span>
+                    <span class="text-[12px] text-lark-muted mt-0.5 px-0.5">{{ formatTime(m.createdAt) }}</span>
                   </div>
                 </div>
               }
@@ -457,7 +453,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
 
           <!-- Typing / Bot Processing Status -->
           @if (typingText() || isBotTyping()) {
-            <div class="px-4 py-1 text-[11.5px] text-lark-primary bg-[#FAFBFD] border-t border-[#F0F1F5] shrink-0">
+            <div class="px-4 py-1 text-[12px] text-lark-primary bg-[#FAFBFD] border-t border-[#F0F1F5] shrink-0">
               @if (isBotTyping()) {
                 <span>✨ {{ botName() }} đang xử lý...</span>
               } @else {

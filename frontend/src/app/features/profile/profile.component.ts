@@ -1,3 +1,4 @@
+import { AvatarEditorComponent } from '../../shared/components/avatar-editor/avatar-editor.component';
 import { CommonModule } from '@angular/common';
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -9,7 +10,7 @@ import { FaceVerificationService } from '../../core/services/face-verification.s
 import { SelfServiceService } from '../../core/services/self-service.service';
 import { EmployeeDocumentItem, ProfileChangePayload, SelfProfileItem } from '../../core/models/self-service.model';
 import { ToastService } from '../../core/services/toast.service';
-import { LarkBadgeComponent, LarkButtonComponent } from '../../shared/lark-ui';
+import { LarkBadgeComponent, LarkButtonComponent, LarkPageHeaderComponent, LarkTabsComponent } from '../../shared/lark-ui';
 import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
 import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 import { ConfirmService } from '../../core/services/confirm.service';
@@ -17,15 +18,10 @@ import { ConfirmService } from '../../core/services/confirm.service';
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [StatusTranslatePipe, VnDatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent],
+  imports: [AvatarEditorComponent, LarkTabsComponent, LarkPageHeaderComponent, StatusTranslatePipe, VnDatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent],
   template: `
     <div class="space-y-5">
-      <div>
-        <h1 class="text-[18px] font-semibold text-lark-text">Hồ sơ cá nhân</h1>
-        <p class="text-[13px] text-lark-subtext mt-0.5">
-          Quản lý thông tin cá nhân, tài liệu, hợp đồng và bảo mật tài khoản
-        </p>
-      </div>
+      <lark-page-header heading="Hồ sơ cá nhân" description="Thông tin của bạn, tài liệu, hợp đồng và bảo mật tài khoản"></lark-page-header>
 
       @if (user()?.mustChangePassword) {
         <div class="p-3.5 rounded-[8px] bg-lark-warningBg border border-lark-warning/40 text-lark-warning text-[13px] font-medium flex items-center gap-2">
@@ -34,49 +30,23 @@ import { ConfirmService } from '../../core/services/confirm.service';
         </div>
       }
 
-      <div class="bg-lark-surface border border-lark-border rounded-[8px] p-1.5 flex gap-1 overflow-x-auto">
-        @for (tab of tabs; track tab.key) {
-          <button
-            type="button"
-            (click)="activeTab.set(tab.key)"
-            class="h-[36px] px-4 rounded-[6px] text-[13px] font-medium whitespace-nowrap transition-colors"
-            [ngClass]="activeTab() === tab.key ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:bg-lark-rowHover'"
-          >
-            {{ tab.label }}
-          </button>
-        }
+      <div class="border-b border-lark-border">
+        <lark-tabs [tabs]="tabs" [active]="activeTab()" (activeChange)="activeTab.set($event)"></lark-tabs>
       </div>
 
       @if (activeTab() === 'info' || activeTab() === 'security') {
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <!-- Profile Summary Card -->
         @if (activeTab() === 'info') {
-        <div class="lg:col-span-12 bg-lark-surface border border-lark-border rounded-[8px] p-6 space-y-5">
+        <div class="lg:col-span-12 bg-lark-surface border border-lark-border rounded-[8px] p-5">
           <div class="flex items-center gap-4">
-            <div class="w-16 h-16 rounded-full bg-lark-primary text-white font-bold text-[20px] flex items-center justify-center shrink-0">
-              {{ initials() }}
-            </div>
+            <app-avatar-editor [name]="user()?.fullName || ''" [employeeId]="user()?.employeeId" [url]="user()?.avatarUrl" [editable]="true"></app-avatar-editor>
             <div class="min-w-0">
               <h2 class="text-[16px] font-semibold text-lark-text truncate">{{ user()?.fullName }}</h2>
-              <p class="text-[12.5px] text-lark-subtext truncate">{{ user()?.positionName || user()?.roleName }}</p>
+              <p class="text-[13px] text-lark-subtext truncate">{{ user()?.positionName || user()?.roleName }}</p>
               <div class="mt-1.5">
                 <lark-badge variant="info">{{ user()?.roleName }}</lark-badge>
               </div>
-            </div>
-          </div>
-
-          <div class="pt-4 border-t border-lark-border space-y-3 text-[13px]">
-            <div class="flex items-center gap-2.5 text-lark-subtext">
-              <lucide-icon [img]="UserIcon" class="w-4 h-4 text-lark-muted"></lucide-icon>
-              <span>Mã nhân viên: <strong class="text-lark-text">{{ user()?.employeeCode || '—' }}</strong></span>
-            </div>
-            <div class="flex items-center gap-2.5 text-lark-subtext">
-              <lucide-icon [img]="MailIcon" class="w-4 h-4 text-lark-muted"></lucide-icon>
-              <span>Email: <strong class="text-lark-text">{{ user()?.email }}</strong></span>
-            </div>
-            <div class="flex items-center gap-2.5 text-lark-subtext">
-              <lucide-icon [img]="ShieldIcon" class="w-4 h-4 text-lark-muted"></lucide-icon>
-              <span>Phòng ban: <strong class="text-lark-text">{{ user()?.departmentName || '—' }}</strong></span>
             </div>
           </div>
         </div>
@@ -91,7 +61,7 @@ import { ConfirmService } from '../../core/services/confirm.service';
           </div>
 
           @if (pwdError()) {
-            <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12.5px]">{{ pwdError() }}</div>
+            <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">{{ pwdError() }}</div>
           }
 
           <div class="space-y-3.5 text-[13px]">
@@ -184,7 +154,7 @@ import { ConfirmService } from '../../core/services/confirm.service';
           <div class="flex items-center justify-between gap-2 pb-3 border-b border-lark-border">
             <div class="flex items-center gap-2">
               <lucide-icon [img]="FileIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
-              <h3 class="text-[14px] font-semibold text-lark-text">{{ activeTab() === 'info' ? 'Hồ sơ cá nhân' : activeTab() === 'documents' ? 'Tài liệu cá nhân' : 'Hợp đồng của tôi' }}</h3>
+              <h3 class="text-[14px] font-semibold text-lark-text">{{ activeTab() === 'info' ? 'Thông tin chi tiết' : activeTab() === 'documents' ? 'Tài liệu cá nhân' : 'Hợp đồng của tôi' }}</h3>
             </div>
             @if (activeTab() === 'info') {
               <lark-button variant="secondary" (click)="showChangeForm() ? closeChangeForm() : openChangeForm()">
@@ -193,26 +163,26 @@ import { ConfirmService } from '../../core/services/confirm.service';
             }
           </div>
           @if (activeTab() === 'info') {
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[13px]">
-            <div><span class="text-lark-muted">Mã nhân viên:</span> <strong>{{ p.employeeCode }}</strong></div>
-            <div><span class="text-lark-muted">Họ tên:</span> <strong>{{ p.fullName }}</strong></div>
-            <div><span class="text-lark-muted">Email:</span> <strong>{{ p.email }}</strong></div>
-            <div><span class="text-lark-muted">Điện thoại:</span> <strong>{{ p.phoneNumber || '—' }}</strong></div>
-            <div><span class="text-lark-muted">Phòng ban:</span> <strong>{{ p.departmentName }}</strong></div>
-            <div><span class="text-lark-muted">Chức danh:</span> <strong>{{ p.positionName }}</strong></div>
-            <div><span class="text-lark-muted">CCCĐ/CMND:</span> <strong>{{ p.identityCardNumber || p.identityNumber || '—' }}</strong></div>
-            <div><span class="text-lark-muted">Mã số thuế:</span> <strong>{{ p.taxCode || '—' }}</strong></div>
-            <div><span class="text-lark-muted">Số BHXH:</span> <strong>{{ p.socialInsuranceNo || '—' }}</strong></div>
-            <div><span class="text-lark-muted">Ngân hàng:</span> <strong>{{ p.bankName || '—' }} {{ p.bankAccountNo ? '· ' + p.bankAccountNo : '' }}</strong></div>
-            <div class="md:col-span-2"><span class="text-lark-muted">Địa chỉ:</span> <strong>{{ p.address || '—' }}</strong></div>
-          </div>
+          <dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-4 text-[13px]">
+            <div><dt class="text-[12px] text-lark-muted">Mã nhân viên</dt><dd class="mt-0.5 font-medium text-lark-text break-words">{{ p.employeeCode }}</dd></div>
+            <div><dt class="text-[12px] text-lark-muted">Họ tên</dt><dd class="mt-0.5 font-medium text-lark-text break-words">{{ p.fullName }}</dd></div>
+            <div><dt class="text-[12px] text-lark-muted">Email</dt><dd class="mt-0.5 font-medium text-lark-text break-words">{{ p.email }}</dd></div>
+            <div><dt class="text-[12px] text-lark-muted">Điện thoại</dt><dd class="mt-0.5 font-medium text-lark-text break-words">{{ p.phoneNumber || '—' }}</dd></div>
+            <div><dt class="text-[12px] text-lark-muted">Phòng ban</dt><dd class="mt-0.5 font-medium text-lark-text break-words">{{ p.departmentName }}</dd></div>
+            <div><dt class="text-[12px] text-lark-muted">Chức danh</dt><dd class="mt-0.5 font-medium text-lark-text break-words">{{ p.positionName }}</dd></div>
+            <div><dt class="text-[12px] text-lark-muted">CCCD/CMND</dt><dd class="mt-0.5 font-medium text-lark-text break-words">{{ p.identityCardNumber || p.identityNumber || '—' }}</dd></div>
+            <div><dt class="text-[12px] text-lark-muted">Mã số thuế</dt><dd class="mt-0.5 font-medium text-lark-text break-words">{{ p.taxCode || '—' }}</dd></div>
+            <div><dt class="text-[12px] text-lark-muted">Số BHXH</dt><dd class="mt-0.5 font-medium text-lark-text break-words">{{ p.socialInsuranceNo || '—' }}</dd></div>
+            <div><dt class="text-[12px] text-lark-muted">Ngân hàng</dt><dd class="mt-0.5 font-medium text-lark-text break-words">{{ p.bankName || '—' }} {{ p.bankAccountNo ? '· ' + p.bankAccountNo : '' }}</dd></div>
+            <div class="sm:col-span-2 lg:col-span-3"><dt class="text-[12px] text-lark-muted">Địa chỉ</dt><dd class="mt-0.5 font-medium text-lark-text break-words">{{ p.address || '—' }}</dd></div>
+          </dl>
 
           @if (showChangeForm()) {
             <div class="pt-4 border-t border-lark-border space-y-3 text-[13px]">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="text-lark-muted">Hệ thống điền sẵn thông tin hiện tại và chỉ gửi các trường bạn thay đổi cho Nhân sự duyệt.</p>
                 @if (changedProfileFieldLabels().length > 0) {
-                  <span class="px-2.5 py-1 rounded-full bg-lark-light text-lark-primary text-[11.5px] font-medium">
+                  <span class="px-2.5 py-1 rounded-full bg-lark-light text-lark-primary text-[12px] font-medium">
                     Đang thay đổi {{ changedProfileFieldLabels().length }}: {{ changedProfileFieldLabels().join(', ') }}
                   </span>
                 }
@@ -250,11 +220,11 @@ import { ConfirmService } from '../../core/services/confirm.service';
                   }
                   @for (d of dependents; track $index) {
                     <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5 items-end">
-                      <div><label class="block text-[11.5px] font-medium mb-1">Họ tên</label><input [(ngModel)]="d.name" class="w-full px-2.5 border border-lark-border" /></div>
-                      <div><label class="block text-[11.5px] font-medium mb-1">Quan hệ</label><input [(ngModel)]="d.relationship" class="w-full px-2.5 border border-lark-border" /></div>
-                      <div><label class="block text-[11.5px] font-medium mb-1">Ngày sinh</label><input type="date" [(ngModel)]="d.dateOfBirth" class="w-full px-2.5 border border-lark-border" /></div>
+                      <div><label class="block text-[12px] font-medium mb-1">Họ tên</label><input [(ngModel)]="d.name" class="w-full px-2.5 border border-lark-border" /></div>
+                      <div><label class="block text-[12px] font-medium mb-1">Quan hệ</label><input [(ngModel)]="d.relationship" class="w-full px-2.5 border border-lark-border" /></div>
+                      <div><label class="block text-[12px] font-medium mb-1">Ngày sinh</label><input type="date" [(ngModel)]="d.dateOfBirth" class="w-full px-2.5 border border-lark-border" /></div>
                       <div class="flex items-end gap-2">
-                        <div class="flex-1"><label class="block text-[11.5px] font-medium mb-1">Mã số thuế</label><input [(ngModel)]="d.taxCode" class="w-full px-2.5 border border-lark-border" /></div>
+                        <div class="flex-1"><label class="block text-[12px] font-medium mb-1">Mã số thuế</label><input [(ngModel)]="d.taxCode" class="w-full px-2.5 border border-lark-border" /></div>
                         <button type="button" (click)="removeDependent($index)" class="h-[34px] px-2 text-lark-danger text-[12px]">Xóa</button>
                       </div>
                     </div>
@@ -313,13 +283,13 @@ import { ConfirmService } from '../../core/services/confirm.service';
             </label>
 
             @if (documents().length === 0) {
-              <div class="p-4 rounded-[8px] border border-dashed border-lark-border text-center text-[12.5px] text-lark-muted">
+              <div class="p-4 rounded-[8px] border border-dashed border-lark-border text-center text-[13px] text-lark-muted">
                 Chưa có tài liệu nào. Hãy tải lên CCCD, bằng cấp hoặc quyết định nhân sự của bạn.
               </div>
             } @else {
               <div class="space-y-1.5">
                 @for (doc of documents(); track doc.id) {
-                  <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-[6px] border border-lark-border text-[12.5px]">
+                  <div class="flex flex-wrap items-center justify-between gap-3 p-3 rounded-[6px] border border-lark-border text-[13px]">
                     <div class="min-w-0">
                       <div class="font-medium text-lark-text truncate">{{ doc.fileName }}</div>
                       <div class="text-lark-muted">
@@ -327,10 +297,10 @@ import { ConfirmService } from '../../core/services/confirm.service';
                         @if (doc.expiryDate) { · HSD: {{ doc.expiryDate | vnDate }} }
                       </div>
                       @if (doc.reviewedByName) {
-                        <div class="text-[11.5px] text-lark-subtext">Người duyệt: {{ doc.reviewedByName }}</div>
+                        <div class="text-[12px] text-lark-subtext">Người duyệt: {{ doc.reviewedByName }}</div>
                       }
                       @if (doc.reviewNote) {
-                        <div class="mt-1 text-[11.5px] text-lark-subtext">Ghi chú Nhân sự: {{ doc.reviewNote }}</div>
+                        <div class="mt-1 text-[12px] text-lark-subtext">Ghi chú Nhân sự: {{ doc.reviewNote }}</div>
                       }
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
@@ -352,12 +322,12 @@ import { ConfirmService } from '../../core/services/confirm.service';
 
           @if (activeTab() === 'contracts') {
           <div class="space-y-2">
-            <div class="text-[12.5px] text-lark-subtext">Các hợp đồng lao động đang được lưu trong hồ sơ của bạn. Bấm "Tải hợp đồng" để tải bản PDF.</div>
+            <div class="text-[13px] text-lark-subtext">Các hợp đồng lao động đang được lưu trong hồ sơ của bạn. Bấm "Tải hợp đồng" để tải bản PDF.</div>
             @if (p.contracts.length === 0) {
               <div class="text-[12px] text-lark-muted">Chưa có hợp đồng.</div>
             } @else {
               @for (c of p.contracts; track c.id) {
-                <div class="flex items-center justify-between gap-3 p-2.5 rounded-[6px] border border-lark-border text-[12.5px]">
+                <div class="flex items-center justify-between gap-3 p-2.5 rounded-[6px] border border-lark-border text-[13px]">
                   <div>
                     <div class="font-medium text-lark-text">{{ c.contractNumber }} · {{ c.contractType | statusTranslate:'CONTRACT_TYPE' }}</div>
                     <div class="text-lark-muted">{{ c.startDate | vnDate }} – {{ (c.endDate || 'Không xác định') | vnDate }} · {{ c.status | statusTranslate:'CONTRACT_STATUS' }}</div>
@@ -451,11 +421,6 @@ export class ProfileComponent implements OnInit, OnDestroy {
 
   form = { currentPassword: '', newPassword: '', confirmPassword: '' };
 
-  readonly initials = computed(() => {
-    const name = this.user()?.fullName?.trim() || 'U';
-    const parts = name.split(/\s+/);
-    return parts.length >= 2 ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase() : name.slice(0, 2).toUpperCase();
-  });
 
   ngOnInit(): void {
     const tab = this.route.snapshot.queryParamMap.get('tab');

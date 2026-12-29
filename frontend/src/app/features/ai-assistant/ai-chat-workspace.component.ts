@@ -17,6 +17,7 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import {
+  Check,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -27,6 +28,7 @@ import {
   Plus,
   SendHorizontal,
   Sparkles,
+  Square,
   Wrench,
   X
 } from 'lucide-angular';
@@ -35,6 +37,7 @@ import {
   AiActiveModelInfo,
   AiAgentService,
   AiMessageItem,
+  AiSelectableModel,
   AiThinkingStep
 } from '../../core/services/ai-agent.service';
 import { AdminSettingsService } from '../../core/services/admin-settings.service';
@@ -70,17 +73,18 @@ const ALL_SKILLS: AiSkillDef[] = [
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink, LucideAngularModule, LarkBadgeComponent, LarkButtonComponent],
   template: `
-    <div class="flex flex-col h-full bg-white">
-      <!-- Messages Area -->
-      <div #scrollContainer class="flex-1 overflow-y-auto px-4 py-4 space-y-5">
+    <div class="flex flex-col h-full bg-lark-surface">
+      <!-- Messages Area (full-bleed scrollbar on far right, centered content inside) -->
+      <div #scrollContainer class="flex-1 overflow-y-auto custom-scrollbar px-4 sm:px-6 py-5">
+        <div class="space-y-6" [ngClass]="centered ? 'max-w-[800px] mx-auto w-full' : ''">
         @if (messages().length === 0 && !streaming()) {
-          <div class="py-8 text-center space-y-4">
-            <div class="w-11 h-11 rounded-2xl bg-[#EBF2FF] text-lark-primary mx-auto flex items-center justify-center">
+          <div class="py-10 text-center space-y-4">
+            <div class="w-12 h-12 rounded-2xl bg-lark-light text-lark-primary mx-auto flex items-center justify-center shadow-xs">
               <lucide-icon [img]="SparklesIcon" class="w-5 h-5"></lucide-icon>
             </div>
             <div>
-              <h3 class="text-[15px] font-semibold text-lark-text">Trợ lý AI Nhân sự QTNSHRM</h3>
-              <p class="text-[12.5px] text-lark-subtext mt-1 max-w-md mx-auto">
+              <h3 class="text-[16px] font-semibold text-lark-text">Trợ lý AI Nhân sự QTNSHRM</h3>
+              <p class="text-[13px] text-lark-subtext mt-1 max-w-md mx-auto">
                 Gõ <code class="px-1.5 py-0.5 rounded bg-lark-canvas text-lark-primary font-mono">/</code> để chọn kỹ năng,
                 <code class="px-1.5 py-0.5 rounded bg-lark-canvas text-lark-primary font-mono">&#64;</code> để nhắc nhân viên,
                 hoặc bấm <code class="px-1.5 py-0.5 rounded bg-lark-canvas text-lark-primary font-mono">+</code> để tải ảnh hóa đơn.
@@ -91,7 +95,7 @@ const ALL_SKILLS: AiSkillDef[] = [
                 <button
                   type="button"
                   (click)="applySkill(s)"
-                  class="px-3 py-1.5 rounded-full border border-lark-border bg-lark-canvas/50 hover:bg-[#EBF2FF] hover:border-lark-primary/40 text-[12px] text-lark-text transition-colors"
+                  class="px-3 py-1.5 rounded-full border border-lark-border bg-lark-canvas/60 hover:bg-lark-light hover:border-lark-primary/40 text-[12px] text-lark-text transition-colors"
                 >
                   <span class="font-semibold text-lark-primary">{{ s.label }}</span> · {{ s.description }}
                 </button>
@@ -100,17 +104,17 @@ const ALL_SKILLS: AiSkillDef[] = [
           </div>
         }
 
-        @for (msg of messages(); track msg.id) {
+        @for (msg of messages(); track msg.id; let isLast = $last) {
           @if (msg.role === 'user') {
             <div class="flex flex-col items-end gap-1">
-              <div class="max-w-[82%] rounded-[12px] rounded-tr-[4px] bg-[#EBF2FF] text-lark-text px-4 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap">
+              <div class="max-w-[80%] rounded-[16px] rounded-tr-[4px] bg-lark-primary text-white px-4 py-2.5 text-[14px] leading-relaxed whitespace-pre-wrap shadow-xs">
                 {{ msg.content }}
               </div>
-              <span class="text-[11px] text-lark-muted px-1">{{ formatMessageTime(msg.createdAt) }}</span>
+              <span class="text-[12px] text-lark-muted px-1">{{ formatMessageTime(msg.createdAt) }}</span>
             </div>
           } @else {
-            <div class="flex items-start gap-2.5">
-              <div class="w-7 h-7 rounded-full bg-lark-primary text-white flex items-center justify-center shrink-0 mt-0.5">
+            <div class="flex items-start gap-3">
+              <div class="w-7 h-7 rounded-full bg-gradient-to-br from-[#3370FF] to-[#5B8EFF] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
                 <lucide-icon [img]="SparklesIcon" class="w-3.5 h-3.5"></lucide-icon>
               </div>
               <div class="flex-1 min-w-0 space-y-2.5">
@@ -123,7 +127,10 @@ const ALL_SKILLS: AiSkillDef[] = [
                       class="inline-flex items-center gap-1.5 text-lark-muted hover:text-lark-text transition-colors"
                     >
                       <span>Đã xử lý trong {{ formatDuration(msg.durationMs) }}</span>
-                      <span class="text-[11px] text-lark-muted">· {{ formatMessageTime(msg.createdAt) }}</span>
+                      @if (msg.modelUsed) {
+                        <span class="px-1.5 py-0.2 rounded bg-lark-canvas border border-lark-border text-[12px] font-mono text-lark-subtext">{{ msg.modelUsed }}</span>
+                      }
+                      <span class="text-[12px] text-lark-muted">· {{ formatMessageTime(msg.createdAt) }}</span>
                       <lucide-icon [img]="isThinkingOpen(msg.id) ? ChevronDownIcon : ChevronRightIcon" class="w-3.5 h-3.5"></lucide-icon>
                     </button>
                     @if (isThinkingOpen(msg.id) && (msg.thinkingSteps?.length || 0) > 0) {
@@ -145,14 +152,14 @@ const ALL_SKILLS: AiSkillDef[] = [
 
                 <!-- Markdown Content -->
                 <div
-                  class="text-[13.5px] text-lark-text leading-relaxed ai-markdown"
+                  class="text-[14px] text-lark-text leading-[1.65] ai-markdown"
                   [innerHTML]="renderMarkdown(msg.content)"
                 ></div>
 
                 <!-- Interactive Action Card -->
                 @if (msg.actionCard; as card) {
                   <div
-                    class="rounded-[8px] border p-4 bg-white space-y-3 transition-opacity"
+                    class="rounded-[10px] border p-4 bg-lark-surface space-y-3 transition-opacity"
                     [ngClass]="
                       msg.actionStatus === 'Confirmed'
                         ? 'border-emerald-300 bg-emerald-50/20'
@@ -163,7 +170,7 @@ const ALL_SKILLS: AiSkillDef[] = [
                   >
                     <div class="flex items-start justify-between gap-2">
                       <div>
-                        <div class="text-[13.5px] font-semibold text-lark-text">{{ card.title }}</div>
+                        <div class="text-[14px] font-semibold text-lark-text">{{ card.title }}</div>
                         <div class="text-[12px] text-lark-subtext mt-0.5">{{ card.summary }}</div>
                       </div>
                       @if (msg.actionStatus === 'Confirmed') {
@@ -221,24 +228,28 @@ const ALL_SKILLS: AiSkillDef[] = [
                   </div>
                 }
 
-                <!-- Footer: Copy + Quick Follow-up Chips -->
-                <div class="flex flex-wrap items-center gap-2 pt-1">
+                <!-- Footer: Copy + Quick Follow-up Chips (chips only on the latest message) -->
+                <div class="flex flex-wrap items-center gap-2 pt-0.5">
                   <button
                     type="button"
-                    (click)="copyText(msg.content)"
-                    class="inline-flex items-center gap-1 px-2 py-1 rounded text-[11.5px] text-lark-muted hover:text-lark-text hover:bg-lark-canvas transition-colors"
+                    data-testid="ai-copy-btn"
+                    (click)="copyText(msg.content, msg.id)"
+                    class="inline-flex items-center gap-1 px-2 py-1 rounded-[6px] text-[12px] transition-colors"
+                    [ngClass]="copiedMsgId() === msg.id ? 'text-lark-success bg-lark-successBg font-medium' : 'text-lark-muted hover:text-lark-text hover:bg-lark-rowHover'"
                   >
-                    <lucide-icon [img]="CopyIcon" class="w-3 h-3"></lucide-icon>
-                    Sao chép
+                    <lucide-icon [img]="copiedMsgId() === msg.id ? CheckIcon : CopyIcon" class="w-3 h-3"></lucide-icon>
+                    {{ copiedMsgId() === msg.id ? 'Đã sao chép' : 'Sao chép' }}
                   </button>
-                  @for (q of followUpSuggestions(msg); track $index) {
-                    <button
-                      type="button"
-                      (click)="sendQuickPrompt(q)"
-                      class="px-2.5 py-1 rounded-full border border-lark-border bg-lark-canvas/40 hover:bg-[#EBF2FF] text-[11.5px] text-lark-subtext hover:text-lark-primary transition-colors"
-                    >
-                      {{ q }}
-                    </button>
+                  @if (isLast && !streaming()) {
+                    @for (q of followUpSuggestions(msg); track $index) {
+                      <button
+                        type="button"
+                        (click)="sendQuickPrompt(q)"
+                        class="px-2.5 py-1 rounded-full border border-lark-border bg-lark-canvas/50 hover:bg-lark-light text-[12px] text-lark-subtext hover:text-lark-primary transition-colors"
+                      >
+                        {{ q }}
+                      </button>
+                    }
                   }
                 </div>
               </div>
@@ -248,8 +259,8 @@ const ALL_SKILLS: AiSkillDef[] = [
 
         <!-- Streaming Assistant Bubble -->
         @if (streaming()) {
-          <div class="flex items-start gap-2.5">
-            <div class="w-7 h-7 rounded-full bg-lark-primary text-white flex items-center justify-center shrink-0 mt-0.5">
+          <div class="flex items-start gap-3">
+            <div class="w-7 h-7 rounded-full bg-gradient-to-br from-[#3370FF] to-[#5B8EFF] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
               <lucide-icon [img]="SparklesIcon" class="w-3.5 h-3.5 animate-pulse"></lucide-icon>
             </div>
             <div class="flex-1 min-w-0 space-y-2">
@@ -259,25 +270,27 @@ const ALL_SKILLS: AiSkillDef[] = [
               </div>
               @if (streamingContent()) {
                 <div
-                  class="text-[13.5px] text-lark-text leading-relaxed ai-markdown"
+                  class="text-[14px] text-lark-text leading-[1.65] ai-markdown"
                   [innerHTML]="renderMarkdown(streamingContent())"
                 ></div>
               }
             </div>
           </div>
         }
+        </div>
       </div>
 
       <!-- Smart Input Box -->
-      <div class="p-3.5 border-t border-lark-border bg-white relative">
+      <div class="px-4 sm:px-6 pb-4 pt-2 bg-lark-surface shrink-0" [ngClass]="centered ? '' : 'border-t border-lark-border pt-3'">
+        <div class="relative" [ngClass]="centered ? 'max-w-[800px] mx-auto w-full' : ''">
         <!-- @Mention Autocomplete Popover -->
         @if (showMentionPopover()) {
-          <div class="absolute bottom-full left-3.5 right-3.5 mb-2 bg-white border border-lark-border rounded-[8px] shadow-lg max-h-56 overflow-y-auto z-30">
-            <div class="px-3 py-1.5 text-[11px] font-semibold text-lark-muted border-b border-lark-border bg-lark-canvas/40">
+          <div class="absolute bottom-full left-0 right-0 mb-2 bg-lark-surface border border-lark-border rounded-[10px] shadow-lg max-h-56 overflow-y-auto custom-scrollbar z-30">
+            <div class="px-3 py-1.5 text-[12px] font-semibold text-lark-muted border-b border-lark-border bg-lark-canvas/40">
               Nhắc đến nhân viên (&#64;)
             </div>
             @if (mentionResults().length === 0) {
-              <div class="p-3 text-[12.5px] text-lark-muted">Không tìm thấy nhân viên phù hợp.</div>
+              <div class="p-3 text-[13px] text-lark-muted">Không tìm thấy nhân viên phù hợp.</div>
             } @else {
               @for (emp of mentionResults(); track emp.id) {
                 <button
@@ -285,12 +298,12 @@ const ALL_SKILLS: AiSkillDef[] = [
                   (click)="selectMention(emp)"
                   class="w-full text-left px-3 py-2 hover:bg-[#EBF2FF] flex items-center gap-2.5 text-[13px]"
                 >
-                  <span class="w-6 h-6 rounded-full bg-lark-light text-lark-primary text-[11px] font-semibold flex items-center justify-center shrink-0">
+                  <span class="w-6 h-6 rounded-full bg-lark-light text-lark-primary text-[12px] font-semibold flex items-center justify-center shrink-0">
                     {{ emp.fullName.slice(0, 2).toUpperCase() }}
                   </span>
                   <div class="min-w-0">
                     <div class="font-medium text-lark-text truncate">{{ emp.fullName }}</div>
-                    <div class="text-[11px] text-lark-muted truncate">{{ emp.employeeCode }} · {{ emp.departmentName }}</div>
+                    <div class="text-[12px] text-lark-muted truncate">{{ emp.employeeCode }} · {{ emp.departmentName }}</div>
                   </div>
                 </button>
               }
@@ -300,8 +313,8 @@ const ALL_SKILLS: AiSkillDef[] = [
 
         <!-- /Skill Autocomplete Popover -->
         @if (showSkillPopover()) {
-          <div class="absolute bottom-full left-3.5 right-3.5 mb-2 bg-white border border-lark-border rounded-[8px] shadow-lg max-h-60 overflow-y-auto z-30">
-            <div class="px-3 py-1.5 text-[11px] font-semibold text-lark-muted border-b border-lark-border bg-lark-canvas/40">
+          <div class="absolute bottom-full left-0 right-0 mb-2 bg-lark-surface border border-lark-border rounded-[10px] shadow-lg max-h-60 overflow-y-auto custom-scrollbar z-30">
+            <div class="px-3 py-1.5 text-[12px] font-semibold text-lark-muted border-b border-lark-border bg-lark-canvas/40">
               Kỹ năng AI (/)
             </div>
             @for (sk of filteredSkillsPopover(); track sk.code) {
@@ -319,13 +332,69 @@ const ALL_SKILLS: AiSkillDef[] = [
           </div>
         }
 
+        <!-- Model Switcher Popover -->
+        @if (showModelPopover()) {
+          <div class="absolute bottom-full right-0 mb-2 w-80 max-w-full bg-lark-surface border border-lark-border rounded-[10px] shadow-lg max-h-72 overflow-y-auto custom-scrollbar z-40">
+            <div class="px-3 py-2 text-[12px] font-semibold text-lark-subtext border-b border-lark-border bg-lark-canvas/60 flex items-center justify-between">
+              <span>Chọn mô hình AI</span>
+              <button type="button" (click)="showModelPopover.set(false)" class="text-lark-muted hover:text-lark-text">
+                <lucide-icon [img]="XIcon" class="w-3.5 h-3.5"></lucide-icon>
+              </button>
+            </div>
+
+            <div class="p-1.5 space-y-0.5">
+              <button
+                type="button"
+                (click)="selectModel(null)"
+                class="w-full text-left px-2.5 py-2 rounded-[6px] hover:bg-lark-rowHover flex items-center justify-between gap-2 text-[13px] transition-colors"
+                [ngClass]="!selectedModel() ? 'bg-lark-light/70 text-lark-primary font-medium' : 'text-lark-text'"
+              >
+                <div class="min-w-0">
+                  <div class="truncate">Tự động theo tác vụ (Auto)</div>
+                  <div class="text-[12px] text-lark-muted truncate">Tự chọn Chat / Agent model mặc định</div>
+                </div>
+                @if (!selectedModel()) {
+                  <lucide-icon [img]="CheckIcon" class="w-4 h-4 text-lark-primary shrink-0"></lucide-icon>
+                }
+              </button>
+
+              @if (availableModels().length > 0) {
+                <div class="my-1 border-t border-lark-border/70"></div>
+                @for (m of availableModels(); track m.providerId + ':' + m.modelName) {
+                  <button
+                    type="button"
+                    (click)="selectModel(m)"
+                    class="w-full text-left px-2.5 py-2 rounded-[6px] hover:bg-lark-rowHover flex items-center justify-between gap-2 text-[13px] transition-colors"
+                    [ngClass]="isModelSelected(m) ? 'bg-lark-light/70 text-lark-primary font-medium' : 'text-lark-text'"
+                  >
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5">
+                        <span class="truncate font-mono text-[12px]">{{ m.modelName }}</span>
+                        <span class="px-1.5 py-0.2 rounded bg-lark-canvas border border-lark-border text-[12px] text-lark-subtext shrink-0">{{ m.tag }}</span>
+                      </div>
+                      <div class="text-[12px] text-lark-muted truncate">{{ m.providerName }} · {{ m.providerType }}</div>
+                    </div>
+                    @if (isModelSelected(m)) {
+                      <lucide-icon [img]="CheckIcon" class="w-4 h-4 text-lark-primary shrink-0"></lucide-icon>
+                    }
+                  </button>
+                }
+              } @else {
+                <div class="px-2.5 py-3 text-[12px] text-lark-muted text-center">
+                  Chưa có model nào được cấu hình trong Quản trị AI.
+                </div>
+              }
+            </div>
+          </div>
+        }
+
         @if (readOnly) {
-          <div class="rounded-[10px] border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-center text-[12.5px] text-amber-800">
+          <div class="rounded-[12px] border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-center text-[13px] text-amber-800">
             Chế độ chỉ xem lịch sử hội thoại của nhân viên khác (không thể gửi tin nhắn vào hội thoại này).
           </div>
         } @else {
         <div
-          class="rounded-[12px] border border-[#DEE0E3] focus-within:border-[#3370FF] transition-colors bg-white overflow-hidden"
+          class="rounded-[16px] border border-lark-border focus-within:border-lark-primary shadow-sm focus-within:shadow-md transition-all bg-lark-canvas/35 focus-within:bg-lark-surface overflow-hidden"
         >
           <!-- Tier 1: Image preview + Mention chips + Textarea -->
           @if (imagePreview() || mentionedEmployees().length > 0) {
@@ -336,7 +405,7 @@ const ALL_SKILLS: AiSkillDef[] = [
                   <button
                     type="button"
                     (click)="imagePreview.set(null)"
-                    class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-lark-danger text-white flex items-center justify-center text-[10px]"
+                    class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-lark-danger text-white flex items-center justify-center text-[12px]"
                   >
                     <lucide-icon [img]="XIcon" class="w-3 h-3"></lucide-icon>
                   </button>
@@ -360,7 +429,7 @@ const ALL_SKILLS: AiSkillDef[] = [
             (keydown)="onKeyDown($event)"
             rows="2"
             placeholder="Hỏi AI về phép, lương, quy chế hoặc gõ / để dùng kỹ năng..."
-            class="w-full px-3.5 pt-2.5 pb-1.5 text-[13.5px] text-lark-text placeholder:text-lark-muted resize-none focus:outline-none border-0 max-h-36"
+            class="lark-search-input w-full px-4 pt-3 pb-1.5 text-[14px] text-lark-text placeholder:text-lark-muted bg-transparent resize-none focus:outline-none border-0 max-h-36"
           ></textarea>
 
           <!-- Tier 2: Action Bar -->
@@ -384,9 +453,15 @@ const ALL_SKILLS: AiSkillDef[] = [
             </div>
 
             <div class="flex items-center gap-1.5">
-              <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-lark-canvas text-[11px] font-medium text-lark-subtext">
-                {{ activeModelBadge() }}
-              </span>
+              <button
+                type="button"
+                (click)="toggleModelPopover()"
+                class="inline-flex items-center gap-1 px-2.5 h-[28px] rounded-[6px] bg-lark-canvas hover:bg-lark-rowHover border border-lark-border/80 hover:border-lark-primary/50 text-[12px] font-medium text-lark-subtext hover:text-lark-text transition-colors max-w-[230px]"
+                title="Bấm để chuyển mô hình AI"
+              >
+                <span class="truncate">{{ activeModelBadge() }}</span>
+                <lucide-icon [img]="ChevronDownIcon" class="w-3.5 h-3.5 shrink-0 text-lark-muted"></lucide-icon>
+              </button>
 
               <button
                 type="button"
@@ -398,19 +473,34 @@ const ALL_SKILLS: AiSkillDef[] = [
                 <lucide-icon [img]="listening() ? MicOffIcon : MicIcon" class="w-4 h-4"></lucide-icon>
               </button>
 
-              <button
-                type="button"
-                [disabled]="streaming() || (!inputText.trim() && !imagePreview())"
-                (click)="sendMessage()"
-                class="h-[28px] px-3 rounded-[6px] bg-lark-primary hover:bg-lark-hover disabled:opacity-40 text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
-              >
-                <lucide-icon [img]="SendIcon" class="w-3.5 h-3.5"></lucide-icon>
-                Gửi
-              </button>
+              @if (streaming()) {
+                <button
+                  type="button"
+                  data-testid="ai-stop-btn"
+                  (click)="stopStreaming()"
+                  class="h-[28px] px-3 rounded-[6px] bg-lark-dangerBg hover:bg-lark-danger text-lark-danger hover:text-white border border-lark-danger/30 text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
+                  title="Dừng phản hồi AI"
+                >
+                  <lucide-icon [img]="StopIcon" class="w-3 h-3 fill-current"></lucide-icon>
+                  Dừng
+                </button>
+              } @else {
+                <button
+                  type="button"
+                  data-testid="ai-send-btn"
+                  [disabled]="!inputText.trim() && !imagePreview()"
+                  (click)="sendMessage()"
+                  class="h-[28px] px-3 rounded-[6px] bg-lark-primary hover:bg-lark-hover disabled:opacity-40 text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
+                >
+                  <lucide-icon [img]="SendIcon" class="w-3.5 h-3.5"></lucide-icon>
+                  Gửi
+                </button>
+              }
             </div>
           </div>
         </div>
         }
+        </div>
       </div>
     </div>
   `
@@ -429,6 +519,7 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
 
   @Input() conversationId: number | null = null;
   @Input() readOnly = false;
+  @Input() centered = false;
   @Output() conversationCreated = new EventEmitter<number>();
 
   @ViewChild('scrollContainer') scrollContainer?: ElementRef<HTMLDivElement>;
@@ -445,12 +536,15 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
   readonly WrenchIcon = Wrench;
   readonly LoaderIcon = Loader2;
   readonly XIcon = X;
+  readonly CheckIcon = Check;
+  readonly StopIcon = Square;
 
   readonly messages = signal<AiMessageItem[]>([]);
   readonly streaming = signal(false);
   readonly streamingContent = signal('');
   readonly activeThinkingLabel = signal('Đang suy nghĩ...');
   readonly actingMsgId = signal<number | null>(null);
+  readonly copiedMsgId = signal<number | null>(null);
   readonly expandedThinking = signal<Set<number>>(new Set());
 
   readonly imagePreview = signal<string | null>(null);
@@ -461,12 +555,17 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
   readonly skillQuery = signal('');
   readonly enabledSkills = signal<string[] | null>(null);
   readonly activeModelInfo = signal<AiActiveModelInfo | null>(null);
+  readonly showModelPopover = signal(false);
+  readonly selectedModel = signal<AiSelectableModel | null>(null);
+  readonly availableModels = computed(() => this.activeModelInfo()?.availableModels ?? []);
   readonly listening = signal(false);
 
   inputText = '';
   executionMode: 'Agent' | 'Chat' = 'Agent';
   selectedSkillCode: string | null = null;
   private speechRec: unknown = null;
+  private abortController: AbortController | null = null;
+  private copyResetTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly visibleSkills = computed(() => {
     const enabled = this.enabledSkills();
@@ -485,6 +584,10 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
   });
 
   activeModelBadge(): string {
+    const picked = this.selectedModel();
+    if (picked) {
+      return `${picked.providerName} · ${picked.modelName}`;
+    }
     const info = this.activeModelInfo();
     const isAgent = !!this.imagePreview() || this.executionMode === 'Agent' || this.selectedSkillCode === 'soat-luong' || this.selectedSkillCode === 'hoan-ung';
     if (!info) return isAgent ? 'Chế độ tác vụ' : 'Chế độ hỏi đáp';
@@ -493,10 +596,45 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
     return `${info.providerName} · ${model}`;
   }
 
+  toggleModelPopover(): void {
+    this.showMentionPopover.set(false);
+    this.showSkillPopover.set(false);
+    this.showModelPopover.update((v) => !v);
+  }
+
+  selectModel(model: AiSelectableModel | null): void {
+    this.selectedModel.set(model);
+    this.showModelPopover.set(false);
+    try {
+      if (model) {
+        localStorage.setItem('qtnshrm_ai_selected_model', JSON.stringify({ providerId: model.providerId, modelName: model.modelName }));
+      } else {
+        localStorage.removeItem('qtnshrm_ai_selected_model');
+      }
+    } catch { /* ignore storage errors */ }
+  }
+
+  isModelSelected(model: AiSelectableModel): boolean {
+    const cur = this.selectedModel();
+    return !!cur && cur.providerId === model.providerId && cur.modelName === model.modelName;
+  }
+
   ngOnInit(): void {
     this.aiService.getActiveModelInfo().subscribe({
       next: (r) => {
-        if (r.success && r.data) this.activeModelInfo.set(r.data);
+        if (r.success && r.data) {
+          this.activeModelInfo.set(r.data);
+          try {
+            const savedRaw = localStorage.getItem('qtnshrm_ai_selected_model');
+            if (savedRaw && r.data.availableModels?.length) {
+              const saved = JSON.parse(savedRaw) as { providerId?: string; modelName?: string };
+              const matched = r.data.availableModels.find(
+                (m) => m.providerId === saved.providerId && m.modelName === saved.modelName
+              );
+              if (matched) this.selectedModel.set(matched);
+            }
+          } catch { /* ignore */ }
+        }
       },
       error: () => { /* ignore */ }
     });
@@ -662,6 +800,7 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
     this.selectedSkillCode = null;
     this.showMentionPopover.set(false);
     this.showSkillPopover.set(false);
+    this.showModelPopover.set(false);
 
     this.streaming.set(true);
     this.streamingContent.set('');
@@ -670,6 +809,8 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
     const steps: AiThinkingStep[] = [];
     let pendingCard: AiActionCard | null = null;
     let finished = false;
+    const pickedModel = this.selectedModel();
+    this.abortController = new AbortController();
 
     try {
       await this.aiService.streamChat(
@@ -679,7 +820,9 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
           mentionedEmployeeIds: mentionIds,
           skillCode: skill,
           mode: this.executionMode,
-          imageBase64: img
+          imageBase64: img,
+          providerId: pickedModel?.providerId ?? null,
+          modelName: pickedModel?.modelName ?? null
         },
         {
           onStatus: (d) => {
@@ -724,18 +867,44 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
             this.streamingContent.set('');
             this.toastService.show('Lỗi Trợ lý AI', errMsg, 'danger');
           }
-        }
+        },
+        this.abortController.signal
       );
     } catch (err: unknown) {
-      if (!finished) {
+      const isAbort = (err instanceof DOMException && err.name === 'AbortError')
+        || (typeof err === 'object' && err !== null && (err as { name?: string }).name === 'AbortError');
+      if (!finished && !isAbort) {
         const msg = err instanceof Error ? err.message : 'Không nhận được phản hồi từ AI.';
         this.toastService.show('Lỗi Trợ lý AI', msg, 'danger');
       }
     } finally {
+      this.abortController = null;
       if (this.streaming()) {
         this.streaming.set(false);
         this.streamingContent.set('');
       }
+    }
+  }
+
+  stopStreaming(): void {
+    if (!this.streaming()) return;
+    const partial = this.streamingContent().trim();
+    this.abortController?.abort();
+    this.abortController = null;
+    this.streaming.set(false);
+    this.streamingContent.set('');
+    if (partial) {
+      this.messages.update((list) => [
+        ...list,
+        {
+          id: Date.now(),
+          conversationId: this.conversationId || 0,
+          role: 'assistant',
+          content: `${partial}\n\n_(Đã dừng theo yêu cầu)_`,
+          createdAt: new Date().toISOString()
+        }
+      ]);
+      this.scrollToBottom();
     }
   }
 
@@ -794,7 +963,8 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
 
   formatMessageTime(iso?: string | null): string {
     if (!iso) return '';
-    const d = new Date(iso);
+    const normalized = /[zZ]$|[+-]\d{2}:\d{2}$/.test(iso) ? iso : `${iso}Z`;
+    const d = new Date(normalized);
     if (isNaN(d.getTime())) return '';
     return d.toLocaleString('vi-VN', {
       hour: '2-digit',
@@ -804,8 +974,13 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
     });
   }
 
-  copyText(text: string): void {
+  copyText(text: string, msgId?: number): void {
     navigator.clipboard?.writeText(text);
+    if (msgId != null) {
+      this.copiedMsgId.set(msgId);
+      if (this.copyResetTimer) clearTimeout(this.copyResetTimer);
+      this.copyResetTimer = setTimeout(() => this.copiedMsgId.set(null), 2000);
+    }
     this.toastService.show('Đã sao chép', 'Nội dung đã được sao chép.', 'info');
   }
 

@@ -19,7 +19,7 @@ import { isTopOverlay, trackOverlay } from '../utils/overlay-stack';
               @if (subtitle) {
                 <div class="text-[12px] text-lark-muted">{{ subtitle }}</div>
               }
-              <h2 class="text-[15px] font-semibold text-lark-text">{{ title }}</h2>
+              <h2 class="text-[16px] font-semibold text-lark-text">{{ title }}</h2>
             </div>
             <button
               type="button"

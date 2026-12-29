@@ -46,6 +46,13 @@ public class ApprovalsController : ControllerBase
         return Ok(ApiResponse<PreviewApprovalFlowResponse>.Ok(data));
     }
 
+    [HttpPost("simulate-flow")]
+    [RequirePermission(Permissions.SystemRolesManage)]
+    public async Task<ActionResult<ApiResponse<PreviewApprovalFlowResponse>>> SimulateFlow(
+        [FromBody] SimulateApprovalFlowRequest request,
+        CancellationToken cancellationToken)
+        => Ok(ApiResponse<PreviewApprovalFlowResponse>.Ok(await _approvalService.SimulateFlowAsync(request, cancellationToken)));
+
     [HttpPost("upload")]
     [RequirePermission(Permissions.ApprovalsSubmit)]
     [RequestSizeLimit(10 * 1024 * 1024)]
@@ -161,7 +168,8 @@ public class ApprovalsController : ControllerBase
         [FromBody] ApprovalActionRequest? request,
         CancellationToken cancellationToken)
     {
-        var updated = await _approvalService.ApproveAsync(id, request?.Comment, cancellationToken);
+        var updated = await _approvalService.ApproveAsync(id, request?.Comment, cancellationToken,
+            new ApprovedAttendanceTimes(request?.ApprovedCheckIn, request?.ApprovedCheckOut));
         return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Phê duyệt đơn thành công."));
     }
 
@@ -195,7 +203,8 @@ public class ApprovalsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _approvalService.CancelAsync(id, request?.Comment, cancellationToken);
-        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã hủy đơn thành công."));
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated,
+            updated.RevokeStatus == "PendingRevoke" ? "Đã gửi yêu cầu hủy đơn, vui lòng chờ người duyệt xác nhận." : "Đã hủy đơn thành công."));
     }
 
     [HttpPost("{id:int}/remind")]

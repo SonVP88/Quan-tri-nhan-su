@@ -224,6 +224,11 @@ BEGIN
         CreatedAt DATETIME2 NOT NULL DEFAULT GETUTCDATE()
     );
 END
+
+IF COL_LENGTH('dbo.PayrollAdjustments', 'SourcePayslipId') IS NULL
+    ALTER TABLE dbo.PayrollAdjustments ADD SourcePayslipId INT NULL;
+IF COL_LENGTH('dbo.PayrollAdjustments', 'AppliedPeriodId') IS NULL
+    ALTER TABLE dbo.PayrollAdjustments ADD AppliedPeriodId INT NULL;
 ", ct);
 
         await SeedHistory.RunOnceAsync(_db, "TaxPolicies", () => SeedDefaultPoliciesAsync(ct), ct);

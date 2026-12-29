@@ -77,6 +77,7 @@ public record HrFinalizeProbationRequest(
     decimal? FinalBaseSalary = null,
     decimal? FinalInsuranceSalary = null,
     string? HrNote = null,
-    DateOnly? OfficialEffectiveDate = null
+    DateOnly? OfficialEffectiveDate = null,
+    DateOnly? LastWorkingDate = null // chỉ dùng khi kết quả Không đạt
 );
 

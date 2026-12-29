@@ -7,7 +7,7 @@ import { TranslateService } from '@ngx-translate/core';
   standalone: true,
   template: `
     @if (errorMessage(); as msg) {
-      <p class="mt-1 text-[11.5px] text-red-500 leading-tight">{{ msg }}</p>
+      <p class="mt-1 text-[12px] text-red-500 leading-tight">{{ msg }}</p>
     }
   `
 })

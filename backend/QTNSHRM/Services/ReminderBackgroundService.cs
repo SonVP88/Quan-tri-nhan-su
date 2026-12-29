@@ -277,9 +277,8 @@ public class ReminderBackgroundService : BackgroundService
         }
 
         // 2. Nhắc đánh giá trước khi hết thử việc theo số ngày cấu hình, tiếp tục nhắc đến 5 ngày sau hạn
-        var probationEmployees = await dbContext.Employees
+        var probationEmployees = await ProbationPolicy.AwaitingDecision(dbContext)
             .AsNoTracking()
-            .Where(e => e.Status == "Probation")
             .ToListAsync(cancellationToken);
         var probationEnds = await ProbationPolicy.GetEndDatesAsync(dbContext, autoRules, probationEmployees, cancellationToken);
         var probationAlertDays = Math.Max(1, autoRules.ProbationReviewAlertDaysBefore);
@@ -321,11 +320,10 @@ public class ReminderBackgroundService : BackgroundService
         }
 
         // 3. Auto-create ProbationReviews for Probation employees when the configured alert window opens
-        var allProbationEmps = await dbContext.Employees
+        var allProbationEmps = await ProbationPolicy.AwaitingDecision(dbContext)
             .AsNoTracking()
             .Include(e => e.Department)
             .Include(e => e.User)
-            .Where(e => e.Status == "Probation")
             .ToListAsync(cancellationToken);
 
         foreach (var emp in allProbationEmps)

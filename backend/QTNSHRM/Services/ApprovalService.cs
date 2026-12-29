@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -16,7 +17,7 @@ public interface IApprovalService
     Task<ApprovalCenterResponse> GetApprovalCenterAsync(CancellationToken cancellationToken = default);
     Task<ApprovalRequestDto> GetByIdAsync(int id, CancellationToken cancellationToken = default);
     Task<ApprovalRequestDto> CreateAsync(CreateApprovalRequestDto request, CancellationToken cancellationToken = default);
-    Task<ApprovalRequestDto> ApproveAsync(int id, string? comment, CancellationToken cancellationToken = default);
+    Task<ApprovalRequestDto> ApproveAsync(int id, string? comment, CancellationToken cancellationToken = default, ApprovedAttendanceTimes? approvedAttendance = null);
     Task<ApprovalRequestDto> RejectAsync(int id, string? comment, CancellationToken cancellationToken = default);
     Task<ApprovalRequestDto> WithdrawAsync(int id, string? reason, CancellationToken cancellationToken = default);
     Task<ApprovalRequestDto> CancelAsync(int id, string? reason, CancellationToken cancellationToken = default);
@@ -30,6 +31,7 @@ public interface IApprovalService
     Task<IReadOnlyList<ApproverCandidateDto>> GetApproverCandidatesAsync(CancellationToken cancellationToken = default);
     Task<BatchApprovalActionResponse> BatchActionAsync(BatchApprovalActionRequest request, CancellationToken cancellationToken = default);
     Task<PreviewApprovalFlowResponse> PreviewFlowAsync(PreviewApprovalFlowRequest request, CancellationToken cancellationToken = default);
+    Task<PreviewApprovalFlowResponse> SimulateFlowAsync(SimulateApprovalFlowRequest request, CancellationToken cancellationToken = default);
     Task<ApprovalRequestDto> MarkPaidAsync(int id, MarkPaidRequest request, CancellationToken cancellationToken = default);
     Task<int> RemindAsync(int id, CancellationToken cancellationToken = default);
     Task<int> EscalateOverdueApprovalsAsync(CancellationToken cancellationToken = default);
@@ -119,7 +121,12 @@ public class ApprovalService : IApprovalService
             MyRequests: myRequests,
             PendingMyApproval: pendingMyApproval,
             ProcessedByMe: processedByMe,
-            WaitingPayment: waitingPayment
+            WaitingPayment: waitingPayment,
+            PendingRevokes: allRequests
+                .Where(r => r.RevokeStatus == "PendingRevoke" && r.RequesterId != empId &&
+                            (_currentUser.IsHr() || r.Steps.Any(s => s.ApproverId == empId)))
+                .Select(r => MapDto(r, ccUserLookup))
+                .ToList()
         );
     }
 
@@ -624,12 +631,8 @@ public class ApprovalService : IApprovalService
 
                 await EnsureRangeNotInLockedPayrollAsync(request.WorkDate.Value, request.WorkDate.Value, cancellationToken);
 
-                payloadJson = JsonSerializer.Serialize(new
-                {
-                    workDate = request.WorkDate.Value.ToString("yyyy-MM-dd"),
-                    checkInTime = request.StartTime,
-                    checkOutTime = request.EndTime
-                });
+                payloadJson = await BuildAttendanceFixPayloadAsync(
+                    requester, request.WorkDate.Value, request.StartTime, request.EndTime, cancellationToken);
                 break;
 
             case "WFH":
@@ -901,7 +904,7 @@ public class ApprovalService : IApprovalService
         return await GetByIdAsync(entity.Id, cancellationToken);
     }
 
-    public async Task<ApprovalRequestDto> ApproveAsync(int id, string? comment, CancellationToken cancellationToken = default)
+    public async Task<ApprovalRequestDto> ApproveAsync(int id, string? comment, CancellationToken cancellationToken = default, ApprovedAttendanceTimes? approvedAttendance = null)
     {
         await using var tx = _dbContext.Database.IsRelational() && _dbContext.Database.CurrentTransaction is null
             ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
@@ -936,8 +939,10 @@ public class ApprovalService : IApprovalService
 
         await EnsureRequestDatesNotInLockedPayrollAsync(request, cancellationToken);
 
+        var decisionNote = IsAttendanceFix(request) ? ApplyApprovedAttendanceTimes(request, approvedAttendance) : null;
+
         currentStep.Status = "Approved";
-        currentStep.Comment = comment?.Trim();
+        currentStep.Comment = JoinComment(decisionNote, comment);
         currentStep.ActionAt = DateTime.UtcNow;
 
         // Nếu bước hiện tại có nhiều người duyệt song song, chờ tất cả duyệt xong mới đi tiếp.
@@ -988,13 +993,21 @@ public class ApprovalService : IApprovalService
                 request.CompletedAt = DateTime.UtcNow;
                 request.UpdatedAt = DateTime.UtcNow;
 
-                await ExecutePostApprovalHookAsync(request, cancellationToken);
+                try
+                {
+                    await ExecutePostApprovalHookAsync(request, cancellationToken);
+                }
+                catch (KeyNotFoundException)
+                {
+                    throw new BusinessValidationException("payload",
+                        "Đơn này thiếu thông tin bắt buộc nên chưa duyệt được. Vui lòng từ chối và đề nghị người gửi tạo lại đơn.");
+                }
                 await _dbContext.SaveChangesAsync(cancellationToken);
 
                 await CreateNotificationForEmployeeAsync(
                     request.RequesterId,
                     "Đơn đã được phê duyệt",
-                    $"Đơn '{request.Title}' của bạn đã được phê duyệt hoàn tất.",
+                    $"Đơn '{request.Title}' của bạn đã được phê duyệt hoàn tất.{DescribeApprovedAttendance(request)}",
                     "Approval",
                     request.Id,
                     "/approvals",
@@ -1178,93 +1191,164 @@ public class ApprovalService : IApprovalService
         if (request.Status == "Pending")
             return await WithdrawAsync(id, reason, cancellationToken);
 
+        // Đơn đã duyệt đã ảnh hưởng tới công, phép, hồ sơ nên người gửi chỉ được xin hủy, người duyệt quyết định.
+        if (request.RequesterId == empId)
+            return await RequestRevokeAsync(id, reason ?? "", cancellationToken);
+
         if (request.Status != "Approved")
             throw new AppException("Chỉ có thể hủy đơn đã được phê duyệt.");
 
+        await using var tx = _dbContext.Database.IsRelational()
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        EnsureCanUndo(request);
         await EnsureRequestDatesNotInLockedPayrollAsync(request, cancellationToken);
-
-        if (request.RequestType is "Leave" or "LEAVE")
-        {
-            using var doc = JsonDocument.Parse(request.PayloadJson);
-            var root = doc.RootElement;
-            if (root.TryGetProperty("leaveTypeId", out var ltEl) &&
-                root.TryGetProperty("totalDays", out var daysEl) &&
-                root.TryGetProperty("startDate", out var startEl) &&
-                root.TryGetProperty("endDate", out var endEl))
-            {
-                var leaveTypeId = ltEl.GetInt32();
-                var totalDays = daysEl.GetDecimal();
-                var startDate = DateOnly.Parse(startEl.GetString()!);
-                var endDate = DateOnly.Parse(endEl.GetString()!);
-
-                await EnsureRangeNotInLockedPayrollAsync(startDate, endDate, cancellationToken);
-
-                var balance = await _dbContext.LeaveBalances.FirstOrDefaultAsync(lb =>
-                    lb.EmployeeId == request.RequesterId && lb.LeaveTypeId == leaveTypeId && lb.Year == startDate.Year, cancellationToken);
-                if (balance is not null)
-                {
-                    balance.UsedDays = Math.Max(0m, balance.UsedDays - totalDays);
-                    balance.UpdatedAt = DateTime.UtcNow;
-                }
-
-                var leaveLogs = await _dbContext.AttendanceLogs
-                    .Where(a => a.EmployeeId == request.RequesterId &&
-                                a.WorkDate >= startDate && a.WorkDate <= endDate &&
-                                a.Status == "OnLeave")
-                    .ToListAsync(cancellationToken);
-                _dbContext.AttendanceLogs.RemoveRange(leaveLogs);
-            }
-        }
-        else if (request.RequestType is "OT" or "OVERTIME")
-        {
-            using var doc = JsonDocument.Parse(request.PayloadJson);
-            var root = doc.RootElement;
-            if (root.TryGetProperty("workDate", out var wdEl) && root.TryGetProperty("otHours", out var otEl))
-            {
-                var workDate = DateOnly.Parse(wdEl.GetString()!);
-                var otHours = otEl.GetDecimal();
-                await EnsureRangeNotInLockedPayrollAsync(workDate, workDate, cancellationToken);
-
-                var compType = root.TryGetProperty("compensationType", out var ctEl) ? ctEl.GetString() : "Paid";
-                if (string.Equals(compType, "CompOff", StringComparison.OrdinalIgnoreCase))
-                {
-                    var compDays = Math.Round(otHours / 8m, 2, MidpointRounding.AwayFromZero);
-                    var compTypeEntity = await _dbContext.LeaveTypes
-                        .AsNoTracking()
-                        .FirstOrDefaultAsync(lt => lt.LeaveTypeCode == "COMP_OFF", cancellationToken);
-                    if (compTypeEntity is not null)
-                    {
-                        var bal = await _dbContext.LeaveBalances.FirstOrDefaultAsync(
-                            lb => lb.EmployeeId == request.RequesterId && lb.LeaveTypeId == compTypeEntity.Id && lb.Year == workDate.Year,
-                            cancellationToken);
-                        if (bal is not null)
-                        {
-                            bal.TotalDays = Math.Max(0m, bal.TotalDays - compDays);
-                            bal.UpdatedAt = DateTime.UtcNow;
-                        }
-                    }
-                }
-                else
-                {
-                    var log = await _dbContext.AttendanceLogs
-                        .FirstOrDefaultAsync(a => a.EmployeeId == request.RequesterId && a.WorkDate == workDate, cancellationToken);
-                    if (log is not null && !await IsGroupOvertimeAutoAppliedAsync(request.RequesterId, cancellationToken))
-                    {
-                        log.OvertimeHours = Math.Max(0m, log.OvertimeHours - otHours);
-                        log.UpdatedAt = DateTime.UtcNow;
-                    }
-                }
-            }
-        }
+        await UndoApprovedEffectsAsync(request, cancellationToken);
 
         request.Status = "Cancelled";
+        if (request.RevokeStatus == "PendingRevoke") request.RevokeStatus = "Revoked";
         request.CompletedAt = DateTime.UtcNow;
         request.UpdatedAt = DateTime.UtcNow;
         if (!string.IsNullOrWhiteSpace(reason))
             request.Reason = $"{request.Reason} [Đã hủy: {reason.Trim()}]";
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (tx is not null) await tx.CommitAsync(cancellationToken);
         return await GetByIdAsync(request.Id, cancellationToken);
+    }
+
+    private static void EnsureCanUndo(ApprovalRequest request)
+    {
+        if (request.PaymentStatus == "Paid")
+            throw new AppException("Khoản này đã chi tiền nên không thể hủy đơn. Vui lòng liên hệ kế toán để thu hồi.");
+        if (request.RequestType is "ProfileUpdate" or "EMPLOYEE_PROFILE_UPDATE")
+            throw new AppException("Thông tin đã được cập nhật vào hồ sơ. Vui lòng gửi yêu cầu cập nhật mới nếu cần đổi lại.");
+    }
+
+    /// <summary>Trả lại mọi thay đổi mà việc duyệt đơn đã gây ra. Trả về số ngày phép được hoàn.</summary>
+    private async Task<decimal> UndoApprovedEffectsAsync(ApprovalRequest request, CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        var root = JsonNode.Parse(request.PayloadJson);
+        DateOnly? Date(string key) => DateOnly.TryParse(root?[key]?.ToString(), out var d) ? d : null;
+        var restored = 0m;
+
+        if (request.PaymentStatus == "Unpaid") request.PaymentStatus = "None";
+
+        switch (request.RequestType)
+        {
+            case "Resignation" when _hrAutomation is not null:
+                await _hrAutomation.CancelResignationAsync(request, _currentUser.UserId, cancellationToken);
+                break;
+
+            case "AttendanceFix":
+            case "ATTENDANCE_EXPLANATION":
+                await RestoreAttendanceBeforeFixAsync(request, cancellationToken);
+                break;
+
+            case "Leave":
+            case "LEAVE":
+            {
+                if (Date("startDate") is not { } start || Date("endDate") is not { } end ||
+                    root?["leaveTypeId"] is null || root["totalDays"] is null) break;
+                var leaveTypeId = root["leaveTypeId"]!.GetValue<int>();
+                var totalDays = root["totalDays"]!.GetValue<decimal>();
+                var balance = await _dbContext.LeaveBalances.FirstOrDefaultAsync(lb =>
+                    lb.EmployeeId == request.RequesterId && lb.LeaveTypeId == leaveTypeId && lb.Year == start.Year, cancellationToken);
+                if (balance is not null)
+                {
+                    balance.UsedDays = Math.Max(0m, balance.UsedDays - totalDays);
+                    balance.UpdatedAt = now;
+                    restored = totalDays;
+                    AddLedger(balance, "Restored", totalDays, $"Hoàn {totalDays:0.##} ngày phép do hủy đơn #{request.RequestCode}");
+                }
+                await RemoveApprovedDaysAsync(request, start, end, "OnLeave", cancellationToken);
+                break;
+            }
+
+            case "WFH":
+            case "BusinessTrip":
+            case "BUSINESS_TRIP":
+            {
+                if (Date("startDate") is { } start && Date("endDate") is { } end)
+                    await RemoveApprovedDaysAsync(request, start, end, request.RequestType == "WFH" ? "WFH" : null, cancellationToken);
+                break;
+            }
+
+            case "OT":
+            case "OVERTIME":
+            {
+                if (Date("workDate") is not { } workDate || root?["otHours"] is null) break;
+                var otHours = root["otHours"]!.GetValue<decimal>();
+                if (string.Equals(root["compensationType"]?.ToString(), "CompOff", StringComparison.OrdinalIgnoreCase))
+                {
+                    var compDays = Math.Round(otHours / 8m, 2, MidpointRounding.AwayFromZero);
+                    var balance = await _dbContext.LeaveBalances.FirstOrDefaultAsync(lb =>
+                        lb.EmployeeId == request.RequesterId && lb.LeaveType.LeaveTypeCode == "COMP_OFF" && lb.Year == workDate.Year, cancellationToken);
+                    if (balance is null) break;
+                    if (balance.TotalDays + balance.CarriedOverDays - balance.UsedDays - balance.PendingDays < compDays)
+                        throw new AppException("Ngày nghỉ bù từ đơn này đã được dùng hoặc đang xin nghỉ, không thể hủy đơn.");
+                    balance.TotalDays -= compDays;
+                    balance.UpdatedAt = now;
+                    AddLedger(balance, "Adjustment", -compDays, $"Thu lại nghỉ bù do hủy đơn #{request.RequestCode}");
+                    break;
+                }
+                var log = await _dbContext.AttendanceLogs.FirstOrDefaultAsync(
+                    a => a.EmployeeId == request.RequesterId && a.WorkDate == workDate, cancellationToken);
+                if (log is null) break;
+                if (log.CheckInTime is null && log.Status == "Present" && log.Notes?.Contains(request.RequestCode) == true)
+                    _dbContext.AttendanceLogs.Remove(log);
+                else if (!await IsGroupOvertimeAutoAppliedAsync(request.RequesterId, cancellationToken))
+                {
+                    log.OvertimeHours = Math.Max(0m, log.OvertimeHours - otHours);
+                    log.UpdatedAt = now;
+                }
+                break;
+            }
+        }
+        return restored;
+
+        void AddLedger(LeaveBalance balance, string type, decimal delta, string note) =>
+            _dbContext.LeaveLedgers.Add(new LeaveLedger
+            {
+                EmployeeId = balance.EmployeeId,
+                LeaveTypeId = balance.LeaveTypeId,
+                Year = balance.Year,
+                TransactionType = type,
+                DeltaDays = delta,
+                BalanceAfter = balance.TotalDays + balance.CarriedOverDays - balance.UsedDays - balance.PendingDays,
+                ReferenceType = "ApprovalRequest",
+                ReferenceId = request.Id,
+                Note = note,
+                CreatedByUserId = _currentUser.UserId,
+                CreatedAt = now
+            });
+    }
+
+    /// <summary>Bỏ các ngày công do đơn tạo ra; ngày có chấm công thật thì tính lại theo giờ đã chấm.</summary>
+    private async Task RemoveApprovedDaysAsync(ApprovalRequest request, DateOnly start, DateOnly end, string? status, CancellationToken cancellationToken)
+    {
+        var code = request.RequestCode;
+        var logs = await _dbContext.AttendanceLogs.Include(a => a.WorkShift)
+            .Where(a => a.EmployeeId == request.RequesterId && a.WorkDate >= start && a.WorkDate <= end &&
+                        (a.Status == status || (a.Notes != null && a.Notes.Contains(code))))
+            .ToListAsync(cancellationToken);
+        foreach (var log in logs)
+        {
+            if (log.CheckInTime is not { } checkIn)
+            {
+                _dbContext.AttendanceLogs.Remove(log);
+                continue;
+            }
+            var (expectedStart, expectedEnd) = await GetExpectedHoursAsync(log.EmployeeId, log.WorkShift, log.WorkDate, cancellationToken, request.Id);
+            log.LateMinutes = checkIn > expectedStart.AddMinutes(log.WorkShift.GraceMinutes)
+                ? (int)Math.Ceiling((checkIn - expectedStart).TotalMinutes) : 0;
+            log.EarlyLeaveMins = log.CheckOutTime < expectedEnd ? (int)Math.Ceiling((expectedEnd - log.CheckOutTime.Value).TotalMinutes) : 0;
+            log.WorkHours = log.CheckOutTime is { } checkOut ? CalculateFixWorkHours(checkIn, checkOut, log.WorkShift) : 0m;
+            log.Status = log.LateMinutes > 0 ? "Late" : log.EarlyLeaveMins > 0 ? "EarlyLeave" : "Present";
+            if (log.Notes?.Contains(code) == true) log.Notes = null;
+            log.UpdatedAt = DateTime.UtcNow;
+        }
     }
 
     private async Task EnsureRangeNotInLockedPayrollAsync(DateOnly startDate, DateOnly endDate, CancellationToken cancellationToken)
@@ -1318,6 +1402,7 @@ public class ApprovalService : IApprovalService
             throw new AppException("Chỉ có thể xin hủy đối với đơn đã được phê duyệt.");
         if (request.RevokeStatus is "PendingRevoke" or "Revoked")
             throw new AppException(_localizer?.Get("Approval.AlreadyRevokedOrCancelled") ?? "Đơn này đã được gửi yêu cầu hủy hoặc đã hủy trước đó.");
+        EnsureCanUndo(request);
 
         try
         {
@@ -1334,20 +1419,17 @@ public class ApprovalService : IApprovalService
         request.UpdatedAt = DateTime.UtcNow;
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        var lastApproverEmpId = request.Steps.OrderByDescending(s => s.StepOrder).Select(s => (int?)s.ApproverId).FirstOrDefault();
-        var targetUserIds = new List<int>();
-        if (lastApproverEmpId.HasValue)
-        {
-            var mgrUid = await _dbContext.Users.AsNoTracking()
-                .Where(u => u.EmployeeId == lastApproverEmpId.Value && u.IsActive)
-                .Select(u => (int?)u.Id)
-                .FirstOrDefaultAsync(cancellationToken);
-            if (mgrUid.HasValue) targetUserIds.Add(mgrUid.Value);
-        }
+        var approverEmpIds = request.Steps.Where(s => s.Status == "Approved" && s.ApproverId != empId)
+            .GroupBy(s => s.StepOrder).OrderByDescending(g => g.Key).FirstOrDefault()?
+            .Select(s => s.ApproverId).ToList() ?? new List<int>();
+        var targetUserIds = await _dbContext.Users.AsNoTracking()
+            .Where(u => u.EmployeeId != null && approverEmpIds.Contains(u.EmployeeId.Value) && u.IsActive)
+            .Select(u => u.Id)
+            .ToListAsync(cancellationToken);
         if (targetUserIds.Count == 0)
         {
             targetUserIds = await _dbContext.Users.AsNoTracking()
-                .Where(u => u.IsActive).InRole("HR")
+                .Where(u => u.IsActive && u.EmployeeId != empId).InRole("HR")
                 .Select(u => u.Id)
                 .ToListAsync(cancellationToken);
         }
@@ -1360,7 +1442,7 @@ public class ApprovalService : IApprovalService
                 $"{request.Requester.FullName} xin hủy đơn \"{request.Title}\". Lý do: {request.RevokeReason}",
                 "ApprovalRevoke",
                 request.Id,
-                "/approvals",
+                $"/approvals?requestId={request.Id}",
                 cancellationToken);
         }
 
@@ -1372,7 +1454,9 @@ public class ApprovalService : IApprovalService
         var userId = _currentUser.UserId ?? throw new UnauthorizedException();
         var empId = _currentUser.EmployeeId;
 
-        await using var tx = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var tx = _dbContext.Database.IsRelational()
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
 
         var request = await _dbContext.ApprovalRequests
             .Include(r => r.Requester)
@@ -1386,6 +1470,8 @@ public class ApprovalService : IApprovalService
 
         if (!isApprover && !isHrOrAdmin)
             throw new ForbiddenException(_localizer?.Get("Approval.ForbiddenRevoke") ?? "Bạn không có quyền xử lý yêu cầu hủy đơn này.");
+        if (request.RequesterId == empId)
+            throw new ForbiddenException("Bạn không thể tự duyệt yêu cầu hủy đơn của mình.");
         if (request.RevokeStatus != "PendingRevoke")
             throw new AppException(_localizer?.Get("Approval.NotPendingRevoke") ?? "Đơn này không ở trạng thái chờ duyệt hủy.");
 
@@ -1401,7 +1487,7 @@ public class ApprovalService : IApprovalService
         {
             request.RevokeStatus = "RevokeRejected";
             await _dbContext.SaveChangesAsync(cancellationToken);
-            await tx.CommitAsync(cancellationToken);
+            if (tx is not null) await tx.CommitAsync(cancellationToken);
 
             var reqUid = await _dbContext.Users.AsNoTracking()
                 .Where(u => u.EmployeeId == request.RequesterId && u.IsActive)
@@ -1415,7 +1501,7 @@ public class ApprovalService : IApprovalService
                     $"Yêu cầu hủy đơn \"{request.Title}\" đã bị từ chối. Ghi chú: {request.RevokeProcessorNote ?? "Không có"}",
                     "ApprovalRevoke",
                     request.Id,
-                    "/approvals",
+                    $"/approvals?requestId={request.Id}",
                     cancellationToken);
             }
             return await GetByIdAsync(request.Id, cancellationToken);
@@ -1430,57 +1516,10 @@ public class ApprovalService : IApprovalService
             throw new AppException("Bảng công tháng này đã chốt, không thể hủy đơn.", 400);
         }
 
-        if (request.RequestType == "Resignation" && _hrAutomation is not null)
-            await _hrAutomation.CancelResignationAsync(request, userId, cancellationToken);
-
+        EnsureCanUndo(request);
+        restoredLeaveDays = await UndoApprovedEffectsAsync(request, cancellationToken);
         request.RevokeStatus = "Revoked";
         request.Status = "Revoked";
-
-        if (request.RequestType is "Leave" or "LEAVE")
-        {
-            using var doc = JsonDocument.Parse(request.PayloadJson);
-            var root = doc.RootElement;
-            if (root.TryGetProperty("leaveTypeId", out var ltEl) &&
-                root.TryGetProperty("totalDays", out var daysEl) &&
-                root.TryGetProperty("startDate", out var startEl) &&
-                root.TryGetProperty("endDate", out var endEl))
-            {
-                var leaveTypeId = ltEl.GetInt32();
-                var totalDays = daysEl.GetDecimal();
-                var startDate = DateOnly.Parse(startEl.GetString()!);
-                var endDate = DateOnly.Parse(endEl.GetString()!);
-
-                var balance = await _dbContext.LeaveBalances.FirstOrDefaultAsync(lb =>
-                    lb.EmployeeId == request.RequesterId && lb.LeaveTypeId == leaveTypeId && lb.Year == startDate.Year, cancellationToken);
-                if (balance is not null)
-                {
-                    balance.UsedDays = Math.Max(0m, balance.UsedDays - totalDays);
-                    balance.UpdatedAt = now;
-                    restoredLeaveDays = totalDays;
-                    _dbContext.LeaveLedgers.Add(new LeaveLedger
-                    {
-                        EmployeeId = request.RequesterId,
-                        LeaveTypeId = leaveTypeId,
-                        Year = startDate.Year,
-                        TransactionType = "Restored",
-                        DeltaDays = totalDays,
-                        BalanceAfter = balance.TotalDays + balance.CarriedOverDays - balance.UsedDays - balance.PendingDays,
-                        ReferenceType = "ApprovalRequest",
-                        ReferenceId = request.Id,
-                        Note = $"Hoàn {totalDays:0.##} ngày phép do hủy đơn #{request.RequestCode}",
-                        CreatedByUserId = userId,
-                        CreatedAt = now
-                    });
-                }
-
-                var leaveLogs = await _dbContext.AttendanceLogs
-                    .Where(a => a.EmployeeId == request.RequesterId &&
-                                a.WorkDate >= startDate && a.WorkDate <= endDate &&
-                                a.Status == "OnLeave")
-                    .ToListAsync(cancellationToken);
-                _dbContext.AttendanceLogs.RemoveRange(leaveLogs);
-            }
-        }
 
         _dbContext.AuditLogs.Add(new AuditLog
         {
@@ -1494,7 +1533,7 @@ public class ApprovalService : IApprovalService
         });
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        await tx.CommitAsync(cancellationToken);
+        if (tx is not null) await tx.CommitAsync(cancellationToken);
 
         var requesterInfo = await _dbContext.Users.AsNoTracking()
             .Where(u => u.EmployeeId == request.RequesterId && u.IsActive)
@@ -1519,7 +1558,7 @@ public class ApprovalService : IApprovalService
                 notifBody,
                 "ApprovalRevoke",
                 request.Id,
-                "/approvals",
+                $"/approvals?requestId={request.Id}",
                 cancellationToken);
         }
 
@@ -1626,6 +1665,259 @@ public class ApprovalService : IApprovalService
                 }
             }
         }
+    }
+
+    private static bool IsAttendanceFix(ApprovalRequest request) =>
+        request.RequestType is "AttendanceFix" or "ATTENDANCE_EXPLANATION";
+
+    private static TimeOnly ParseClock(string? value, string field, string label) =>
+        TimeOnly.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out var time)
+            ? new TimeOnly(time.Hour, time.Minute)
+            : throw new BusinessValidationException(field, $"{label} không hợp lệ, vui lòng nhập theo dạng giờ:phút.");
+
+    private static string? JoinComment(string? decisionNote, string? comment)
+    {
+        var text = string.Join(" ", new[] { decisionNote, comment?.Trim() }.Where(x => !string.IsNullOrEmpty(x)));
+        return text.Length == 0 ? comment?.Trim() : text.Length <= 500 ? text : text[..500];
+    }
+
+    /// <summary>Lưu giờ xin sửa kèm giờ chấm công thực tế để người duyệt đối chiếu. Bảng công chưa thay đổi ở bước này.</summary>
+    private async Task<string> BuildAttendanceFixPayloadAsync(
+        Employee requester, DateOnly workDate, string startTime, string endTime, CancellationToken cancellationToken)
+    {
+        var checkIn = ParseClock(startTime, "startTime", "Giờ vào");
+        var checkOut = ParseClock(endTime, "endTime", "Giờ ra");
+        if (checkOut <= checkIn)
+            throw new BusinessValidationException("endTime", "Giờ ra phải lớn hơn giờ vào.");
+
+        var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
+        if (workDate > today)
+            throw new BusinessValidationException("workDate", "Không thể xin sửa công cho ngày chưa tới.");
+
+        var workDateText = workDate.ToString("yyyy-MM-dd");
+        var pendingPayloads = await _dbContext.ApprovalRequests.AsNoTracking()
+            .Where(r => r.RequesterId == requester.Id && r.Status == "Pending" &&
+                        (r.RequestType == "AttendanceFix" || r.RequestType == "ATTENDANCE_EXPLANATION"))
+            .Select(r => new { r.RequestCode, r.PayloadJson })
+            .ToListAsync(cancellationToken);
+        var duplicate = pendingPayloads.FirstOrDefault(p =>
+            string.Equals(JsonNode.Parse(p.PayloadJson)?["workDate"]?.ToString(), workDateText, StringComparison.Ordinal));
+        if (duplicate is not null)
+            throw new BusinessValidationException("workDate",
+                $"Ngày {workDate:dd/MM/yyyy} đã có đơn {duplicate.RequestCode} đang chờ duyệt. Hãy chờ kết quả hoặc rút đơn đó trước.");
+
+        var log = await _dbContext.AttendanceLogs.AsNoTracking().Include(a => a.WorkShift)
+            .FirstOrDefaultAsync(a => a.EmployeeId == requester.Id && a.WorkDate == workDate, cancellationToken);
+        if (workDate == today && log is { CheckInTime: not null, CheckOutTime: null })
+            throw new BusinessValidationException("workDate", "Hôm nay bạn chưa chấm công ra. Vui lòng gửi đơn sau khi chấm công ra.");
+
+        var shift = log?.WorkShift
+            ?? await _dbContext.WorkShifts.AsNoTracking().FirstAsync(w => w.Id == (requester.DefaultShiftId ?? 1), cancellationToken);
+        var (expectedStart, _) = await GetExpectedHoursAsync(requester.Id, shift, workDate, cancellationToken);
+
+        return JsonSerializer.Serialize(new
+        {
+            workDate = workDateText,
+            checkInTime = checkIn.ToString("HH:mm"),
+            checkOutTime = checkOut.ToString("HH:mm"),
+            actualCheckIn = log?.CheckInTime?.ToString("HH:mm"),
+            actualCheckOut = log?.CheckOutTime?.ToString("HH:mm"),
+            actualLateMinutes = log?.LateMinutes ?? 0,
+            expectedStart = expectedStart.ToString("HH:mm"),
+            graceMinutes = shift.GraceMinutes
+        });
+    }
+
+    /// <summary>Giờ bắt đầu/kết thúc phải có mặt trong ngày, đã trừ phần nghỉ phép nửa ngày hoặc theo giờ được duyệt.</summary>
+    private async Task<(DateTime Start, DateTime End)> GetExpectedHoursAsync(
+        int employeeId, WorkShift shift, DateOnly workDate, CancellationToken cancellationToken, int excludeRequestId = 0)
+    {
+        var start = workDate.ToDateTime(shift.StartTime);
+        var end = workDate.ToDateTime(shift.EndTime);
+        var leaves = await _dbContext.ApprovalRequests.AsNoTracking()
+            .Where(r => r.RequesterId == employeeId && r.Status == "Approved" && r.Id != excludeRequestId &&
+                        (r.RequestType == "Leave" || r.RequestType == "LEAVE") &&
+                        (r.LeaveSession == "Morning" || r.LeaveSession == "Afternoon" || r.LeaveSession == "Hourly"))
+            .ToListAsync(cancellationToken);
+        var workDateText = workDate.ToString("yyyy-MM-dd");
+        foreach (var leave in leaves)
+        {
+            var payload = JsonNode.Parse(leave.PayloadJson);
+            if (string.CompareOrdinal(payload?["startDate"]?.ToString(), workDateText) > 0 ||
+                string.CompareOrdinal(payload?["endDate"]?.ToString(), workDateText) < 0) continue;
+
+            var rules = _settingService is not null
+                ? await _settingService.GetAsync<AttendanceRulesSettings>(SettingKeys.AttendanceRules, cancellationToken)
+                : new AttendanceRulesSettings();
+            var hours = (double)(leave.LeaveDurationHours ?? 0m);
+            if (leave.LeaveSession == "Morning")
+                start = workDate.ToDateTime(TimeOnly.TryParse(rules.AfternoonShiftStart, out var pm) ? pm : new TimeOnly(13, 30));
+            else if (leave.LeaveSession == "Afternoon")
+                end = workDate.ToDateTime(TimeOnly.TryParse(rules.MorningShiftEnd, out var am) ? am : new TimeOnly(12, 0));
+            else if (hours > 0 && leave.LeaveStartTime <= shift.StartTime)
+                start = start.AddHours(hours);
+            else if (hours > 0 && leave.LeaveEndTime >= shift.EndTime)
+                end = end.AddHours(-hours);
+        }
+        return (start, end);
+    }
+
+    /// <summary>Mức đang có hiệu lực trên đơn: giờ người duyệt đã chốt, nếu chưa chốt thì là giờ nhân viên xin.</summary>
+    private static (TimeOnly In, TimeOnly Out) GetEffectiveAttendanceTimes(JsonNode payload) => (
+        ParseClock((payload["approvedCheckIn"] ?? payload["checkInTime"] ?? throw new KeyNotFoundException("checkInTime")).ToString(), "approvedCheckIn", "Giờ vào"),
+        ParseClock((payload["approvedCheckOut"] ?? payload["checkOutTime"] ?? throw new KeyNotFoundException("checkOutTime")).ToString(), "approvedCheckOut", "Giờ ra"));
+
+    /// <summary>Ghi giờ do người duyệt chốt vào đơn (người duyệt sau có thể đổi lại). Trả về ghi chú khi mức duyệt thay đổi.</summary>
+    private static string? ApplyApprovedAttendanceTimes(ApprovalRequest request, ApprovedAttendanceTimes? approved)
+    {
+        if (string.IsNullOrWhiteSpace(approved?.CheckIn) && string.IsNullOrWhiteSpace(approved?.CheckOut)) return null;
+
+        var payload = JsonNode.Parse(request.PayloadJson)!;
+        var checkIn = string.IsNullOrWhiteSpace(approved.CheckIn)
+            ? GetEffectiveAttendanceTimes(payload).In
+            : ParseClock(approved.CheckIn, "approvedCheckIn", "Giờ vào được duyệt");
+        var checkOut = string.IsNullOrWhiteSpace(approved.CheckOut)
+            ? GetEffectiveAttendanceTimes(payload).Out
+            : ParseClock(approved.CheckOut, "approvedCheckOut", "Giờ ra được duyệt");
+        if (checkOut <= checkIn)
+            throw new BusinessValidationException("approvedCheckOut", "Giờ ra được duyệt phải lớn hơn giờ vào được duyệt.");
+        if ((checkIn, checkOut) == GetEffectiveAttendanceTimes(payload)) return null;
+
+        payload["approvedCheckIn"] = checkIn.ToString("HH:mm");
+        payload["approvedCheckOut"] = checkOut.ToString("HH:mm");
+        request.PayloadJson = payload.ToJsonString();
+        return $"[Chốt giờ được duyệt: {checkIn:HH:mm} – {checkOut:HH:mm}]";
+    }
+
+    private static string DescribeApprovedAttendance(ApprovalRequest request)
+    {
+        if (!IsAttendanceFix(request)) return "";
+        var payload = JsonNode.Parse(request.PayloadJson)!;
+        var late = payload["approvedLateMinutes"]?.GetValue<int>() ?? 0;
+        return $" Giờ được duyệt: {payload["approvedCheckIn"]} – {payload["approvedCheckOut"]}" +
+               (late > 0 ? $", còn tính muộn {late} phút." : ", không tính đi muộn.");
+    }
+
+    private static decimal CalculateFixWorkHours(DateTime checkIn, DateTime checkOut, WorkShift shift)
+    {
+        var span = checkOut - checkIn;
+        if (shift.BreakStartTime.HasValue && shift.BreakEndTime.HasValue)
+        {
+            var date = DateOnly.FromDateTime(checkIn);
+            var breakStart = date.ToDateTime(shift.BreakStartTime.Value);
+            var breakEnd = date.ToDateTime(shift.BreakEndTime.Value);
+            var from = checkIn > breakStart ? checkIn : breakStart;
+            var to = checkOut < breakEnd ? checkOut : breakEnd;
+            if (to > from) span -= to - from;
+        }
+        else
+        {
+            span -= TimeSpan.FromHours(1);
+        }
+        return Math.Max(0m, Math.Round((decimal)span.TotalHours, 2));
+    }
+
+    /// <summary>Chỉ chạy khi đơn được duyệt xong bước cuối: lúc này bảng công mới được cập nhật theo giờ đã chốt.</summary>
+    private async Task ApplyAttendanceFixAsync(
+        ApprovalRequest request, Employee emp, int defaultShiftId, CancellationToken cancellationToken)
+    {
+        var payload = JsonNode.Parse(request.PayloadJson)!;
+        var workDate = DateOnly.Parse((payload["workDate"] ?? throw new KeyNotFoundException("workDate")).ToString());
+        var (approvedIn, approvedOut) = GetEffectiveAttendanceTimes(payload);
+        var checkIn = workDate.ToDateTime(approvedIn);
+        var checkOut = workDate.ToDateTime(approvedOut);
+
+        var log = await _dbContext.AttendanceLogs.Include(a => a.WorkShift)
+            .FirstOrDefaultAsync(a => a.EmployeeId == emp.Id && a.WorkDate == workDate, cancellationToken);
+        var shift = log?.WorkShift ?? emp.DefaultShift
+            ?? await _dbContext.WorkShifts.FirstAsync(w => w.Id == defaultShiftId, cancellationToken);
+        var (expectedStart, expectedEnd) = await GetExpectedHoursAsync(emp.Id, shift, workDate, cancellationToken);
+
+        var isWfh = log?.Status == "WFH";
+        var lateMins = !isWfh && checkIn > expectedStart.AddMinutes(shift.GraceMinutes)
+            ? (int)Math.Ceiling((checkIn - expectedStart).TotalMinutes) : 0;
+        var earlyMins = !isWfh && checkOut < expectedEnd ? (int)Math.Ceiling((expectedEnd - checkOut).TotalMinutes) : 0;
+        var workHours = CalculateFixWorkHours(checkIn, checkOut, shift);
+
+        // Ngày chấm công nhiều lượt: giữ khoảng nghỉ giữa các lượt, chỉ cộng/trừ phần giờ thay đổi ở đầu và cuối ngày.
+        if (log is { CheckInTime: not null, CheckOutTime: not null } &&
+            await _dbContext.AttendancePunches.CountAsync(p => p.EmployeeId == emp.Id && p.WorkDate == workDate, cancellationToken) > 1)
+        {
+            workHours = Math.Max(0m,
+                log.WorkHours + workHours - CalculateFixWorkHours(log.CheckInTime.Value, log.CheckOutTime.Value, shift));
+        }
+
+        payload["approvedCheckIn"] = approvedIn.ToString("HH:mm");
+        payload["approvedCheckOut"] = approvedOut.ToString("HH:mm");
+        payload["approvedLateMinutes"] = lateMins;
+        if (log is not null)
+        {
+            payload["previousLog"] = JsonSerializer.SerializeToNode(new AttendanceSnapshot(
+                log.CheckInTime, log.CheckOutTime, log.CheckInSource, log.CheckOutSource,
+                log.LateMinutes, log.EarlyLeaveMins, log.WorkHours, log.Status, log.Notes));
+        }
+        request.PayloadJson = payload.ToJsonString();
+
+        if (log is null)
+        {
+            log = new AttendanceLog
+            {
+                EmployeeId = emp.Id,
+                WorkShiftId = shift.Id,
+                WorkDate = workDate,
+                CreatedAt = DateTime.UtcNow
+            };
+            _dbContext.AttendanceLogs.Add(log);
+        }
+        else
+        {
+            log.UpdatedAt = DateTime.UtcNow;
+        }
+        log.CheckInTime = checkIn;
+        log.CheckOutTime = checkOut;
+        log.CheckInSource = "ManualExplanation";
+        log.CheckOutSource = "ManualExplanation";
+        log.LateMinutes = lateMins;
+        log.EarlyLeaveMins = earlyMins;
+        log.WorkHours = workHours;
+        log.Status = isWfh ? "WFH" : lateMins > 0 ? "Late" : earlyMins > 0 ? "EarlyLeave" : "Present";
+        log.Notes = AttendanceFixNote(request);
+    }
+
+    private static string AttendanceFixNote(ApprovalRequest request) => $"Giải trình công theo đơn {request.RequestCode}";
+
+    private sealed record AttendanceSnapshot(
+        DateTime? CheckInTime, DateTime? CheckOutTime, string? CheckInSource, string? CheckOutSource,
+        int LateMinutes, int EarlyLeaveMins, decimal WorkHours, string Status, string? Notes);
+
+    /// <summary>Hủy đơn sửa công đã duyệt thì trả bảng công về như trước, trừ khi ngày đó đã được sửa bằng cách khác.</summary>
+    private async Task RestoreAttendanceBeforeFixAsync(ApprovalRequest request, CancellationToken cancellationToken)
+    {
+        var payload = JsonNode.Parse(request.PayloadJson);
+        // Đơn duyệt từ trước khi có tính năng này không lưu giờ cũ nên không thể trả lại.
+        if (payload?["approvedLateMinutes"] is null || !DateOnly.TryParse(payload["workDate"]?.ToString(), out var workDate)) return;
+
+        var note = AttendanceFixNote(request);
+        var log = await _dbContext.AttendanceLogs.FirstOrDefaultAsync(
+            a => a.EmployeeId == request.RequesterId && a.WorkDate == workDate && a.Notes == note, cancellationToken);
+        if (log is null) return;
+
+        var previous = payload["previousLog"]?.Deserialize<AttendanceSnapshot>();
+        if (previous is null)
+        {
+            _dbContext.AttendanceLogs.Remove(log);
+            return;
+        }
+        log.CheckInTime = previous.CheckInTime;
+        log.CheckOutTime = previous.CheckOutTime;
+        log.CheckInSource = previous.CheckInSource;
+        log.CheckOutSource = previous.CheckOutSource;
+        log.LateMinutes = previous.LateMinutes;
+        log.EarlyLeaveMins = previous.EarlyLeaveMins;
+        log.WorkHours = previous.WorkHours;
+        log.Status = previous.Status;
+        log.Notes = previous.Notes;
+        log.UpdatedAt = DateTime.UtcNow;
     }
 
     private async Task ExecutePostApprovalHookAsync(ApprovalRequest request, CancellationToken cancellationToken)
@@ -1817,50 +2109,7 @@ public class ApprovalService : IApprovalService
             case "AttendanceFix":
             case "ATTENDANCE_EXPLANATION":
             {
-                var workDate = DateOnly.Parse(root.GetProperty("workDate").GetString()!);
-                var checkInStr = root.GetProperty("checkInTime").GetString()!;
-                var checkOutStr = root.GetProperty("checkOutTime").GetString()!;
-
-                var checkInTime = workDate.ToDateTime(TimeOnly.Parse(checkInStr));
-                var checkOutTime = workDate.ToDateTime(TimeOnly.Parse(checkOutStr));
-
-                var shift = emp.DefaultShift ?? await _dbContext.WorkShifts.FirstAsync(w => w.Id == defaultShiftId, cancellationToken);
-                var shiftStart = workDate.ToDateTime(shift.StartTime).AddMinutes(shift.GraceMinutes);
-                var lateMins = checkInTime > shiftStart ? (int)Math.Ceiling((checkInTime - workDate.ToDateTime(shift.StartTime)).TotalMinutes) : 0;
-                var workHours = Math.Max(0m, Math.Round((decimal)(checkOutTime - checkInTime).TotalHours - 1m, 2));
-
-                var log = await _dbContext.AttendanceLogs
-                    .FirstOrDefaultAsync(a => a.EmployeeId == emp.Id && a.WorkDate == workDate, cancellationToken);
-                if (log is null)
-                {
-                    _dbContext.AttendanceLogs.Add(new AttendanceLog
-                    {
-                        EmployeeId = emp.Id,
-                        WorkShiftId = shift.Id,
-                        WorkDate = workDate,
-                        CheckInTime = checkInTime,
-                        CheckOutTime = checkOutTime,
-                        CheckInSource = "ManualExplanation",
-                        CheckOutSource = "ManualExplanation",
-                        LateMinutes = lateMins,
-                        WorkHours = workHours,
-                        Status = lateMins > 0 ? "Late" : "Present",
-                        Notes = $"Giải trình công theo đơn {request.RequestCode}",
-                        CreatedAt = DateTime.UtcNow
-                    });
-                }
-                else
-                {
-                    log.CheckInTime = checkInTime;
-                    log.CheckOutTime = checkOutTime;
-                    log.CheckInSource = "ManualExplanation";
-                    log.CheckOutSource = "ManualExplanation";
-                    log.LateMinutes = lateMins;
-                    log.WorkHours = workHours;
-                    log.Status = lateMins > 0 ? "Late" : "Present";
-                    log.Notes = $"Giải trình công theo đơn {request.RequestCode}";
-                    log.UpdatedAt = DateTime.UtcNow;
-                }
+                await ApplyAttendanceFixAsync(request, emp, defaultShiftId, cancellationToken);
                 break;
             }
 
@@ -1978,15 +2227,42 @@ public class ApprovalService : IApprovalService
             }
         }
 
-        var category = ResolveCategory(request.RequestType);
+        return await DescribeFlowAsync(requester, request.RequestType, request.TotalAmount, days, request.OtHours,
+            request.OptionalSecondApproverId, null, cancellationToken);
+    }
+
+    public async Task<PreviewApprovalFlowResponse> SimulateFlowAsync(SimulateApprovalFlowRequest request, CancellationToken cancellationToken = default)
+    {
+        var requester = await _dbContext.Employees
+            .AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == request.EmployeeId, cancellationToken)
+            ?? throw new NotFoundException("Không tìm thấy nhân viên để chạy thử.");
+        return await DescribeFlowAsync(requester, request.RequestType, request.TotalAmount, request.Days, request.OtHours,
+            null, request.Rules, cancellationToken);
+    }
+
+    private async Task<PreviewApprovalFlowResponse> DescribeFlowAsync(
+        Employee requester,
+        string requestType,
+        decimal? totalAmount,
+        decimal? days,
+        decimal? otHours,
+        int? optionalSecondApproverId,
+        ApprovalWorkflowRulesSettings? draftRules,
+        CancellationToken cancellationToken)
+    {
+        var category = ResolveCategory(requestType);
+        var notes = new List<string>();
         var (plannedSteps, autoCcUserIds) = await BuildRoutingPlanAsync(
             requester,
-            request.RequestType,
-            request.TotalAmount,
+            requestType,
+            totalAmount,
             days,
-            request.OtHours,
-            request.OptionalSecondApproverId,
-            cancellationToken);
+            otHours,
+            optionalSecondApproverId,
+            cancellationToken,
+            draftRules,
+            notes);
 
         var approverIds = plannedSteps.Select(s => s.ApproverId).Distinct().ToList();
         var approvers = await _dbContext.Employees
@@ -2010,7 +2286,7 @@ public class ApprovalService : IApprovalService
                 .ToListAsync(cancellationToken)
             : new List<CcUserDto>();
 
-        return new PreviewApprovalFlowResponse(category, stepDtos, ccUsers);
+        return new PreviewApprovalFlowResponse(category, stepDtos, ccUsers, notes);
     }
 
     public async Task<ApprovalRequestDto> MarkPaidAsync(int id, MarkPaidRequest request, CancellationToken cancellationToken = default)
@@ -2134,7 +2410,9 @@ public class ApprovalService : IApprovalService
         decimal? leaveOrTripDays,
         decimal? otHours,
         int? optionalSecondApproverId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ApprovalWorkflowRulesSettings? draftRules = null,
+        List<string>? notes = null)
     {
         var empId = requester.Id;
         var roleUsers = (await _dbContext.Users
@@ -2216,9 +2494,11 @@ public class ApprovalService : IApprovalService
             }
             if (group.Count > 0)
                 rawGroups.Add(group);
+            else
+                notes?.Add($"Bỏ qua bước {StepRoleLabel(roleSpec)}: chưa có ai giữ vai trò này.");
         }
 
-        var rules = await GetWorkflowRulesAsync(cancellationToken);
+        var rules = draftRules ?? await GetWorkflowRulesAsync(cancellationToken);
         var amount = totalAmount ?? 0m;
         var normalizedType = requestType switch
         {
@@ -2260,6 +2540,9 @@ public class ApprovalService : IApprovalService
 
             if (matchedTier is { Roles.Count: > 0 })
             {
+                notes?.Add(matchedTier.MaxAmount.HasValue
+                    ? $"Số tiền {Vnd(amount)} thuộc mốc đến {Vnd(matchedTier.MaxAmount.Value)}."
+                    : $"Số tiền {Vnd(amount)} thuộc mốc cao nhất.");
                 foreach (var role in matchedTier.Roles)
                     AddRoleStep(role);
             }
@@ -2283,10 +2566,12 @@ public class ApprovalService : IApprovalService
             {
                 AddRoleStep(configuredSteps[0]);
                 if (hrUser is not null) autoCcUserIds.Add(hrUser.Id);
+                notes?.Add($"Nghỉ từ {rules.LeaveManagerMaxDays} ngày trở xuống nên chỉ cần bước đầu duyệt, Nhân sự nhận bản sao.");
             }
             else if (normalizedType == "OT" && (otHours ?? 0m) <= rules.OtManagerMaxHours && configuredSteps.Count > 1)
             {
                 AddRoleStep(configuredSteps[0]);
+                notes?.Add($"Làm thêm từ {rules.OtManagerMaxHours:0.##} giờ trở xuống nên chỉ cần bước đầu duyệt.");
             }
             else if (normalizedType == "BusinessTrip")
             {
@@ -2294,7 +2579,10 @@ public class ApprovalService : IApprovalService
                 foreach (var role in configuredSteps)
                 {
                     if (IsExecutiveRole(role) && !needsExec && configuredSteps.Count > 1)
+                    {
+                        notes?.Add($"Không cần Giám đốc vì chuyến đi không quá {rules.BusinessTripDaysThreshold} ngày và không quá {Vnd(rules.BusinessTripAmountThreshold)}.");
                         continue;
+                    }
                     AddRoleStep(role);
                 }
             }
@@ -2389,12 +2677,21 @@ public class ApprovalService : IApprovalService
             }
 
             if (resolvedGroup.Count == 0)
+            {
+                notes?.Add($"Bỏ qua bước {StepRoleLabel(group[0].StepRole)} vì người duyệt chính là người gửi đơn.");
                 continue;
+            }
+
+            if (group.Any(s => s.ApproverId == empId))
+                notes?.Add($"Bỏ {StepRoleLabel(group.First(s => s.ApproverId == empId).StepRole)} khỏi bước duyệt song song vì chính là người gửi đơn.");
 
             if (rules.AutoMergeDuplicateApprover
                 && resolvedGroup.Count == 1
                 && resolvedGroup[0].ApproverId == previousSingleApproverId)
+            {
+                notes?.Add($"Gộp bước {StepRoleLabel(resolvedGroup[0].StepRole)} vào bước trước vì cùng một người duyệt.");
                 continue;
+            }
 
             groupOrder++;
             foreach (var item in resolvedGroup)
@@ -2407,10 +2704,27 @@ public class ApprovalService : IApprovalService
             var fallbackId = saEmpId > 0 && saEmpId != empId ? saEmpId : (hrEmpId > 0 && hrEmpId != empId ? hrEmpId : empId);
             var fallbackRole = fallbackId == saEmpId ? execRole : (fallbackId == hrEmpId ? "HR" : "DirectManager");
             deduped.Add((1, fallbackId, fallbackRole));
+            notes?.Add("Không tìm được người duyệt theo cấu hình nên đơn chuyển cho cấp quản trị.");
         }
 
         return (deduped, autoCcUserIds.Distinct().ToList());
     }
+
+    private static string Vnd(decimal value) =>
+        value.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")) + " ₫";
+
+    private static string StepRoleLabel(string? roleSpec) => string.Join(" và ", (roleSpec ?? string.Empty)
+        .Replace(" (Ủy quyền)", string.Empty)
+        .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(r => r switch
+        {
+            "DirectManager" => "Quản lý trực tiếp",
+            "DepartmentHead" => "Trưởng phòng",
+            "HR" => "Nhân sự",
+            "CB" => "Lương & Phúc lợi",
+            "OptionalApprover" => "Người duyệt bổ sung",
+            _ => IsExecutiveRole(r) ? "Giám đốc" : r
+        }));
 
     private static bool IsExecutiveRole(string role) =>
         role.Equals(UserAccessResolver.SuperAdmin, StringComparison.OrdinalIgnoreCase)
@@ -3206,12 +3520,14 @@ public class ApprovalService : IApprovalService
                 s.StepRole,
                 s.Status,
                 s.Comment,
-                s.ActionAt
+                s.ActionAt,
+                s.Approver.AvatarUrl
             )).ToList(),
             r.RevokeStatus,
             r.RevokeReason,
             r.RevokeRequestedAt,
-            r.RevokeProcessorNote
+            r.RevokeProcessorNote,
+            r.Requester.AvatarUrl
         );
     }
 

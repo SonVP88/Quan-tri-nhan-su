@@ -1,11 +1,13 @@
 import { CommonModule } from '@angular/common';
 import { Component, effect, ElementRef, inject, Injector, Input, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ThemeService } from '../../core/services/theme.service';
 import { WorkTaskService } from '../../core/services/work-task.service';
 import { LarkButtonComponent } from '../../shared/lark-ui/lark-button.component';
 import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
 import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 import { Chart, registerables } from 'chart.js';
+import { applyChartTheme } from '../../shared/utils/chart-theme';
 import type { WorkHubComponent } from './work-hub.component';
 
 Chart.register(...registerables);
@@ -26,9 +28,9 @@ Chart.register(...registerables);
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           @for (t of host.tasks(); track t.id) {
             <div (click)="host.openTaskDetail(t.id)" class="p-3 rounded-[6px] border border-lark-border hover:border-lark-primary cursor-pointer space-y-1">
-              <div class="text-[11px] font-semibold text-lark-primary">{{ (t.deadline || t.endDate || 'Chưa đặt hạn') | vnDate }}</div>
+              <div class="text-[12px] font-semibold text-lark-primary">{{ (t.deadline || t.endDate || 'Chưa đặt hạn') | vnDate }}</div>
               <div class="text-[13px] font-medium text-lark-text truncate">{{ t.title }}</div>
-              <div class="text-[11.5px] text-lark-subtext">{{ host.statusLabel(t.status) }} · {{ t.assigneeName || 'Chưa giao' }}</div>
+              <div class="text-[12px] text-lark-subtext">{{ host.statusLabel(t.status) }} · {{ t.assigneeName || 'Chưa giao' }}</div>
             </div>
           }
         </div>
@@ -40,13 +42,13 @@ Chart.register(...registerables);
         <h3 class="text-[14px] font-semibold text-lark-text">Biểu đồ tiến độ</h3>
         <div class="space-y-2 min-w-[640px]">
           @for (t of host.tasks(); track t.id) {
-            <div class="flex items-center gap-3 text-[12.5px]">
+            <div class="flex items-center gap-3 text-[13px]">
               <div class="w-56 truncate font-medium text-lark-text cursor-pointer hover:text-lark-primary" (click)="host.openTaskDetail(t.id)">
                 {{ t.title }}
               </div>
               <div class="flex-1 h-6 bg-lark-canvas rounded relative overflow-hidden flex items-center px-2">
                 <div
-                  class="h-4 rounded px-2 text-[10.5px] text-white font-medium flex items-center truncate"
+                  class="h-4 rounded px-2 text-[12px] text-white font-medium flex items-center truncate"
                   [ngClass]="t.status === 'Done' ? 'bg-lark-success w-full' : t.status === 'InProgress' ? 'bg-lark-primary w-2/3' : 'bg-slate-400 w-1/3'"
                 >
                   {{ (t.startDate || '...') | vnDate }} → {{ (t.deadline || t.endDate || '...') | vnDate }}
@@ -61,15 +63,15 @@ Chart.register(...registerables);
     @if (host.activeView() === 'dashboard' && host.whDashboard(); as db) {
       <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5 space-y-4">
         <div class="flex items-center justify-between">
-          <h3 class="text-[15px] font-semibold text-lark-text">Tổng quan công việc</h3>
+          <h3 class="text-[16px] font-semibold text-lark-text">Tổng quan công việc</h3>
           <span class="text-[13px] font-semibold text-lark-primary">Hoàn thành: {{ db.completionRate }}%</span>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[11px] text-lark-muted">Tổng</div><div class="text-[18px] font-bold">{{ db.totalTasks }}</div></div>
-          <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[11px] text-lark-muted">Chờ làm</div><div class="text-[18px] font-bold">{{ db.todoCount }}</div></div>
-          <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[11px] text-lark-muted">Đang làm</div><div class="text-[18px] font-bold text-lark-primary">{{ db.inProgressCount }}</div></div>
-          <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[11px] text-lark-muted">Hoàn thành</div><div class="text-[18px] font-bold text-lark-success">{{ db.doneCount }}</div></div>
-          <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[11px] text-lark-muted">Quá hạn</div><div class="text-[18px] font-bold text-lark-danger">{{ db.overdueCount }}</div></div>
+          <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[12px] text-lark-muted">Tổng</div><div class="text-[18px] font-bold">{{ db.totalTasks }}</div></div>
+          <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[12px] text-lark-muted">Chờ làm</div><div class="text-[18px] font-bold">{{ db.todoCount }}</div></div>
+          <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[12px] text-lark-muted">Đang làm</div><div class="text-[18px] font-bold text-lark-primary">{{ db.inProgressCount }}</div></div>
+          <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[12px] text-lark-muted">Hoàn thành</div><div class="text-[18px] font-bold text-lark-success">{{ db.doneCount }}</div></div>
+          <div class="p-3 rounded-[6px] bg-lark-canvas/60 border border-lark-border"><div class="text-[12px] text-lark-muted">Quá hạn</div><div class="text-[18px] font-bold text-lark-danger">{{ db.overdueCount }}</div></div>
         </div>
 
         <!-- Charts -->
@@ -109,7 +111,7 @@ Chart.register(...registerables);
                 }
               </div>
             } @else {
-              <div class="text-[12.5px] text-lark-muted py-10 text-center">Chưa có công việc nào thuộc dự án.</div>
+              <div class="text-[13px] text-lark-muted py-10 text-center">Chưa có công việc nào thuộc dự án.</div>
             }
           </div>
         </div>
@@ -120,7 +122,7 @@ Chart.register(...registerables);
       <div class="bg-lark-surface border border-lark-border rounded-[8px] p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-[14px] font-semibold text-lark-text">Quy tắc Tự động hóa</h3>
-          <div class="flex flex-wrap items-center gap-2 text-[12.5px]">
+          <div class="flex flex-wrap items-center gap-2 text-[13px]">
             <input type="text" [(ngModel)]="newAutomation.name" placeholder="Tên quy tắc..." class="h-[32px] px-2.5 border border-lark-border rounded-[6px]" />
             <select [(ngModel)]="newAutomation.conditionStatus" class="h-[32px] px-2 border border-lark-border rounded-[6px]">
               <option value="Review">Khi chuyển sang Chờ duyệt</option>
@@ -135,7 +137,7 @@ Chart.register(...registerables);
             <div class="p-3 rounded-[6px] border border-lark-border flex items-center justify-between gap-3 text-[13px]">
               <div>
                 <div class="font-medium text-lark-text">{{ a.name }}</div>
-                <div class="text-[11.5px] text-lark-muted">{{ a.triggerEvent | statusTranslate: 'AUTOMATION' }} ({{ (a.conditionStatus | statusTranslate) || 'Mọi trạng thái' }}) → {{ a.actionType | statusTranslate: 'AUTOMATION' }}</div>
+                <div class="text-[12px] text-lark-muted">{{ a.triggerEvent | statusTranslate: 'AUTOMATION' }} ({{ (a.conditionStatus | statusTranslate) || 'Mọi trạng thái' }}) → {{ a.actionType | statusTranslate: 'AUTOMATION' }}</div>
               </div>
               <div class="flex items-center gap-2">
                 <button type="button" (click)="toggleAutomation(a.id)" class="px-2.5 py-1 rounded text-[12px] border border-lark-border">
@@ -183,6 +185,7 @@ export class WorkReportsComponent implements OnInit, OnDestroy {
   }
 
   private readonly injector = inject(Injector);
+  private readonly themeService = inject(ThemeService);
   @ViewChild('statusChartCanvas') statusChartCanvas?: ElementRef<HTMLCanvasElement>;
   @ViewChild('priorityChartCanvas') priorityChartCanvas?: ElementRef<HTMLCanvasElement>;
   @ViewChild('dueChartCanvas') dueChartCanvas?: ElementRef<HTMLCanvasElement>;
@@ -191,6 +194,7 @@ export class WorkReportsComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     effect(() => {
+      this.themeService.theme();
       const view = this.host.activeView();
       const db = this.host.whDashboard();
       this.host.tasks();
@@ -217,6 +221,7 @@ export class WorkReportsComponent implements OnInit, OnDestroy {
     const db = this.host.whDashboard();
     if (!db) return;
     this.destroyCharts();
+    applyChartTheme();
     const tick = '#8F959E';
     const grid = 'rgba(143,149,158,0.2)';
     const legend = { position: 'bottom' as const, labels: { color: tick, boxWidth: 10, font: { size: 11 } } };
@@ -225,7 +230,7 @@ export class WorkReportsComponent implements OnInit, OnDestroy {
       this.dashCharts.push(new Chart(this.statusChartCanvas.nativeElement, {
         type: 'doughnut',
         data: {
-          labels: ['Chờ làm', 'Đang làm', 'Review', 'Hoàn thành'],
+          labels: ['Chờ làm', 'Đang làm', 'Chờ duyệt', 'Hoàn thành'],
           datasets: [{ data: [db.todoCount, db.inProgressCount, db.reviewCount ?? 0, db.doneCount], backgroundColor: ['#BBBFC4', '#3370FF', '#FF8800', '#00B42A'], borderWidth: 0 }]
         },
         options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend } }

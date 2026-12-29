@@ -77,7 +77,7 @@ export const routes: Routes = [
       },
 
       // Attendance & Leave
-      { path: 'attendance', loadComponent: () => import('./features/attendance/attendance.component').then((m) => m.AttendanceComponent) },
+      { path: 'attendance', redirectTo: 'attendance/my-timesheet', pathMatch: 'full' },
       { path: 'attendance/my-timesheet', loadComponent: () => import('./features/attendance/my-timesheet.component').then((m) => m.MyTimesheetComponent) },
       {
         path: 'attendance/summary',

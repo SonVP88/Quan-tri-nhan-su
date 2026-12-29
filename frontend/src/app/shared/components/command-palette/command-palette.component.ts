@@ -127,7 +127,7 @@ const QUICK_ACTIONS: QuickActionDef[] = [
               </div>
             } @else {
               @for (grp of groupedItems(); track grp.group) {
-                <div class="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-lark-muted">
+                <div class="px-3 pt-2 pb-1 text-[12px] font-semibold uppercase tracking-wider text-lark-muted">
                   {{ grp.group | translate }}
                 </div>
                 @for (item of grp.items; track item.key) {
@@ -145,17 +145,17 @@ const QUICK_ACTIONS: QuickActionDef[] = [
                       <lucide-icon [img]="item.data.icon" class="w-4 h-4"></lucide-icon>
                     </div>
                     <div class="min-w-0 flex-1">
-                      <div class="text-[13.5px] font-medium truncate">
+                      <div class="text-[14px] font-medium truncate">
                         @for (seg of highlightSegments(item.data.title | translate); track $index) {
                           <span [ngClass]="seg.match ? 'bg-amber-200/80 text-[#1F2329] rounded px-0.5' : ''">{{ seg.text }}</span>
                         }
                       </div>
                       @if (item.data.subtitle) {
-                        <div class="text-[11.5px] text-lark-muted truncate">{{ item.data.subtitle | translate }}</div>
+                        <div class="text-[12px] text-lark-muted truncate">{{ item.data.subtitle | translate }}</div>
                       }
                     </div>
                     @if (item.data.badge) {
-                      <span class="px-2 py-0.5 rounded bg-lark-canvas border border-[#DEE0E3] text-[11px] text-lark-subtext shrink-0">
+                      <span class="px-2 py-0.5 rounded bg-lark-canvas border border-[#DEE0E3] text-[12px] text-lark-subtext shrink-0">
                         {{ item.data.badge }}
                       </span>
                     }
@@ -169,11 +169,11 @@ const QUICK_ACTIONS: QuickActionDef[] = [
           </div>
 
           <!-- Footer Keyboard Hints -->
-          <div class="px-4 py-2 border-t border-[#DEE0E3] bg-lark-canvas/60 flex items-center justify-between text-[11.5px] text-lark-muted">
+          <div class="px-4 py-2 border-t border-[#DEE0E3] bg-lark-canvas/60 flex items-center justify-between text-[12px] text-lark-muted">
             <div class="flex items-center gap-3">
-              <span><kbd class="px-1.5 py-0.5 rounded bg-white border border-[#DEE0E3] font-mono text-[10px]">↑↓</kbd> Di chuyển</span>
-              <span><kbd class="px-1.5 py-0.5 rounded bg-white border border-[#DEE0E3] font-mono text-[10px]">Enter</kbd> Mở</span>
-              <span><kbd class="px-1.5 py-0.5 rounded bg-white border border-[#DEE0E3] font-mono text-[10px]">Esc</kbd> Đóng</span>
+              <span><kbd class="px-1.5 py-0.5 rounded bg-white border border-[#DEE0E3] font-mono text-[12px]">↑↓</kbd> Di chuyển</span>
+              <span><kbd class="px-1.5 py-0.5 rounded bg-white border border-[#DEE0E3] font-mono text-[12px]">Enter</kbd> Mở</span>
+              <span><kbd class="px-1.5 py-0.5 rounded bg-white border border-[#DEE0E3] font-mono text-[12px]">Esc</kbd> Đóng</span>
             </div>
             <span>Tìm kiếm nhanh</span>
           </div>

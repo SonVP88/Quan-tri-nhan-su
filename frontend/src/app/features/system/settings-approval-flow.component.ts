@@ -1,179 +1,176 @@
 import { CommonModule } from '@angular/common';
-import { Component, Input } from '@angular/core';
+import { Component, Input, signal, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Trash2, LucideAngularModule } from 'lucide-angular';
-import { ApprovalAutoTriggerRule, ApprovalFormFieldRule } from '../../core/services/admin-settings.service';
-import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
+import { AlertTriangle, LucideAngularModule, Trash2 } from 'lucide-angular';
+import {
+  ApprovalAutoTriggerRule,
+  ApprovalFormFieldRule,
+  ApprovalTemplateRuleItem,
+  FinanceTierRule
+} from '../../core/services/admin-settings.service';
+import { LarkTab, LarkTabsComponent } from '../../shared/lark-ui';
+import { FlowSimulatorComponent } from './flow-simulator.component';
+import { FlowStepsEditorComponent } from './flow-steps-editor.component';
 import type { SystemSettingsComponent } from './system-settings.component';
+
+type Section = 'flow' | 'rules';
+type Panel = 'flow' | 'fields';
+
+const money = (value: number) => `${value.toLocaleString('vi-VN')} ₫`;
 
 /** Cài đặt: luồng phê duyệt. Phần dùng chung với các phần khác nằm ở màn cha (`host`). */
 @Component({
   selector: 'app-settings-approval-flow',
   standalone: true,
-  imports: [StatusTranslatePipe, CommonModule, FormsModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, LucideAngularModule, LarkTabsComponent, FlowStepsEditorComponent, FlowSimulatorComponent],
   host: { class: 'contents' },
   template: `
-    <!-- TAB 4: Luồng Phê duyệt (Lark Step-Chain Designer) -->
     @if (host.activeTab() === 'approval') {
-      <div class="space-y-6 max-w-5xl text-[13px]">
-        <!-- 1. Trình thiết kế chuỗi bước cho từng mẫu đơn -->
-        <div class="p-5 rounded-[8px] border border-lark-border space-y-4">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h3 class="text-[14px] font-semibold text-lark-text">1. Thiết kế luồng duyệt theo mẫu đơn</h3>
-              <p class="text-[12px] text-lark-muted mt-0.5">Chọn từng mẫu đơn bên dưới để bật/tắt, sắp xếp thứ tự người duyệt và cấu hình tự động gửi bản sao.</p>
-            </div>
-          </div>
+      <div class="space-y-5 text-[13px]">
+        <div class="border-b border-lark-border">
+          <lark-tabs [tabs]="sections" [active]="section()" (activeChange)="section.set($event)" label="Cấu hình phê duyệt"></lark-tabs>
+        </div>
 
-          <!-- Danh sách 13 mẫu đơn -->
-          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-            @for (tpl of host.approval.templates; track tpl.requestType) {
-              <div
-                (click)="host.selectedTemplateType.set(tpl.requestType)"
-                [ngClass]="host.selectedTemplateType() === tpl.requestType
-                  ? 'border-lark-primary bg-[#EBF2FF]/60 ring-1 ring-lark-primary/30'
-                  : 'border-lark-border bg-lark-canvas/30 hover:bg-lark-rowHover'"
-                class="p-2.5 rounded-[6px] border cursor-pointer transition-colors flex items-center justify-between gap-2"
-              >
-                <div class="min-w-0">
-                  <div class="font-medium text-lark-text truncate text-[12.5px]">{{ getTemplateLabel(tpl.requestType) }}</div>
-                  <div class="text-[11px] text-lark-muted truncate">
-                    {{ (tpl.steps?.length || 1) }} cấp
-                    @if ((tpl.autoCcRoles?.length || 0) > 0) {
-                      · Gửi bản sao: {{ tpl.autoCcRoles!.join(', ') }}
+        @if (section() === 'flow') {
+          <div class="grid grid-cols-1 xl:grid-cols-[230px_minmax(0,1fr)] gap-5 items-start">
+            <!-- Chọn mẫu đơn: màn rộng là danh sách, màn hẹp là một ô chọn -->
+            <label class="xl:hidden block">
+              <span class="block text-[12px] text-lark-subtext mb-1">Mẫu đơn</span>
+              <select [ngModel]="host.selectedTemplateType()" (ngModelChange)="select($event)" data-testid="template-select" class="w-full h-[40px] px-3 border border-lark-border font-medium">
+                @for (group of groups; track group.label) {
+                  <optgroup [label]="group.label">
+                    @for (type of group.types; track type) { <option [value]="type">{{ label(type) }}{{ template(type)?.isEnabled === false ? ' (đang tắt)' : '' }}</option> }
+                  </optgroup>
+                }
+              </select>
+            </label>
+            <nav class="hidden xl:block space-y-4" aria-label="Mẫu đơn">
+              @for (group of groups; track group.label) {
+                <div>
+                  <div class="px-2 mb-1 text-[12px] font-semibold text-lark-muted">{{ group.label }}</div>
+                  @for (type of group.types; track type) {
+                    @if (template(type); as tpl) {
+                      <button
+                        type="button"
+                        (click)="select(type)"
+                        [attr.aria-current]="current()?.requestType === type ? 'true' : null"
+                        class="w-full px-2 py-1.5 rounded-[6px] text-left flex items-center justify-between gap-2 transition-colors"
+                        [class]="current()?.requestType === type ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-text hover:bg-lark-rowHover'"
+                      >
+                        <span class="truncate" [class.opacity-50]="!tpl.isEnabled">{{ label(type) }}</span>
+                        <span class="text-[12px] shrink-0" [class]="tpl.isEnabled ? 'text-lark-muted' : 'text-lark-warning'">{{ tpl.isEnabled ? stepCount(tpl) : 'Đang tắt' }}</span>
+                      </button>
                     }
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  [(ngModel)]="tpl.isEnabled"
-                  (click)="$event.stopPropagation()"
-                  (change)="host.markDirty()"
-                  title="Bật / Tắt mẫu đơn"
-                  class="rounded border-lark-border text-lark-primary shrink-0"
-                />
-              </div>
-            }
-          </div>
-
-          <!-- Visual Step-Chain Canvas cho mẫu đơn đang chọn -->
-          @if (getSelectedTemplate(); as activeTpl) {
-            <div class="p-4 rounded-[8px] border border-[#DEE0E3] bg-[#F8F9FB] space-y-4">
-              <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-lark-border">
-                <div class="flex items-center gap-2">
-                  <span class="px-2 py-0.5 rounded bg-lark-primary text-white text-[11px] font-semibold">{{ activeTpl.requestType }}</span>
-                  <span class="font-semibold text-lark-text">{{ getTemplateLabel(activeTpl.requestType) }}</span>
-                  <span
-                    class="px-2 py-0.5 rounded-full text-[11px] font-medium"
-                    [ngClass]="activeTpl.isEnabled ? 'bg-lark-successBg text-lark-success' : 'bg-lark-canvas text-lark-muted'"
-                  >
-                    {{ activeTpl.isEnabled ? 'Đang bật' : 'Đang tắt' }}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  (click)="addTemplateStep(activeTpl)"
-                  class="px-2.5 py-1 rounded-[6px] bg-white border border-lark-primary text-lark-primary hover:bg-[#EBF2FF] text-[12px] font-medium transition-colors"
-                >
-                  + Thêm bước duyệt
-                </button>
-              </div>
-
-              @if (isFinanceTemplate(activeTpl.requestType)) {
-                <div class="px-3 py-2 rounded-[6px] bg-amber-50 border border-amber-200 text-[12px] text-amber-800">
-                  Mẫu đơn Tài chính / Mua sắm ưu tiên áp dụng chuỗi duyệt theo <strong>Mốc hạn mức tiền (Mục 3)</strong> bên dưới; chuỗi bước tại đây dùng làm mặc định khi không khớp mốc tiền nào.
+                  }
                 </div>
               }
+            </nav>
 
-              <!-- Horizontal Step Chain -->
-              <div class="flex flex-wrap items-center gap-2">
-                <!-- Start node -->
-                <div class="px-3 py-2 rounded-[8px] bg-white border border-lark-border text-[12px] font-medium text-lark-subtext shadow-2xs">
-                  <div class="text-[10px] uppercase tracking-wider text-lark-muted">Bắt đầu</div>
-                  <div class="text-lark-text font-semibold">Người gửi đơn</div>
+            @if (current(); as activeTpl) {
+              <div class="min-w-0 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <h3 class="text-[16px] font-semibold text-lark-text">{{ label(activeTpl.requestType) }}</h3>
+                  <div class="flex items-center gap-4">
+                    @if (canReset(activeTpl)) {
+                      <button type="button" (click)="reset(activeTpl)" class="text-lark-primary font-medium hover:underline">Về luồng mặc định</button>
+                    }
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" [(ngModel)]="activeTpl.isEnabled" (change)="changed()" data-testid="template-enabled" class="rounded border-lark-border text-lark-primary" />
+                      Cho phép nhân viên tạo đơn này
+                    </label>
+                  </div>
                 </div>
 
-                @for (stepRole of (activeTpl.steps || []); track $index) {
-                  <span class="text-lark-muted font-bold text-[15px] select-none">→</span>
-                  <div class="p-2.5 rounded-[8px] bg-white border border-lark-primary/40 shadow-2xs min-w-[195px] space-y-1.5">
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="text-[11px] font-semibold text-lark-primary">Bước {{ $index + 1 }}</span>
-                      <div class="flex items-center gap-1">
-                        <button
-                          type="button"
-                          [disabled]="$index === 0"
-                          (click)="moveTemplateStep(activeTpl, $index, -1)"
-                          class="w-5 h-5 rounded border border-lark-border text-[11px] text-lark-subtext hover:bg-lark-rowHover disabled:opacity-30"
-                          title="Đưa lên trước"
-                        >←</button>
-                        <button
-                          type="button"
-                          [disabled]="$index === (activeTpl.steps!.length - 1)"
-                          (click)="moveTemplateStep(activeTpl, $index, 1)"
-                          class="w-5 h-5 rounded border border-lark-border text-[11px] text-lark-subtext hover:bg-lark-rowHover disabled:opacity-30"
-                          title="Đưa xuống sau"
-                        >→</button>
-                        @if ((activeTpl.steps?.length || 0) > 1) {
-                          <button
-                            type="button"
-                            (click)="removeTemplateStep(activeTpl, $index)"
-                            class="w-5 h-5 rounded border border-lark-border text-[11px] text-lark-danger hover:bg-lark-dangerBg"
-                            title="Xóa bước"
-                          >×</button>
+                <lark-tabs kind="filter" [tabs]="panels" [active]="panel()" (activeChange)="panel.set($event)" label="Nội dung cấu hình"></lark-tabs>
+
+                @if (panel() === 'flow') {
+                  <div class="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_380px] gap-5 items-start">
+                    <div class="space-y-4 min-w-0">
+                      @switch (activeTpl.requestType) {
+                        @case ('Leave') {
+                          <p class="px-3 py-2.5 rounded-[6px] bg-lark-canvas text-lark-text leading-[32px]">
+                            Nghỉ từ <input type="number" min="0" step="1" [(ngModel)]="host.approval.leaveManagerMaxDays" (input)="changed()" aria-label="Số ngày nghỉ chỉ cần bước đầu duyệt" data-testid="leave-threshold" class="w-16 px-2 mx-1 border border-lark-border text-center" /> ngày trở xuống chỉ cần <strong>bước 1</strong> duyệt, Nhân sự nhận bản sao. Nghỉ lâu hơn thì đi đủ các bước.
+                          </p>
                         }
+                        @case ('OT') {
+                          <p class="px-3 py-2.5 rounded-[6px] bg-lark-canvas text-lark-text leading-[32px]">
+                            Làm thêm từ <input type="number" min="0" step="0.5" [(ngModel)]="host.approval.otManagerMaxHours" (input)="changed()" aria-label="Số giờ làm thêm chỉ cần bước đầu duyệt" class="w-16 px-2 mx-1 border border-lark-border text-center" /> giờ trở xuống chỉ cần <strong>bước 1</strong> duyệt. Nhiều hơn thì đi đủ các bước.
+                          </p>
+                        }
+                        @case ('BusinessTrip') {
+                          <p class="px-3 py-2.5 rounded-[6px] bg-lark-canvas text-lark-text leading-[32px]">
+                            Bước <strong>Giám đốc</strong> chỉ cần khi đi trên <input type="number" min="0" step="1" [(ngModel)]="host.approval.businessTripDaysThreshold" (input)="changed()" aria-label="Số ngày công tác cần Giám đốc duyệt" class="w-16 px-2 mx-1 border border-lark-border text-center" /> ngày hoặc chi phí trên <input type="text" inputmode="numeric" [value]="formatMoney(host.approval.businessTripAmountThreshold)" (change)="setTripAmount($event)" aria-label="Chi phí công tác cần Giám đốc duyệt" class="w-32 px-2 mx-1 border border-lark-border text-right" /> ₫.
+                          </p>
+                        }
+                      }
+
+                      @if (activeTpl.requestType === 'ProfileUpdate') {
+                        <p class="px-3 py-2.5 rounded-[6px] bg-lark-canvas text-lark-text">Đơn cập nhật hồ sơ luôn do <strong>Nhân sự</strong> duyệt, vì chỉ Nhân sự được sửa hồ sơ nhân viên.</p>
+                      } @else if (isFinance(activeTpl.requestType)) {
+                        <div>
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            @for (tier of tiers(); track tier; let i = $index) {
+                              <button type="button" (click)="tierIndex.set(i)" data-testid="tier-tab"
+                                class="h-8 px-3 rounded-[6px] border font-medium"
+                                [class]="tierIndex() === i ? 'border-lark-primary bg-lark-light text-lark-primary' : 'border-lark-border text-lark-subtext hover:bg-lark-rowHover'">
+                                {{ tierLabel(i) }}
+                              </button>
+                            }
+                            <button type="button" (click)="addTier()" class="h-8 px-2.5 rounded-[6px] text-lark-primary font-medium hover:bg-lark-light">+ Thêm mốc tiền</button>
+                          </div>
+                          <p class="text-[12px] text-lark-subtext mt-2">Các mốc tiền dùng chung cho đơn Thanh toán, Hoàn ứng, Tạm ứng và Mua sắm.</p>
+                        </div>
+                        @if (tiers()[tierIndex()]; as tier) {
+                          <div class="flex flex-wrap items-end gap-3">
+                            <label class="block">
+                              <span class="block text-[12px] text-lark-subtext mb-1">Áp dụng đến số tiền (để trống là không giới hạn)</span>
+                              <span class="flex items-center gap-2">
+                                <input type="text" inputmode="numeric" [value]="formatMoney(tier.maxAmount)" (change)="setTierAmount(tier, $event)" placeholder="Không giới hạn" data-testid="tier-amount" class="w-44 px-3 border border-lark-border text-right" /> ₫
+                              </span>
+                            </label>
+                            @if (tiers().length > 1) {
+                              <button type="button" (click)="removeTier(tier)" class="h-9 px-2.5 rounded-[6px] text-lark-danger hover:bg-lark-dangerBg inline-flex items-center gap-1.5">
+                                <lucide-icon [img]="TrashIcon" class="w-4 h-4"></lucide-icon> Xóa mốc này
+                              </button>
+                            }
+                          </div>
+                          <app-flow-steps-editor [steps]="tier.roles" (stepsChange)="tier.roles = $event; changed()"></app-flow-steps-editor>
+                        }
+                      } @else {
+                        <app-flow-steps-editor [steps]="activeTpl.steps || []" [noteFor]="noteFor" (stepsChange)="activeTpl.steps = $event; changed()"></app-flow-steps-editor>
+                      }
+
+                      @for (warning of warnings(); track warning) {
+                        <p class="px-3 py-2.5 rounded-[6px] bg-lark-warningBg text-lark-text flex gap-2" data-testid="flow-warning">
+                          <lucide-icon [img]="AlertIcon" class="w-4 h-4 mt-0.5 text-lark-warning shrink-0"></lucide-icon>{{ warning }}
+                        </p>
+                      }
+
+                      <div class="pt-4 border-t border-lark-border">
+                        <div class="font-semibold text-lark-text mb-2">Gửi bản sao cho</div>
+                        <div class="flex flex-wrap gap-x-5 gap-y-2">
+                          @for (opt of ccRoles; track opt.value) {
+                            <label class="inline-flex items-center gap-2 cursor-pointer">
+                              <input type="checkbox" [checked]="(activeTpl.autoCcRoles || []).includes(opt.value)" (change)="toggleTemplateAutoCc(activeTpl, opt.value); changed()" class="rounded border-lark-border text-lark-primary" />
+                              {{ opt.label }}
+                            </label>
+                          }
+                        </div>
                       </div>
                     </div>
-                    <input
-                      [ngModel]="stepRole"
-                      (ngModelChange)="updateTemplateStep(activeTpl, $index, $event)"
-                      list="approverRoleOptionsDatalist"
-                      placeholder="Chọn người duyệt"
-                      title="Chọn vai trò hoặc nhập nhiều vai trò cách nhau bằng dấu | để duyệt song song"
-                      class="w-full h-[30px] px-2 text-[12px] rounded-[5px] border border-lark-border bg-white text-lark-text"
-                    />
-                    <div class="text-[11.5px] text-lark-subtext">{{ stepRole | statusTranslate: 'ROLE' }}</div>
+
+                    <section class="p-4 rounded-[8px] bg-lark-canvas/60 border border-lark-border" data-testid="simulator">
+                      <h4 class="text-[14px] font-semibold text-lark-text">Chạy thử</h4>
+                      <p class="text-[12px] text-lark-subtext mt-0.5 mb-3">Xem đơn sẽ tới tay ai theo cấu hình đang sửa, kể cả khi chưa lưu.</p>
+                      <app-flow-simulator [rules]="host.approval" [requestType]="activeTpl.requestType"></app-flow-simulator>
+                    </section>
                   </div>
-                }
-
-                <span class="text-lark-muted font-bold text-[15px] select-none">→</span>
-                <div class="px-3 py-2 rounded-[8px] bg-lark-successBg/70 border border-lark-success/30 text-[12px]">
-                  <div class="text-[10px] uppercase tracking-wider text-lark-success">Hoàn tất</div>
-                  <div class="text-lark-success font-semibold">Đã phê duyệt</div>
-                </div>
-              </div>
-              <datalist id="approverRoleOptionsDatalist">
-                @for (opt of approverRoleOptions; track opt.value) {
-                  <option [value]="opt.value">{{ opt.label }}</option>
-                }
-              </datalist>
-              <div class="text-[11px] text-lark-muted -mt-2">
-                Gợi ý: nhập <strong>DirectManager|HR</strong> (Quản lý trực tiếp và Nhân sự) để hai người duyệt song song ở cùng một bước; danh sách vai trò vẫn chọn được từ ô nhập.
-              </div>
-
-              <!-- Auto CC Row -->
-              <div class="pt-3 border-t border-lark-border flex flex-wrap items-center gap-3">
-                <span class="text-[12px] font-medium text-lark-subtext">Tự động gửi bản sao:</span>
-                @for (ccOpt of autoCcRoleOptions; track ccOpt.value) {
-                  <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[12px] cursor-pointer transition-colors"
-                    [ngClass]="(activeTpl.autoCcRoles || []).includes(ccOpt.value)
-                      ? 'bg-[#EBF2FF] border-lark-primary text-lark-primary font-medium'
-                      : 'bg-white border-lark-border text-lark-subtext hover:bg-lark-rowHover'"
-                  >
-                    <input
-                      type="checkbox"
-                      [checked]="(activeTpl.autoCcRoles || []).includes(ccOpt.value)"
-                      (change)="toggleTemplateAutoCc(activeTpl, ccOpt.value)"
-                      class="rounded border-lark-border text-lark-primary"
-                    />
-                    {{ ccOpt.label }}
-                  </label>
-                }
-              </div>
-              <div class="pt-3 border-t border-lark-border space-y-2">
+                } @else {
+              <div class="space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div class="text-[12.5px] font-semibold text-lark-text">Trường tùy chỉnh trên mẫu đơn</div>
-                    <div class="text-[11px] text-lark-muted">Các trường này sẽ hiển thị thêm khi người dùng tạo đơn loại {{ activeTpl.requestType }}.</div>
+                    <div class="text-[13px] font-semibold text-lark-text">Trường bổ sung trên mẫu đơn</div>
+                    <div class="text-[12px] text-lark-muted">Hiện thêm khi nhân viên tạo đơn này.</div>
                   </div>
                   <button
                     type="button"
@@ -186,15 +183,9 @@ import type { SystemSettingsComponent } from './system-settings.component';
                 @for (field of (activeTpl.formFields || []); track $index) {
                   <div class="p-2.5 rounded-[6px] bg-white border border-lark-border flex flex-wrap items-center gap-2">
                     <input
-                      [ngModel]="field.key"
-                      (ngModelChange)="updateFormField(activeTpl, $index, 'key', $event)"
-                      placeholder="Mã trường (vd: projectCode)"
-                      class="w-[150px] h-[30px] px-2 text-[12px] rounded-[5px] border border-lark-border"
-                    />
-                    <input
                       [ngModel]="field.label"
                       (ngModelChange)="updateFormField(activeTpl, $index, 'label', $event)"
-                      placeholder="Nhãn hiển thị"
+                      placeholder="Tên trường, ví dụ: Mã dự án"
                       class="flex-1 min-w-[150px] h-[30px] px-2 text-[12px] rounded-[5px] border border-lark-border"
                     />
                     <select
@@ -235,57 +226,47 @@ import type { SystemSettingsComponent } from './system-settings.component';
                   </div>
                 }
               </div>
-            </div>
-          }
-        </div>
-
-        <!-- 2. Ngưỡng định tuyến & Quy tắc duyệt -->
-        <div class="p-5 rounded-[8px] border border-lark-border space-y-4">
-          <h3 class="text-[14px] font-semibold text-lark-text">2. Ngưỡng định tuyến &amp; Quy tắc duyệt</h3>
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div>
-              <label class="block font-medium mb-1">Nghỉ phép 1 cấp (≤ ngày)</label>
-              <input type="number" [(ngModel)]="host.approval.leaveManagerMaxDays" (input)="host.markDirty()" class="w-full px-3 border border-lark-border" />
-            </div>
-            <div>
-              <label class="block font-medium mb-1">Làm thêm giờ 1 cấp (≤ giờ)</label>
-              <input type="number" [(ngModel)]="host.approval.otManagerMaxHours" (input)="host.markDirty()" class="w-full px-3 border border-lark-border" />
-            </div>
-            <div>
-              <label class="block font-medium mb-1">Chuyển cấp trên sau (ngày làm việc, 0 = tắt)</label>
-              <input type="number" min="0" max="30" data-testid="escalate-days" [(ngModel)]="host.approval.escalateAfterDays" (input)="host.markDirty()" class="w-full px-3 border border-lark-border" />
-            </div>
-            <div>
-              <label class="block font-medium mb-1">Công tác cần GĐ (VNĐ)</label>
-              <input type="number" [(ngModel)]="host.approval.businessTripAmountThreshold" (input)="host.markDirty()" class="w-full px-3 border border-lark-border" />
-            </div>
-            <div>
-              <label class="block font-medium mb-1">Công tác cần GĐ (&gt; ngày)</label>
-              <input type="number" [(ngModel)]="host.approval.businessTripDaysThreshold" (input)="host.markDirty()" class="w-full px-3 border border-lark-border" />
-            </div>
+                }
+              </div>
+            }
           </div>
-          <div class="flex flex-wrap gap-6 pt-2">
-            <label class="inline-flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" [(ngModel)]="host.approval.allowDelegation" (change)="host.markDirty()" class="rounded border-lark-border text-lark-primary" />
-              Cho phép ủy quyền duyệt
-            </label>
-            <label class="inline-flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" [(ngModel)]="host.approval.autoMergeDuplicateApprover" (change)="host.markDirty()" class="rounded border-lark-border text-lark-primary" />
-              Tự động gộp bước nếu trùng người duyệt
-            </label>
-          </div>
-          <div class="pt-3 border-t border-lark-border space-y-2.5">
+        } @else {
+          <div class="space-y-5 max-w-3xl">
+            <div class="rounded-[8px] border border-lark-border divide-y divide-lark-border">
+              <div class="p-4 flex flex-wrap items-center justify-between gap-3">
+                <div class="max-w-md">
+                  <div class="font-semibold text-lark-text">Chuyển lên cấp trên khi duyệt chậm</div>
+                  <div class="text-[12px] text-lark-subtext mt-0.5">Quá số ngày làm việc này mà chưa duyệt, đơn tự chuyển cho quản lý của người duyệt. Nhập 0 để tắt.</div>
+                </div>
+                <label class="flex items-center gap-2"><input type="number" min="0" max="30" data-testid="escalate-days" aria-label="Số ngày làm việc trước khi chuyển cấp" [(ngModel)]="host.approval.escalateAfterDays" (input)="host.markDirty()" class="w-20 px-2 border border-lark-border text-center" /> ngày</label>
+              </div>
+              <label class="p-4 flex items-center justify-between gap-3 cursor-pointer">
+                <span class="max-w-md">
+                  <span class="block font-semibold text-lark-text">Cho phép ủy quyền duyệt</span>
+                  <span class="block text-[12px] text-lark-subtext mt-0.5">Người duyệt vắng mặt có thể nhờ người khác duyệt thay trong một khoảng ngày.</span>
+                </span>
+                <input type="checkbox" [(ngModel)]="host.approval.allowDelegation" (change)="host.markDirty()" class="rounded border-lark-border text-lark-primary shrink-0" />
+              </label>
+              <label class="p-4 flex items-center justify-between gap-3 cursor-pointer">
+                <span class="max-w-md">
+                  <span class="block font-semibold text-lark-text">Gộp hai bước liền nhau của cùng một người</span>
+                  <span class="block text-[12px] text-lark-subtext mt-0.5">Người vừa là quản lý trực tiếp vừa là Nhân sự chỉ phải duyệt một lần.</span>
+                </span>
+                <input type="checkbox" [(ngModel)]="host.approval.autoMergeDuplicateApprover" (change)="host.markDirty()" class="rounded border-lark-border text-lark-primary shrink-0" />
+              </label>
+            </div>
+          <div class="p-5 rounded-[8px] border border-lark-border space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div class="text-[12.5px] font-semibold text-lark-text">Tự động kích hoạt khi đơn kết thúc</div>
-                <div class="text-[11px] text-lark-muted">Gửi thông báo tự động khi đơn được duyệt xong, bị từ chối hoặc bị thu hồi.</div>
+                <div class="text-[13px] font-semibold text-lark-text">Thông báo khi đơn kết thúc</div>
+                <div class="text-[12px] text-lark-muted">Gửi thông báo tự động khi đơn được duyệt xong, bị từ chối hoặc bị thu hồi.</div>
               </div>
               <button
                 type="button"
                 (click)="addAutoTrigger()"
                 class="px-2.5 py-1 rounded-[6px] bg-white border border-lark-primary text-lark-primary hover:bg-[#EBF2FF] text-[12px] font-medium"
               >
-                + Thêm kích hoạt tự động
+                + Thêm thông báo
               </button>
             </div>
             @for (trigger of (host.approval.autoTriggers || []); track $index) {
@@ -316,118 +297,60 @@ import type { SystemSettingsComponent } from './system-settings.component';
                   type="text"
                   [ngModel]="trigger.message"
                   (ngModelChange)="updateAutoTriggerMessage(trigger, $event)"
-                  placeholder="Nội dung (tùy chọn, dùng {title})"
+                  placeholder="Nội dung riêng, {title} là tên đơn"
                   class="flex-1 min-w-[220px] h-[30px] px-2 text-[12px] rounded-[5px] border border-lark-border bg-white"
                 />
                 <button
                   type="button"
                   (click)="removeAutoTrigger($index)"
                   class="w-6 h-6 rounded border border-lark-border text-lark-danger hover:bg-lark-dangerBg text-[13px]"
-                  title="Xóa kích hoạt tự động"
+                  title="Xóa thông báo"
                 >×</button>
               </div>
             }
           </div>
-        </div>
-
-        <!-- 3. Dynamic Finance Tiers (Ordered Step-Chain) -->
-        <div class="p-5 rounded-[8px] border border-lark-border space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 class="text-[14px] font-semibold text-lark-text">3. Mốc hạn mức tiền duyệt Tài chính / Mua sắm (theo thứ tự bước)</h3>
-            <button type="button" (click)="addFinanceTier()" class="text-[12.5px] font-medium text-lark-primary hover:underline">+ Thêm mốc tiền</button>
           </div>
-          <div class="space-y-2.5">
-            @for (tier of host.approval.financeTiers; track $index) {
-              <div class="p-3.5 rounded-[6px] border border-lark-border bg-lark-canvas/30 flex flex-col gap-3">
-                <div class="flex flex-wrap items-center justify-between gap-3">
-                  <div class="w-56">
-                    <label class="block text-[11px] text-lark-muted mb-1">Hạn mức tối đa (trống = Không giới hạn)</label>
-                    <input type="number" [(ngModel)]="tier.maxAmount" (input)="host.markDirty()" placeholder="Không giới hạn" class="w-full px-2.5 border border-lark-border bg-white" />
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <button
-                      type="button"
-                      (click)="addTierStep(tier)"
-                      class="px-2.5 py-1 rounded-[5px] bg-white border border-lark-primary text-lark-primary hover:bg-[#EBF2FF] text-[12px] font-medium"
-                    >
-                      + Thêm bước
-                    </button>
-                    <button type="button" (click)="removeFinanceTier($index)" class="p-1.5 text-lark-muted hover:text-lark-danger" title="Xóa mốc tiền">
-                      <lucide-icon [img]="TrashIcon" class="w-4 h-4"></lucide-icon>
-                    </button>
-                  </div>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                  @for (roleOpt of tier.roles; track $index) {
-                    @if ($index > 0) {
-                      <span class="text-lark-muted font-bold select-none">→</span>
-                    }
-                    <div class="inline-flex items-center gap-1.5 px-2 py-1 rounded-[6px] bg-white border border-lark-border">
-                      <span class="text-[11px] font-semibold text-lark-primary">B{{ $index + 1 }}</span>
-                      <select
-                        [ngModel]="roleOpt"
-                        (ngModelChange)="updateTierStep(tier, $index, $event)"
-                        class="h-[26px] px-1.5 text-[12px] rounded border border-lark-border/70 bg-white text-lark-text"
-                      >
-                        @for (opt of approverRoleOptions; track opt.value) {
-                          <option [value]="opt.value">{{ opt.label }}</option>
-                        }
-                      </select>
-                      <button
-                        type="button"
-                        [disabled]="$index === 0"
-                        (click)="moveTierStep(tier, $index, -1)"
-                        class="text-[11px] px-1 text-lark-subtext hover:text-lark-text disabled:opacity-30"
-                        title="Đưa lên trước"
-                      >←</button>
-                      <button
-                        type="button"
-                        [disabled]="$index === tier.roles.length - 1"
-                        (click)="moveTierStep(tier, $index, 1)"
-                        class="text-[11px] px-1 text-lark-subtext hover:text-lark-text disabled:opacity-30"
-                        title="Đưa xuống sau"
-                      >→</button>
-                      @if (tier.roles.length > 1) {
-                        <button
-                          type="button"
-                          (click)="removeTierStep(tier, $index)"
-                          class="text-[12px] px-1 text-lark-danger hover:bg-lark-dangerBg rounded"
-                          title="Xóa bước"
-                        >×</button>
-                      }
-                    </div>
-                  }
-                </div>
-              </div>
-            }
-          </div>
-        </div>
+        }
       </div>
     }
   `
 })
 export class SettingsApprovalFlowComponent {
   @Input({ required: true }) host!: SystemSettingsComponent;
+  @ViewChild(FlowSimulatorComponent) private simulator?: FlowSimulatorComponent;
 
   readonly TrashIcon = Trash2;
+  readonly AlertIcon = AlertTriangle;
 
-  readonly approverRoleOptions = [
-    { value: 'DirectManager', label: 'Quản lý trực tiếp' },
-    { value: 'DepartmentHead', label: 'Trưởng phòng' },
+  readonly sections: LarkTab<Section>[] = [
+    { key: 'flow', label: 'Luồng theo mẫu đơn' },
+    { key: 'rules', label: 'Quy tắc chung' }
+  ];
+  readonly panels: LarkTab<Panel>[] = [
+    { key: 'flow', label: 'Luồng duyệt' },
+    { key: 'fields', label: 'Trường bổ sung' }
+  ];
+  readonly groups = [
+    { label: 'Nghỉ và chấm công', types: ['Leave', 'OT', 'LateEarly', 'AttendanceFix', 'WFH', 'BusinessTrip'] },
+    { label: 'Tài chính', types: ['Payment', 'Reimbursement', 'CashAdvance', 'Purchase'] },
+    { label: 'Nhân sự', types: ['Recruitment', 'Resignation', 'ProfileUpdate'] },
+    { label: 'Khác', types: ['General'] }
+  ];
+  readonly ccRoles = [
     { value: 'HR', label: 'Nhân sự' },
     { value: 'CB', label: 'Lương & Phúc lợi' },
     { value: 'SuperAdmin', label: 'Giám đốc' }
   ];
-  readonly autoCcRoleOptions = [
-    { value: 'HR', label: 'Nhân sự' },
-    { value: 'CB', label: 'Lương & Phúc lợi' },
-    { value: 'SuperAdmin', label: 'Giám đốc' }
-  ];
+  readonly autoCcRoleOptions = this.ccRoles;
 
-  private readonly templateLabels: Record<string, string> = {
+  readonly section = signal<Section>('flow');
+  readonly panel = signal<Panel>('flow');
+  readonly tierIndex = signal(0);
+
+  private readonly labels: Record<string, string> = {
     Leave: 'Xin nghỉ phép',
     OT: 'Làm thêm giờ',
-    LateEarly: 'Đi muộn / Về sớm',
+    LateEarly: 'Đi muộn, về sớm',
     AttendanceFix: 'Giải trình công',
     WFH: 'Làm từ xa',
     BusinessTrip: 'Đi công tác',
@@ -435,51 +358,138 @@ export class SettingsApprovalFlowComponent {
     Reimbursement: 'Hoàn ứng chi phí',
     CashAdvance: 'Tạm ứng tiền mặt',
     Recruitment: 'Đề xuất tuyển dụng',
-    Resignation: 'Đơn xin nghỉ việc',
-    ProfileUpdate: 'Cập nhật hồ sơ cá nhân',
+    Resignation: 'Xin nghỉ việc',
+    ProfileUpdate: 'Cập nhật hồ sơ',
     Purchase: 'Đề xuất mua sắm',
     General: 'Đề xuất chung'
   };
 
-  getTemplateLabel(requestType: string): string {
-    return this.templateLabels[requestType] ?? requestType;
+  label(type: string): string {
+    return this.labels[type] ?? type;
   }
 
-  isFinanceTemplate(requestType: string): boolean {
-    return ['Payment', 'Reimbursement', 'CashAdvance', 'Purchase'].includes(requestType);
+  template(type: string): ApprovalTemplateRuleItem | undefined {
+    return this.host.approval.templates.find((t) => t.requestType === type);
   }
 
-  getSelectedTemplate() {
-    return this.host.approval.templates.find((t) => t.requestType === this.host.selectedTemplateType()) ?? this.host.approval.templates[0] ?? null;
+  current(): ApprovalTemplateRuleItem | undefined {
+    return this.template(this.host.selectedTemplateType()) ?? this.host.approval.templates[0];
   }
 
-  addTemplateStep(tpl: { steps?: string[] }): void {
-    tpl.steps = [...(tpl.steps || []), 'HR'];
+  select(type: string): void {
+    this.host.selectedTemplateType.set(type);
+    this.tierIndex.set(0);
+  }
+
+  isFinance(type: string): boolean {
+    return ['Payment', 'Reimbursement', 'CashAdvance', 'Purchase'].includes(type);
+  }
+
+  stepCount(tpl: ApprovalTemplateRuleItem): string {
+    return this.isFinance(tpl.requestType) ? `${this.host.approval.financeTiers.length} mốc` : `${tpl.steps?.length || 1} bước`;
+  }
+
+  /** Cấu hình đổi thì đánh dấu chưa lưu và chạy thử lại ngay. */
+  changed(): void {
     this.host.markDirty();
+    this.simulator?.run();
   }
 
-  removeTemplateStep(tpl: { steps?: string[] }, idx: number): void {
-    if (!tpl.steps || tpl.steps.length <= 1) return;
-    tpl.steps = tpl.steps.filter((_, i) => i !== idx);
-    this.host.markDirty();
+  readonly noteFor = (step: string, index: number): string => {
+    const rules = this.host.approval;
+    switch (this.current()?.requestType) {
+      case 'Leave': return index > 0 ? `Chỉ khi nghỉ trên ${rules.leaveManagerMaxDays} ngày` : '';
+      case 'OT': return index > 0 ? `Chỉ khi làm thêm trên ${rules.otManagerMaxHours} giờ` : '';
+      case 'BusinessTrip':
+        return step === 'SuperAdmin' || step === 'Director'
+          ? `Chỉ khi trên ${rules.businessTripDaysThreshold} ngày hoặc trên ${money(rules.businessTripAmountThreshold)}` : '';
+      default: return '';
+    }
+  };
+
+  canReset(tpl: ApprovalTemplateRuleItem): boolean {
+    const def = this.host.defaultTemplateSteps[tpl.requestType];
+    return !!def && !this.isFinance(tpl.requestType) && tpl.requestType !== 'ProfileUpdate'
+      && (JSON.stringify(tpl.steps) !== JSON.stringify(def.steps) || [...(tpl.autoCcRoles ?? [])].sort().join() !== [...def.autoCcRoles].sort().join());
   }
 
-  moveTemplateStep(tpl: { steps?: string[] }, idx: number, dir: -1 | 1): void {
-    if (!tpl.steps) return;
-    const target = idx + dir;
-    if (target < 0 || target >= tpl.steps.length) return;
-    const arr = [...tpl.steps];
-    [arr[idx], arr[target]] = [arr[target], arr[idx]];
-    tpl.steps = arr;
-    this.host.markDirty();
+  reset(tpl: ApprovalTemplateRuleItem): void {
+    const def = this.host.defaultTemplateSteps[tpl.requestType];
+    tpl.steps = [...def.steps];
+    tpl.autoCcRoles = [...def.autoCcRoles];
+    this.changed();
   }
 
-  updateTemplateStep(tpl: { steps?: string[] }, idx: number, role: string): void {
-    if (!tpl.steps) return;
-    const arr = [...tpl.steps];
-    arr[idx] = role;
-    tpl.steps = arr;
-    this.host.markDirty();
+  warnings(): string[] {
+    const tpl = this.current();
+    if (!tpl) return [];
+    const out: string[] = [];
+    if (this.isFinance(tpl.requestType)) {
+      const amounts = this.host.approval.financeTiers.map((t) => t.maxAmount ?? null);
+      if (new Set(amounts).size !== amounts.length) out.push('Có hai mốc tiền trùng nhau. Hãy sửa số tiền trước khi lưu.');
+      if (!amounts.includes(null)) out.push(`Đơn trên ${money(Math.max(...amounts.map((a) => a ?? 0)))} chưa có mốc riêng. Hãy để trống số tiền ở mốc cao nhất.`);
+    } else if (tpl.requestType === 'BusinessTrip' && (tpl.steps?.length ?? 0) > 1 && !tpl.steps?.some((s) => s === 'SuperAdmin' || s === 'Director')) {
+      out.push('Luồng này không có bước Giám đốc riêng nên ngưỡng số ngày và chi phí không có tác dụng.');
+    }
+    return out;
+  }
+
+  // Mốc tiền
+  tiers(): FinanceTierRule[] {
+    return this.host.approval.financeTiers;
+  }
+
+  private sortTiers(selected?: FinanceTierRule): void {
+    const tiers = [...this.host.approval.financeTiers].sort((a, b) => (a.maxAmount ?? Infinity) - (b.maxAmount ?? Infinity));
+    this.host.approval.financeTiers = tiers;
+    this.tierIndex.set(Math.max(0, selected ? tiers.indexOf(selected) : 0));
+    this.changed();
+  }
+
+  tierLabel(i: number): string {
+    const tiers = this.tiers();
+    const from = i > 0 ? tiers[i - 1].maxAmount : null;
+    const to = tiers[i].maxAmount;
+    if (to == null) return from == null ? 'Mọi số tiền' : `Trên ${this.shortMoney(from)}`;
+    return from == null ? `Đến ${this.shortMoney(to)}` : `Trên ${this.shortMoney(from)} đến ${this.shortMoney(to)}`;
+  }
+
+  private shortMoney(value: number): string {
+    return value >= 1e6 && value % 1e5 === 0 ? `${(value / 1e6).toLocaleString('vi-VN')} triệu` : money(value);
+  }
+
+  formatMoney(value: number | null | undefined): string {
+    return value == null ? '' : value.toLocaleString('vi-VN');
+  }
+
+  private readMoney(event: Event): number | null {
+    const input = event.target as HTMLInputElement;
+    const digits = input.value.replace(/\D/g, '');
+    const value = digits ? Number(digits) : null;
+    input.value = this.formatMoney(value);
+    return value;
+  }
+
+  setTierAmount(tier: FinanceTierRule, event: Event): void {
+    tier.maxAmount = this.readMoney(event);
+    this.sortTiers(tier);
+  }
+
+  setTripAmount(event: Event): void {
+    this.host.approval.businessTripAmountThreshold = this.readMoney(event) ?? 0;
+    this.changed();
+  }
+
+  addTier(): void {
+    const highest = Math.max(0, ...this.tiers().map((t) => t.maxAmount ?? 0));
+    const tier: FinanceTierRule = { maxAmount: highest ? highest * 2 : 5_000_000, roles: ['DirectManager', 'CB'] };
+    this.host.approval.financeTiers = [...this.tiers(), tier];
+    this.sortTiers(tier);
+  }
+
+  removeTier(tier: FinanceTierRule): void {
+    this.host.approval.financeTiers = this.tiers().filter((t) => t !== tier);
+    this.sortTiers();
   }
 
   addAutoTrigger(): void {
@@ -511,6 +521,11 @@ export class SettingsApprovalFlowComponent {
     this.host.markDirty();
   }
 
+  private fieldKey(label: string, index: number): string {
+    const words = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().match(/[a-z0-9]+/g);
+    return words ? `${words.join('_')}_${index + 1}` : '';
+  }
+
   addFormField(tpl: { formFields?: ApprovalFormFieldRule[] }): void {
     tpl.formFields = [
       ...(tpl.formFields || []),
@@ -527,12 +542,15 @@ export class SettingsApprovalFlowComponent {
   updateFormField(
     tpl: { formFields?: ApprovalFormFieldRule[] },
     index: number,
-    prop: 'key' | 'label' | 'fieldType',
+    prop: 'label' | 'fieldType',
     value: string
   ): void {
     const fields = [...(tpl.formFields || [])];
     if (!fields[index]) return;
-    fields[index] = { ...fields[index], [prop]: value };
+    const field = fields[index];
+    fields[index] = { ...field, [prop]: value };
+    // Mã trường do hệ thống dùng: sinh từ tên khi mới tạo, trường đã có thì giữ mã cũ để không mất dữ liệu đơn trước
+    if (prop === 'label' && field.key === this.fieldKey(field.label, index)) fields[index].key = this.fieldKey(value, index);
     tpl.formFields = fields;
     this.host.markDirty();
   }
@@ -561,43 +579,6 @@ export class SettingsApprovalFlowComponent {
     tpl.autoCcRoles = current.includes(role)
       ? current.filter((r) => r !== role)
       : [...current, role];
-    this.host.markDirty();
-  }
-
-  addFinanceTier(): void {
-    this.host.approval.financeTiers = [...this.host.approval.financeTiers, { maxAmount: null, roles: ['DirectManager', 'CB'] }];
-    this.host.markDirty();
-  }
-
-  removeFinanceTier(idx: number): void {
-    this.host.approval.financeTiers = this.host.approval.financeTiers.filter((_, i) => i !== idx);
-    this.host.markDirty();
-  }
-
-  addTierStep(tier: { roles: string[] }): void {
-    tier.roles = [...tier.roles, 'SuperAdmin'];
-    this.host.markDirty();
-  }
-
-  removeTierStep(tier: { roles: string[] }, idx: number): void {
-    if (tier.roles.length <= 1) return;
-    tier.roles = tier.roles.filter((_, i) => i !== idx);
-    this.host.markDirty();
-  }
-
-  moveTierStep(tier: { roles: string[] }, idx: number, dir: -1 | 1): void {
-    const target = idx + dir;
-    if (target < 0 || target >= tier.roles.length) return;
-    const arr = [...tier.roles];
-    [arr[idx], arr[target]] = [arr[target], arr[idx]];
-    tier.roles = arr;
-    this.host.markDirty();
-  }
-
-  updateTierStep(tier: { roles: string[] }, idx: number, role: string): void {
-    const arr = [...tier.roles];
-    arr[idx] = role;
-    tier.roles = arr;
     this.host.markDirty();
   }
 }

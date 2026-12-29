@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-angular';
 
-export type ApprovalTab = 'pending' | 'my' | 'processed' | 'waitingPayment';
+export type ApprovalTab = 'pending' | 'my' | 'processed' | 'waitingPayment' | 'revoke';
 export type CategoryFilter = 'ALL' | 'Attendance' | 'Finance' | 'HR' | 'Admin';
 
 export interface ApprovalTemplate {

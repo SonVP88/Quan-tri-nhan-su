@@ -1,3 +1,4 @@
+import { LarkAvatarComponent } from '../../shared/lark-ui';
 import { CommonModule } from '@angular/common';
 import { Component, computed, inject, signal, Input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -9,7 +10,7 @@ import type { MessagesComponent } from './messages.component';
 @Component({
   selector: 'app-chat-room-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule],
+  imports: [LarkAvatarComponent, CommonModule, FormsModule, LucideAngularModule],
   host: { class: 'contents' },
   template: `
     <!-- LEFT COLUMN: ROOM LIST (300px)                                    -->
@@ -81,9 +82,7 @@ import type { MessagesComponent } from './messages.component';
             <!-- Avatar -->
             <div class="relative shrink-0">
               @if (r.roomType === 'Direct') {
-                <div class="w-10 h-10 rounded-full bg-lark-primary/15 text-lark-primary font-semibold text-[13px] flex items-center justify-center">
-                  {{ host.initials(r.name) }}
-                </div>
+                <lark-avatar [name]="r.name" [url]="r.avatarUrl" [size]="40"></lark-avatar>
                 @if (r.isOnline) {
                   <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white"></span>
                 }
@@ -103,12 +102,12 @@ import type { MessagesComponent } from './messages.component';
             <div class="flex-1 min-w-0">
               <div class="flex items-center justify-between gap-1.5">
                 <div class="flex items-center gap-1 min-w-0">
-                  <span class="text-[13.5px] font-medium text-[#1F2329] truncate">{{ r.name }}</span>
+                  <span class="text-[14px] font-medium text-[#1F2329] truncate">{{ r.name }}</span>
                   @if (r.roomType === 'Department') {
-                    <span class="px-1.5 py-0.2 rounded bg-blue-50 text-blue-600 text-[10px] font-medium shrink-0">Phòng ban</span>
+                    <span class="px-1.5 py-0.2 rounded bg-blue-50 text-blue-600 text-[12px] font-medium shrink-0">Phòng ban</span>
                   }
                 </div>
-                <span class="text-[11px] text-lark-muted shrink-0">{{ relativeTime(r.lastMessageAt) }}</span>
+                <span class="text-[12px] text-lark-muted shrink-0">{{ relativeTime(r.lastMessageAt) }}</span>
               </div>
 
               <div class="flex items-center justify-between gap-2 mt-0.5">
@@ -120,7 +119,7 @@ import type { MessagesComponent } from './messages.component';
                     <lucide-icon [img]="BellOffIcon" class="w-3 h-3 text-lark-muted"></lucide-icon>
                   }
                   @if (r.unreadCount > 0) {
-                    <span class="min-w-[18px] h-[18px] px-1 rounded-full bg-lark-danger text-white text-[10.5px] font-semibold flex items-center justify-center">
+                    <span class="min-w-[18px] h-[18px] px-1 rounded-full bg-lark-danger text-white text-[12px] font-semibold flex items-center justify-center">
                       {{ r.unreadCount > 99 ? '99+' : r.unreadCount }}
                     </span>
                   }
@@ -131,7 +130,7 @@ import type { MessagesComponent } from './messages.component';
         }
 
         @if (filteredRooms().length === 0) {
-          <div class="p-6 text-center text-[12.5px] text-lark-muted">
+          <div class="p-6 text-center text-[13px] text-lark-muted">
             Không có hội thoại nào. Bấm <strong>+</strong> để nhắn tin với đồng nghiệp.
           </div>
         }

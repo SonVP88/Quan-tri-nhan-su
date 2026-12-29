@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -35,7 +36,7 @@ import {
 } from '../../core/services/admin-settings.service';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
 import { ToastService } from '../../core/services/toast.service';
-import { LarkButtonComponent, LarkSkeletonComponent } from '../../shared/lark-ui';
+import { LarkButtonComponent, LarkSkeletonComponent, LarkPageHeaderComponent } from '../../shared/lark-ui';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { PositionLookup } from '../../core/models/core-hr.model';
 import { AccountRolesComponent } from './account-roles.component';
@@ -54,8 +55,10 @@ import { AdminTab, AuditLogItem } from './system-settings.shared';
   selector: 'app-system-settings',
   standalone: true,
   imports: [
+    LarkPageHeaderComponent,
     AccountRolesComponent,
     CommonModule,
+    FormsModule,
     LucideAngularModule,
     LarkButtonComponent,
     LarkSkeletonComponent,
@@ -72,38 +75,35 @@ import { AdminTab, AuditLogItem } from './system-settings.shared';
   template: `
     <div class="space-y-5">
       <!-- Header + Save Bar -->
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">{{ auditOnly() ? 'Nhật ký hệ thống' : 'Quản trị & Cấu hình hệ thống' }}</h1>
-          <p class="text-[13px] text-lark-subtext mt-0.5">
-            @if (auditOnly()) {
-              Tra cứu lịch sử thao tác, thay đổi dữ liệu và đối chiếu nhật ký hệ thống
-            } @else {
-              Thiết lập thông số doanh nghiệp, phân quyền, quy tắc chấm công, luồng duyệt, bảng lương và tự động hóa
-            }
-          </p>
+      <lark-page-header [heading]="auditOnly() ? 'Nhật ký hệ thống' : 'Cài đặt hệ thống'" [description]="auditOnly() ? 'Tra cứu ai đã thao tác gì, vào lúc nào' : 'Thông tin doanh nghiệp, phân quyền, chấm công, luồng duyệt, lương và tự động hóa'">
+      @if (!auditOnly() && activeTab() !== 'accounts' && activeTab() !== 'rbac' && activeTab() !== 'leaveTypes' && activeTab() !== 'taxPolicies') {
+        <div class="flex items-center gap-3">
+          @if (hasUnsavedChanges()) {
+            <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-lark-warning">
+              <lucide-icon [img]="AlertIcon" class="w-4 h-4"></lucide-icon>
+              Có thay đổi chưa lưu
+            </span>
+          }
+          <lark-button variant="primary" [loading]="saving()" (click)="saveCurrentTab()">
+            <lucide-icon [img]="SaveIcon" class="w-4 h-4"></lucide-icon>
+            Lưu thay đổi
+          </lark-button>
         </div>
-
-        @if (!auditOnly() && activeTab() !== 'accounts' && activeTab() !== 'rbac' && activeTab() !== 'leaveTypes' && activeTab() !== 'taxPolicies') {
-          <div class="flex items-center gap-3">
-            @if (hasUnsavedChanges()) {
-              <span class="inline-flex items-center gap-1.5 text-[12px] font-medium text-lark-warning">
-                <lucide-icon [img]="AlertIcon" class="w-4 h-4"></lucide-icon>
-                Có thay đổi chưa lưu
-              </span>
-            }
-            <lark-button variant="primary" [loading]="saving()" (click)="saveCurrentTab()">
-              <lucide-icon [img]="SaveIcon" class="w-4 h-4"></lucide-icon>
-              Lưu thay đổi
-            </lark-button>
-          </div>
-        }
-      </div>
+      }
+      </lark-page-header>
 
       <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden flex flex-col lg:flex-row min-h-[640px]">
-        <!-- Vertical Sidebar (6 items) -->
+        <!-- Danh mục cài đặt: máy tính là cột bên trái, điện thoại là một ô chọn -->
         @if (!auditOnly()) {
-          <aside class="lg:w-[250px] shrink-0 border-b lg:border-b-0 lg:border-r border-lark-border bg-lark-canvas/40 p-3 space-y-1">
+          <label class="lg:hidden p-3.5 border-b border-lark-border bg-lark-canvas/40">
+            <span class="block text-[12px] text-lark-subtext mb-1">Mục cài đặt</span>
+            <select [ngModel]="activeTab()" (ngModelChange)="switchTab($event)" data-testid="settings-section" class="w-full h-[40px] px-3 rounded-[6px] border border-lark-border bg-lark-surface text-[14px] font-medium text-lark-text">
+              @for (item of visibleNavTabs(); track item.key) {
+                <option [value]="item.key">{{ item.label }}</option>
+              }
+            </select>
+          </label>
+          <aside class="hidden lg:block lg:w-[250px] shrink-0 lg:border-r border-lark-border bg-lark-canvas/40 p-3 space-y-1">
             @for (item of visibleNavTabs(); track item.key) {
               <button
                 type="button"
@@ -119,7 +119,7 @@ import { AdminTab, AuditLogItem } from './system-settings.shared';
         }
 
         <!-- Right Content -->
-        <div class="flex-1 p-6 overflow-x-auto">
+        <div class="flex-1 p-4 sm:p-6 overflow-x-auto">
           @if (loading()) {
             <lark-skeleton [rows]="6"></lark-skeleton>
           } @else {
@@ -413,7 +413,7 @@ export class SystemSettingsComponent implements OnInit {
   // Approval Step-Chain Designer & Finance Tiers
   readonly selectedTemplateType = signal<string>('Leave');
 
-  private readonly defaultTemplateSteps: Record<string, { steps: string[]; autoCcRoles: string[] }> = {
+  readonly defaultTemplateSteps: Record<string, { steps: string[]; autoCcRoles: string[] }> = {
     Leave: { steps: ['DirectManager', 'HR'], autoCcRoles: ['HR'] },
     OT: { steps: ['DirectManager', 'HR'], autoCcRoles: [] },
     LateEarly: { steps: ['DirectManager', 'HR'], autoCcRoles: [] },

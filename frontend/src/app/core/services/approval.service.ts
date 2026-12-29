@@ -26,8 +26,12 @@ export class ApprovalService {
     return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals`, payload);
   }
 
-  approve(id: number, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
-    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/approve`, { comment });
+  approve(
+    id: number,
+    comment?: string,
+    approvedTimes?: { approvedCheckIn: string; approvedCheckOut: string }
+  ): Observable<ApiResponse<ApprovalRequestItem>> {
+    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/approve`, { comment, ...approvedTimes });
   }
 
   reject(id: number, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
@@ -38,8 +42,12 @@ export class ApprovalService {
     return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/withdraw`, { comment });
   }
 
-  cancel(id: number, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
-    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/cancel`, { comment });
+  requestRevoke(id: number, reason: string): Observable<ApiResponse<ApprovalRequestItem>> {
+    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/request-revoke`, { reason });
+  }
+
+  processRevoke(id: number, approved: boolean, note?: string): Observable<ApiResponse<ApprovalRequestItem>> {
+    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/process-revoke`, { approved, note });
   }
 
   remind(id: number): Observable<ApiResponse<{ notified: number }>> {
@@ -54,6 +62,11 @@ export class ApprovalService {
 
   previewFlow(payload: Record<string, unknown>): Observable<ApiResponse<PreviewApprovalFlowResponse>> {
     return this.http.post<ApiResponse<PreviewApprovalFlowResponse>>(`${this.baseUrl}/approvals/preview-flow`, payload);
+  }
+
+  /** Chạy thử luồng với cấu hình chưa lưu (màn Cài đặt). */
+  simulateFlow(payload: Record<string, unknown>): Observable<ApiResponse<PreviewApprovalFlowResponse>> {
+    return this.http.post<ApiResponse<PreviewApprovalFlowResponse>>(`${this.baseUrl}/approvals/simulate-flow`, payload);
   }
 
   markPaid(id: number, paymentProofUrl?: string, note?: string): Observable<ApiResponse<ApprovalRequestItem>> {

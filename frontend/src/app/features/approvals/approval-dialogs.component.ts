@@ -35,12 +35,12 @@ import type { ApprovalsComponent } from './approvals.component';
       (closed)="host.showMarkPaidModal.set(false)"
     >
       <div class="space-y-3.5 text-[13px]">
-        <div class="p-3 rounded-[6px] bg-lark-infoBg text-lark-primary text-[12.5px]">
+        <div class="p-3 rounded-[6px] bg-lark-infoBg text-lark-primary text-[13px]">
           Số tiền thanh toán: <strong>{{ (host.selectedRequest()?.totalAmount ?? 0) | number:'1.0-0' }} ₫</strong>
         </div>
         <div>
           <label class="block font-medium mb-1">Đính kèm ảnh Ủy nhiệm chi (nếu có)</label>
-          <input type="file" accept=".jpg,.jpeg,.png,.pdf" (change)="onUncFileSelected($event)" class="text-[12.5px]" />
+          <input type="file" accept=".jpg,.jpeg,.png,.pdf" (change)="onUncFileSelected($event)" class="text-[13px]" />
           @if (host.markPaidProofUrl()) {
             <div class="text-[12px] text-lark-success mt-1">Đã tải lên: {{ host.markPaidProofUrl() }}</div>
           }
@@ -64,7 +64,7 @@ import type { ApprovalsComponent } from './approvals.component';
     >
       <div class="flex flex-col items-center gap-3">
         <img [src]="host.lightboxUrl()!" [alt]="host.lightboxTitle()" class="max-h-[70vh] rounded-[6px] border border-lark-border object-contain" />
-        <a [href]="host.lightboxUrl()!" target="_blank" class="text-[12.5px] font-medium text-lark-primary hover:underline inline-flex items-center gap-1">
+        <a [href]="host.lightboxUrl()!" target="_blank" class="text-[13px] font-medium text-lark-primary hover:underline inline-flex items-center gap-1">
           <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
           Mở ảnh gốc trong thẻ mới
         </a>
@@ -78,7 +78,7 @@ import type { ApprovalsComponent } from './approvals.component';
       (closed)="host.showHandoverModal.set(false)"
     >
       <div class="space-y-3">
-        <p class="text-[12.5px] text-lark-subtext">
+        <p class="text-[13px] text-lark-subtext">
           Chuyển toàn bộ bước duyệt đang chờ của một nhân viên sang người khác (dùng khi nghỉ việc, thay đổi công việc...).
         </p>
         <div>

@@ -72,9 +72,9 @@ import type { MessagesComponent } from './messages.component';
               >
                 <div class="min-w-0">
                   <div class="font-medium text-[#1F2329] truncate">{{ c.fullName }}</div>
-                  <div class="text-[11.5px] text-lark-muted truncate">{{ c.departmentName || c.email }}</div>
+                  <div class="text-[12px] text-lark-muted truncate">{{ c.departmentName || c.email }}</div>
                 </div>
-                <span class="text-[11.5px] text-lark-primary font-medium shrink-0">Nhắn tin</span>
+                <span class="text-[12px] text-lark-primary font-medium shrink-0">Nhắn tin</span>
               </button>
             } @else {
               <label class="px-3 py-2 flex items-center gap-2.5 hover:bg-[#F7F8FA] cursor-pointer">
@@ -86,7 +86,7 @@ import type { MessagesComponent } from './messages.component';
                 />
                 <div class="min-w-0 flex-1">
                   <div class="font-medium text-[#1F2329] truncate">{{ c.fullName }}</div>
-                  <div class="text-[11.5px] text-lark-muted truncate">{{ c.departmentName || c.email }}</div>
+                  <div class="text-[12px] text-lark-muted truncate">{{ c.departmentName || c.email }}</div>
                 </div>
               </label>
             }
@@ -125,7 +125,7 @@ import type { MessagesComponent } from './messages.component';
               />
               <div class="min-w-0 flex-1">
                 <div class="font-medium text-[#1F2329] truncate">{{ c.fullName }}</div>
-                <div class="text-[11.5px] text-lark-muted truncate">{{ c.departmentName || c.email }}</div>
+                <div class="text-[12px] text-lark-muted truncate">{{ c.departmentName || c.email }}</div>
               </div>
             </label>
           }

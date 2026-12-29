@@ -69,7 +69,8 @@ public record EmployeeDocumentDto(
     string? ReviewedByName = null,
     string? EmployeeName = null,
     string? EmployeeCode = null,
-    string? DepartmentName = null
+    string? DepartmentName = null,
+    string? EmployeeAvatarUrl = null
 );
 
 public record EmployeeDocumentReviewRequest(string Status, string? Note = null);

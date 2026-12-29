@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using QTNSHRM.Common;
@@ -65,8 +66,34 @@ public class AiAgentController : ControllerBase
                 providerType = "",
                 chatModel = "",
                 agentModel = "",
-                thinkingLevel = ""
+                thinkingLevel = "",
+                availableModels = Array.Empty<object>()
             }));
+        }
+
+        var availableModels = new List<object>();
+        foreach (var p in providers)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void AddOption(string? model, string tag)
+            {
+                if (string.IsNullOrWhiteSpace(model)) return;
+                var trimmed = model.Trim();
+                if (!seen.Add(trimmed)) return;
+                availableModels.Add(new
+                {
+                    providerId = p.Id,
+                    providerName = p.Name,
+                    providerType = p.ProviderType,
+                    modelName = trimmed,
+                    tag,
+                    thinkingLevel = p.ThinkingLevel
+                });
+            }
+
+            AddOption(p.ChatModel, "Chat");
+            AddOption(p.AgentModel, "Agent");
+            AddOption(p.FallbackModel, "Dự phòng");
         }
 
         return Ok(ApiResponse<object>.Ok(new
@@ -76,7 +103,8 @@ public class AiAgentController : ControllerBase
             providerType = primary.ProviderType,
             chatModel = primary.ChatModel,
             agentModel = primary.AgentModel,
-            thinkingLevel = primary.ThinkingLevel
+            thinkingLevel = primary.ThinkingLevel,
+            availableModels
         }));
     }
 
@@ -89,7 +117,11 @@ public class AiAgentController : ControllerBase
             .Where(c => c.UserId == userId)
             .OrderByDescending(c => c.UpdatedAt)
             .Take(50)
-            .Select(c => new AiConversationDto(c.Id, c.Title, c.CreatedAt, c.UpdatedAt))
+            .Select(c => new AiConversationDto(
+                c.Id,
+                c.Title,
+                DateTime.SpecifyKind(c.CreatedAt, DateTimeKind.Utc),
+                DateTime.SpecifyKind(c.UpdatedAt, DateTimeKind.Utc)))
             .ToListAsync(cancellationToken);
 
         return Ok(ApiResponse<IReadOnlyList<AiConversationDto>>.Ok(list));
@@ -113,7 +145,7 @@ public class AiAgentController : ControllerBase
             .Select(m => new AiMessageDto(
                 m.Id, m.ConversationId, m.Role, m.Content,
                 m.AttachmentsJson, m.ThinkingStepsJson, m.ActionCardJson, m.ActionStatus,
-                m.DurationMs, m.CreatedAt))
+                m.DurationMs, DateTime.SpecifyKind(m.CreatedAt, DateTimeKind.Utc)))
             .ToListAsync(cancellationToken);
 
         return Ok(ApiResponse<IReadOnlyList<AiMessageDto>>.Ok(msgs));
@@ -191,6 +223,7 @@ public class AiAgentController : ControllerBase
     }
 
     [HttpPost("chat/stream")]
+    [EnableRateLimiting("AiChat")]
     public async Task ChatStream([FromBody] AiChatStreamRequest request, CancellationToken cancellationToken)
     {
         var userId = _currentUser.UserId ?? throw new UnauthorizedException();
@@ -298,7 +331,10 @@ public class AiAgentController : ControllerBase
                 request.Mode,
                 async step => await WriteSseEventAsync("thinking_step", step, cancellationToken),
                 async chunk => await WriteSseEventAsync("chunk", new { text = chunk }, cancellationToken),
-                cancellationToken);
+                cancellationToken,
+                isPublicGroup: false,
+                preferredProviderId: request.ProviderId,
+                preferredModel: request.ModelName);
 
             sw.Stop();
             var thinkingJson = outcome.ThinkingSteps.Count > 0

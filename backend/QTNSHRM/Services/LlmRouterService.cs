@@ -26,7 +26,9 @@ public interface ILlmRouterService
         Func<AiThinkingStepDto, Task> onThinkingStep,
         Func<string, Task> onChunk,
         CancellationToken cancellationToken = default,
-        bool isPublicGroup = false);
+        bool isPublicGroup = false,
+        Guid? preferredProviderId = null,
+        string? preferredModel = null);
 }
 
 public class LlmRouterService : ILlmRouterService
@@ -59,12 +61,25 @@ public class LlmRouterService : ILlmRouterService
         Func<AiThinkingStepDto, Task> onThinkingStep,
         Func<string, Task> onChunk,
         CancellationToken cancellationToken = default,
-        bool isPublicGroup = false)
+        bool isPublicGroup = false,
+        Guid? preferredProviderId = null,
+        string? preferredModel = null)
     {
         var settings = await _clientFactory.GetSettingsAsync(cancellationToken);
-        var providers = await _clientFactory.GetActiveProvidersAsync(cancellationToken);
+        var providers = (await _clientFactory.GetActiveProvidersAsync(cancellationToken)).ToList();
         if (providers.Count == 0)
             throw new AppException("Hệ thống chưa cấu hình khóa API cho Trợ lý AI. Vui lòng liên hệ Quản trị viên cao nhất.", 503);
+
+        if (preferredProviderId.HasValue)
+        {
+            var idx = providers.FindIndex(p => p.Id == preferredProviderId.Value);
+            if (idx > 0)
+            {
+                var chosen = providers[idx];
+                providers.RemoveAt(idx);
+                providers.Insert(0, chosen);
+            }
+        }
 
         var useAgentModel =
             !string.IsNullOrWhiteSpace(imageBase64) ||
@@ -78,7 +93,14 @@ public class LlmRouterService : ILlmRouterService
         for (int pIdx = 0; pIdx < providers.Count; pIdx++)
         {
             var provider = providers[pIdx];
-            var primaryModel = useAgentModel ? provider.AgentModel : provider.ChatModel;
+            var isPreferredProvider = !preferredProviderId.HasValue
+                ? pIdx == 0
+                : provider.Id == preferredProviderId.Value;
+
+            var primaryModel = isPreferredProvider && !string.IsNullOrWhiteSpace(preferredModel)
+                ? preferredModel.Trim()
+                : (useAgentModel ? provider.AgentModel : provider.ChatModel);
+
             var modelsToTry = new List<string> { primaryModel };
             if (!string.IsNullOrWhiteSpace(provider.FallbackModel) && !modelsToTry.Contains(provider.FallbackModel, StringComparer.OrdinalIgnoreCase))
                 modelsToTry.Add(provider.FallbackModel);
@@ -226,25 +248,38 @@ public class LlmRouterService : ILlmRouterService
         var thinkingSteps = new List<AiThinkingStepDto>();
         AiActionCardDto? actionCard = null;
         var finalText = new StringBuilder();
+        var streamedAnyText = false;
 
         for (int round = 0; round < 5; round++)
         {
-            var response = await client.Models.GenerateContentAsync(modelName, contents, config, cancellationToken);
-            var candidateContent = response?.Candidates?.FirstOrDefault()?.Content;
-            if (candidateContent?.Parts is null || candidateContent.Parts.Count == 0)
+            var mergedParts = new List<Part>();
+            var functionCalls = new List<FunctionCall>();
+
+            await foreach (var chunkResp in client.Models.GenerateContentStreamAsync(modelName, contents, config, cancellationToken))
+            {
+                var parts = chunkResp?.Candidates?.FirstOrDefault()?.Content?.Parts;
+                if (parts is null || parts.Count == 0) continue;
+
+                foreach (var p in parts)
+                {
+                    mergedParts.Add(p);
+                    if (p.FunctionCall is not null)
+                    {
+                        functionCalls.Add(p.FunctionCall);
+                    }
+                    else if (!string.IsNullOrEmpty(p.Text) && p.Thought != true)
+                    {
+                        finalText.Append(p.Text);
+                        streamedAnyText = true;
+                        await onChunk(p.Text);
+                    }
+                }
+            }
+
+            if (mergedParts.Count == 0)
                 break;
 
-            contents.Add(candidateContent);
-
-            var functionCalls = candidateContent.Parts
-                .Where(p => p.FunctionCall is not null)
-                .Select(p => p.FunctionCall!)
-                .ToList();
-
-            foreach (var textPart in candidateContent.Parts.Where(p => !string.IsNullOrEmpty(p.Text) && p.Thought != true))
-            {
-                finalText.Append(textPart.Text);
-            }
+            contents.Add(new Content { Role = "model", Parts = mergedParts });
 
             if (functionCalls.Count == 0)
                 break;
@@ -288,9 +323,14 @@ public class LlmRouterService : ILlmRouterService
 
         var fullText = finalText.ToString().Trim();
         if (string.IsNullOrWhiteSpace(fullText) && actionCard is not null)
+        {
             fullText = $"Tôi đã chuẩn bị thẻ xác nhận **{actionCard.Title}**. Vui lòng kiểm tra thông tin bên dưới và bấm Xác nhận để thực hiện.";
-
-        await StreamChunksAsync(fullText, onChunk, cancellationToken);
+            await onChunk(fullText);
+        }
+        else if (!streamedAnyText && !string.IsNullOrEmpty(fullText))
+        {
+            await StreamChunksAsync(fullText, onChunk, cancellationToken);
+        }
         return new LlmTurnOutcome(fullText, thinkingSteps, actionCard, modelName);
     }
 

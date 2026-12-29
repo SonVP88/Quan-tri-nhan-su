@@ -23,13 +23,16 @@ import {
 } from '../../core/services/onboarding-okr.service';
 import { ToastService } from '../../core/services/toast.service';
 import { ConfirmModalComponent } from '../../shared/components/confirm-modal/confirm-modal.component';
-import {
+import { LarkAvatarComponent,
   LarkBadgeComponent,
   LarkButtonComponent,
   LarkDrawerComponent,
   LarkEmptyStateComponent,
   LarkModalComponent,
-  LarkSkeletonComponent
+  LarkSkeletonComponent,
+  LarkPageHeaderComponent,
+  LarkTabsComponent,
+  LarkTab
 } from '../../shared/lark-ui';
 import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
 import { EmployeePickerComponent } from '../../shared/components/employee-picker/employee-picker.component';
@@ -41,6 +44,9 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
   selector: 'app-probation-reviews',
   standalone: true,
   imports: [
+    LarkAvatarComponent,
+    LarkTabsComponent,
+    LarkPageHeaderComponent,
     SortHeaderComponent,
     EmployeePickerComponent,
     VnDatePipe,
@@ -60,71 +66,32 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
   template: `
     <div class="space-y-4">
       <!-- Header -->
-      <div class="bg-white border border-[#DEE0E3] rounded-[8px] px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 class="text-[17px] font-semibold text-[#1F2329] flex items-center gap-2">
-            <lucide-icon [img]="ClipboardIcon" class="w-5 h-5 text-lark-primary"></lucide-icon>
-            Đánh giá thử việc &amp; Chuyển chính thức
-          </h1>
-          <p class="text-[12.5px] text-lark-subtext mt-0.5">
-            Quy trình 3 bước khép kín: Nhân viên tự đánh giá → Quản lý chấm điểm → Nhân sự duyệt &amp; chuyển chính thức
-          </p>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <div class="relative">
-            <lucide-icon [img]="SearchIcon" class="w-3.5 h-3.5 text-lark-muted absolute left-2.5 top-1/2 -translate-y-1/2"></lucide-icon>
-            <input
-              type="text"
-              [(ngModel)]="keyword"
-              (ngModelChange)="loadReviews()"
-              placeholder="Tìm tên, mã NV..."
-              class="h-[34px] w-48 pl-8 pr-2.5 rounded-[6px] border border-[#DEE0E3] text-[12.5px] focus:outline-none focus:border-lark-primary"
-            />
-          </div>
-
-          @if (isHrOrAdmin()) {
-            <lark-button variant="primary" (click)="openCreateModal()">
-              <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
-              Tạo phiếu đánh giá
-            </lark-button>
-          }
-        </div>
+      <lark-page-header heading="Đánh giá thử việc và chuyển chính thức" description="Nhân viên tự đánh giá → Quản lý chấm điểm → Nhân sự duyệt">
+      <div class="relative">
+        <lucide-icon [img]="SearchIcon" class="w-3.5 h-3.5 text-lark-muted absolute left-2.5 top-1/2 -translate-y-1/2"></lucide-icon>
+        <input
+          type="text"
+          [(ngModel)]="keyword"
+          (ngModelChange)="loadReviews()"
+          placeholder="Tìm tên, mã NV..."
+          class="h-[34px] w-48 pl-8 pr-2.5 rounded-[6px] border border-[#DEE0E3] text-[13px] focus:outline-none focus:border-lark-primary"
+        />
       </div>
 
-      <!-- Module Switcher (P2.4: Probation | Onboarding/Offboarding | OKR) -->
-      <div class="bg-white border border-[#DEE0E3] rounded-[8px] px-3 py-2 flex items-center gap-1.5 overflow-x-auto">
-        <button type="button" (click)="switchModuleTab('probation')"
-          [class]="moduleTab() === 'probation' ? 'bg-lark-primary text-white font-semibold' : 'text-lark-subtext hover:bg-lark-rowHover'"
-          class="px-3.5 h-[32px] rounded-[6px] text-[12.5px] whitespace-nowrap transition-colors">
-          Đánh giá thử việc
-        </button>
-        <button type="button" (click)="switchModuleTab('lifecycle')"
-          [class]="moduleTab() === 'lifecycle' ? 'bg-lark-primary text-white font-semibold' : 'text-lark-subtext hover:bg-lark-rowHover'"
-          class="px-3.5 h-[32px] rounded-[6px] text-[12.5px] whitespace-nowrap transition-colors">
-          Nhận việc / Nghỉ việc
-        </button>
-        <button type="button" (click)="switchModuleTab('okr')"
-          [class]="moduleTab() === 'okr' ? 'bg-lark-primary text-white font-semibold' : 'text-lark-subtext hover:bg-lark-rowHover'"
-          class="px-3.5 h-[32px] rounded-[6px] text-[12.5px] whitespace-nowrap transition-colors">
-          Mục tiêu
-        </button>
+      @if (isHrOrAdmin()) {
+        <lark-button variant="primary" (click)="openCreateModal()">
+          <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+          Tạo phiếu đánh giá
+        </lark-button>
+      }
+      </lark-page-header>
+
+      <div class="border-b border-lark-border">
+        <lark-tabs [tabs]="moduleTabs" [active]="moduleTab()" (activeChange)="switchModuleTab($event)"></lark-tabs>
       </div>
 
       @if (moduleTab() === 'probation') {
-      <!-- Status Tabs -->
-      <div class="bg-white border border-[#DEE0E3] rounded-[8px] px-3 py-2 flex items-center gap-1 overflow-x-auto">
-        @for (tab of statusTabs; track tab.key) {
-          <button
-            type="button"
-            (click)="activeTab.set(tab.key)"
-            [class]="activeTab() === tab.key ? 'bg-[#EBF2FF] text-lark-primary font-semibold' : 'text-lark-subtext hover:bg-lark-rowHover'"
-            class="px-3 h-[32px] rounded-[6px] text-[12.5px] whitespace-nowrap transition-colors"
-          >
-            {{ tab.label }}
-          </button>
-        }
-      </div>
+      <lark-tabs kind="filter" [tabs]="statusTabs" [active]="activeTab()" (activeChange)="activeTab.set($event)"></lark-tabs>
 
       <!-- Table -->
       <div class="bg-white border border-[#DEE0E3] rounded-[8px] overflow-hidden">
@@ -134,6 +101,8 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
           <lark-empty-state
             title="Chưa có phiếu đánh giá thử việc nào"
             description="Các phiếu đánh giá thử việc sẽ tự động khởi tạo trước ngày kết thúc thử việc 10 ngày hoặc do Nhân sự tạo thủ công."
+            [actionLabel]="activeTab() !== statusTabs[0].key ? 'Xem tất cả phiếu' : isHrOrAdmin() ? 'Tạo phiếu đánh giá' : ''"
+            (actionClick)="activeTab() !== statusTabs[0].key ? activeTab.set(statusTabs[0].key) : openCreateModal()"
           ></lark-empty-state>
         } @else {
           <div class="overflow-x-auto">
@@ -154,20 +123,18 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
                   <tr class="hover:bg-[#F7F8FA] transition-colors">
                     <td class="card-title py-2.5 px-4">
                       <div class="flex items-center gap-2.5">
-                        <div class="w-8 h-8 rounded-full bg-[#EBF2FF] text-lark-primary text-[11px] font-semibold flex items-center justify-center shrink-0">
-                          {{ initials(r.employeeName) }}
-                        </div>
+                        <lark-avatar [name]="r.employeeName" [url]="r.employeeAvatarUrl" [size]="32"></lark-avatar>
                         <div>
                           <div class="font-medium text-[#1F2329]">{{ r.employeeName }}</div>
-                          <div class="text-[11.5px] text-lark-muted">{{ r.employeeCode }} · {{ r.positionName }}</div>
+                          <div class="text-[12px] text-lark-muted">{{ r.employeeCode }} · {{ r.positionName }}</div>
                         </div>
                       </div>
                     </td>
                     <td data-label="Phòng ban" class="py-2.5 px-4 text-lark-subtext">{{ r.departmentName }}</td>
                     <td data-label="Thời gian thử việc" class="py-2.5 px-4">
-                      <div class="text-[12.5px] text-[#1F2329]">{{ r.probationStartDate | vnDate }} → {{ r.probationEndDate | vnDate }}</div>
+                      <div class="text-[13px] text-[#1F2329]">{{ r.probationStartDate | vnDate }} → {{ r.probationEndDate | vnDate }}</div>
                       @if (r.status !== 'Approved' && daysRemaining(r.probationEndDate) <= 7) {
-                        <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 mt-0.5">
+                        <span class="inline-flex items-center gap-1 text-[12px] font-semibold text-amber-600 mt-0.5">
                           <lucide-icon [img]="ClockIcon" class="w-3 h-3"></lucide-icon>
                           {{ daysRemaining(r.probationEndDate) < 0 ? 'Đã quá hạn ' + (-daysRemaining(r.probationEndDate)) + ' ngày' : 'Còn ' + daysRemaining(r.probationEndDate) + ' ngày' }}
                         </span>
@@ -208,13 +175,13 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
         <div class="bg-white border border-[#DEE0E3] rounded-[8px] p-4 space-y-4">
           <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#DEE0E3] pb-3">
             <div>
-              <h2 class="text-[15px] font-semibold text-[#1F2329]">Quy trình nhận việc và nghỉ việc</h2>
+              <h2 class="text-[16px] font-semibold text-[#1F2329]">Quy trình nhận việc và nghỉ việc</h2>
               <p class="text-[12px] text-lark-subtext">Danh sách được tạo tự động khi thêm nhân viên mới hoặc duyệt đơn nghỉ việc. Mỗi việc nằm trong Công việc của người phụ trách.</p>
             </div>
             @if (canTriggerLifecycle()) {
             <div class="flex flex-wrap items-center gap-2" data-testid="lifecycle-trigger">
               <app-employee-picker class="w-64" [(ngModel)]="lifecycleForm.employeeId" />
-              <select [(ngModel)]="lifecycleForm.workflowType" class="h-[34px] px-2.5 rounded-[6px] border border-[#DEE0E3] text-[12.5px] bg-white">
+              <select [(ngModel)]="lifecycleForm.workflowType" class="h-[34px] px-2.5 rounded-[6px] border border-[#DEE0E3] text-[13px] bg-white">
                 <option value="Onboarding">Nhận việc</option>
                 <option value="Offboarding">Nghỉ việc</option>
               </select>
@@ -235,7 +202,7 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
                       <div class="text-[13px] font-medium text-[#1F2329]" [class.line-through]="item.isCompleted" [class.text-lark-muted]="item.isCompleted">
                         {{ item.title }}
                       </div>
-                      <div class="text-[11.5px] text-lark-subtext">
+                      <div class="text-[12px] text-lark-subtext">
                         {{ item.employeeCode }} - {{ item.employeeName }} · Phụ trách: {{ item.assigneeName || 'Chưa giao' }}
                         @if (item.dueDate) { · Hạn {{ item.dueDate | vnDate }} }
                       </div>
@@ -253,7 +220,7 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
         <div class="bg-white border border-[#DEE0E3] rounded-[8px] p-4 space-y-4">
           <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#DEE0E3] pb-3">
             <div>
-              <h2 class="text-[15px] font-semibold text-[#1F2329]">Quản lý mục tiêu &amp; Liên kết Thử việc</h2>
+              <h2 class="text-[16px] font-semibold text-[#1F2329]">Quản lý mục tiêu &amp; Liên kết Thử việc</h2>
               <p class="text-[12px] text-lark-subtext">Theo dõi mục tiêu quý gắn với đánh giá thử việc</p>
             </div>
             <lark-button variant="primary" (click)="showOkrForm.set(!showOkrForm())">+ Tạo mục tiêu mới</lark-button>
@@ -287,7 +254,7 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
                 <div class="flex items-start justify-between gap-3">
                   <div>
                     <div class="font-semibold text-[14px] text-[#1F2329]">{{ obj.title }}</div>
-                    <div class="text-[11.5px] text-lark-subtext">
+                    <div class="text-[12px] text-lark-subtext">
                       {{ obj.ownerName }} · Chu kỳ {{ obj.cycle }}
                       @if (obj.probationReviewId) { · Gắn phiếu thử việc #{{ obj.probationReviewId }} }
                     </div>
@@ -301,7 +268,7 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
                   <div class="h-full bg-lark-primary rounded-full transition-all" [style.width.%]="obj.progress"></div>
                 </div>
                 @for (kr of obj.keyResults; track kr.id) {
-                  <div class="flex items-center justify-between gap-2 text-[12.5px] bg-[#F8F9FA] px-2.5 py-1.5 rounded-[6px]">
+                  <div class="flex items-center justify-between gap-2 text-[13px] bg-[#F8F9FA] px-2.5 py-1.5 rounded-[6px]">
                     <span class="truncate">{{ kr.title }}</span>
                     <div class="flex items-center gap-1.5 shrink-0">
                       <input type="number" [ngModel]="kr.currentValue" (blur)="updateKrProgress(kr.id, $any($event.target).value)" class="w-16 h-[26px] px-1.5 rounded border border-[#DEE0E3] text-right bg-white" />
@@ -363,7 +330,7 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
                 <div class="flex items-center flex-1 last:flex-none">
                   <div class="flex items-center gap-1.5">
                     <span
-                      class="w-6 h-6 rounded-full text-[11px] font-semibold flex items-center justify-center shrink-0"
+                      class="w-6 h-6 rounded-full text-[12px] font-semibold flex items-center justify-center shrink-0"
                       [ngClass]="
                         currentStepIndex(rv.status) > idx
                           ? 'bg-emerald-500 text-white'
@@ -375,7 +342,7 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
                       {{ idx + 1 }}
                     </span>
                     <span
-                      class="text-[11.5px] whitespace-nowrap"
+                      class="text-[12px] whitespace-nowrap"
                       [ngClass]="currentStepIndex(rv.status) >= idx ? 'font-semibold text-[#1F2329]' : 'text-lark-muted'"
                     >
                       {{ step.label }}
@@ -396,7 +363,7 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
           @if (rv.status === 'PendingSelfReview') {
             @if (isSelfOwner(rv)) {
               <div class="space-y-3.5">
-                <div class="p-3 rounded-[6px] bg-[#EBF2FF] text-lark-primary text-[12.5px]">
+                <div class="p-3 rounded-[6px] bg-[#EBF2FF] text-lark-primary text-[13px]">
                   Kỳ thử việc của bạn kết thúc vào <strong>{{ rv.probationEndDate | vnDate }}</strong>. Vui lòng hoàn thành bản tự đánh giá dưới đây.
                 </div>
                 <div>
@@ -427,13 +394,13 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
           <!-- SELF REVIEW READ-ONLY SUMMARY (for Stage 2, 3, 4) -->
           @if (rv.selfReview && rv.status !== 'PendingSelfReview') {
             <div class="p-3.5 rounded-[8px] border border-[#DEE0E3] bg-lark-canvas/40 space-y-2">
-              <div class="text-[12.5px] font-semibold text-[#1F2329]">1. Bản tự đánh giá của nhân viên</div>
-              <div class="text-[12.5px]"><strong class="text-lark-subtext">Thành tích:</strong> {{ rv.selfReview.achievements }}</div>
+              <div class="text-[13px] font-semibold text-[#1F2329]">1. Bản tự đánh giá của nhân viên</div>
+              <div class="text-[13px]"><strong class="text-lark-subtext">Thành tích:</strong> {{ rv.selfReview.achievements }}</div>
               @if (rv.selfReview.challenges) {
-                <div class="text-[12.5px]"><strong class="text-lark-subtext">Khó khăn / Đề xuất:</strong> {{ rv.selfReview.challenges }}</div>
+                <div class="text-[13px]"><strong class="text-lark-subtext">Khó khăn / Đề xuất:</strong> {{ rv.selfReview.challenges }}</div>
               }
               @if (rv.selfReview.expectations) {
-                <div class="text-[12.5px]"><strong class="text-lark-subtext">Mục tiêu chính thức:</strong> {{ rv.selfReview.expectations }}</div>
+                <div class="text-[13px]"><strong class="text-lark-subtext">Mục tiêu chính thức:</strong> {{ rv.selfReview.expectations }}</div>
               }
             </div>
           }
@@ -443,7 +410,7 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
             @if (canManagerEvaluate(rv)) {
               <div class="space-y-4 border border-[#DEE0E3] rounded-[8px] p-4">
                 <div class="flex items-center justify-between">
-                  <span class="text-[13.5px] font-semibold text-[#1F2329]">2. Quản lý chấm điểm (Thang 1–10)</span>
+                  <span class="text-[14px] font-semibold text-[#1F2329]">2. Quản lý chấm điểm (Thang 1–10)</span>
                   <span class="px-2.5 py-1 rounded bg-[#EBF2FF] text-lark-primary font-bold text-[13px]">
                     Điểm TB: {{ liveManagerAvg() }} / 10
                   </span>
@@ -458,7 +425,7 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
                 <div class="space-y-2.5">
                   @for (c of criteriaDefs; track c.key) {
                     <div class="flex items-center gap-3">
-                      <span class="w-44 text-[12.5px] text-[#1F2329]">{{ c.label }}</span>
+                      <span class="w-44 text-[13px] text-[#1F2329]">{{ c.label }}</span>
                       <input type="range" min="1" max="10" [(ngModel)]="mgrForm[c.key]" class="flex-1 accent-[#3370FF]" />
                       <input type="number" min="1" max="10" [(ngModel)]="mgrForm[c.key]" class="w-14 h-[30px] px-2 rounded border border-[#DEE0E3] text-center font-semibold" />
                     </div>
@@ -473,9 +440,9 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
                 <div>
                   <label class="block font-medium mb-1">Đề xuất kết quả *</label>
                   <div class="grid grid-cols-3 gap-2">
-                    <button type="button" (click)="mgrForm.result = 'Pass'" [class]="mgrForm.result === 'Pass' ? 'bg-emerald-50 border-emerald-500 text-emerald-700 font-semibold' : 'border-[#DEE0E3] text-lark-subtext'" class="h-[36px] rounded-[6px] border text-[12.5px]">Đạt chính thức</button>
-                    <button type="button" (click)="mgrForm.result = 'Extend'" [class]="mgrForm.result === 'Extend' ? 'bg-amber-50 border-amber-500 text-amber-700 font-semibold' : 'border-[#DEE0E3] text-lark-subtext'" class="h-[36px] rounded-[6px] border text-[12.5px]">Gia hạn thử việc</button>
-                    <button type="button" (click)="mgrForm.result = 'Fail'" [class]="mgrForm.result === 'Fail' ? 'bg-red-50 border-red-500 text-lark-danger font-semibold' : 'border-[#DEE0E3] text-lark-subtext'" class="h-[36px] rounded-[6px] border text-[12.5px]">Không đạt</button>
+                    <button type="button" (click)="mgrForm.result = 'Pass'" [class]="mgrForm.result === 'Pass' ? 'bg-emerald-50 border-emerald-500 text-emerald-700 font-semibold' : 'border-[#DEE0E3] text-lark-subtext'" class="h-[36px] rounded-[6px] border text-[13px]">Đạt chính thức</button>
+                    <button type="button" (click)="mgrForm.result = 'Extend'" [class]="mgrForm.result === 'Extend' ? 'bg-amber-50 border-amber-500 text-amber-700 font-semibold' : 'border-[#DEE0E3] text-lark-subtext'" class="h-[36px] rounded-[6px] border text-[13px]">Gia hạn thử việc</button>
+                    <button type="button" (click)="mgrForm.result = 'Fail'" [class]="mgrForm.result === 'Fail' ? 'bg-red-50 border-red-500 text-lark-danger font-semibold' : 'border-[#DEE0E3] text-lark-subtext'" class="h-[36px] rounded-[6px] border text-[13px]">Không đạt</button>
                   </div>
                 </div>
 
@@ -514,12 +481,12 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
           @if (rv.managerEvaluation && (rv.status === 'PendingHRApproval' || rv.status === 'Approved')) {
             <div class="p-3.5 rounded-[8px] border border-[#DEE0E3] bg-white space-y-2.5">
               <div class="flex items-center justify-between">
-                <span class="text-[12.5px] font-semibold text-[#1F2329]">2. Đánh giá của Quản lý ({{ rv.reviewerName }})</span>
+                <span class="text-[13px] font-semibold text-[#1F2329]">2. Đánh giá của Quản lý ({{ rv.reviewerName }})</span>
                 <span class="px-2 py-0.5 rounded bg-[#EBF2FF] text-lark-primary font-bold text-[12px]">
                   {{ rv.overallScore }} / 10 · {{ resultLabel(rv.result!) }}
                 </span>
               </div>
-              <div class="grid grid-cols-5 gap-2 text-center text-[11.5px]">
+              <div class="grid grid-cols-5 gap-2 text-center text-[12px]">
                 <div class="p-1.5 rounded bg-lark-canvas">Chuyên môn<br /><strong>{{ rv.managerEvaluation.technical }}/10</strong></div>
                 <div class="p-1.5 rounded bg-lark-canvas">Tiến độ<br /><strong>{{ rv.managerEvaluation.delivery }}/10</strong></div>
                 <div class="p-1.5 rounded bg-lark-canvas">Chủ động<br /><strong>{{ rv.managerEvaluation.proactivity }}/10</strong></div>
@@ -527,7 +494,7 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
                 <div class="p-1.5 rounded bg-lark-canvas">Kỷ luật<br /><strong>{{ rv.managerEvaluation.compliance }}/10</strong></div>
               </div>
               @if (rv.managerEvaluation.comment) {
-                <div class="text-[12.5px] text-lark-subtext"><strong>Nhận xét:</strong> {{ rv.managerEvaluation.comment }}</div>
+                <div class="text-[13px] text-lark-subtext"><strong>Nhận xét:</strong> {{ rv.managerEvaluation.comment }}</div>
               }
             </div>
           }
@@ -539,7 +506,7 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
                 <div class="text-[13px] font-semibold text-[#1F2329]">3. Bộ phận Nhân sự rà soát &amp; Chốt kết quả</div>
 
                 @if (rv.result === 'Pass') {
-                  <div class="grid grid-cols-2 gap-3 text-[12.5px]">
+                  <div class="grid grid-cols-2 gap-3 text-[13px]">
                     <div class="p-2.5 rounded bg-white border border-[#DEE0E3]">
                       <div class="text-lark-muted">Lương thử việc hiện tại</div>
                       <div class="font-semibold text-[#1F2329] mt-0.5">{{ rv.currentBaseSalary | number:'1.0-0' }} ₫</div>
@@ -558,6 +525,14 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
                       <label class="block font-medium mb-1 text-[12px]">Lương đóng BHXH chốt cuối (VNĐ)</label>
                       <input type="number" [(ngModel)]="hrForm.finalInsuranceSalary" class="w-full h-[34px] px-2.5 rounded border border-[#DEE0E3] bg-white" />
                     </div>
+                  </div>
+                }
+
+                @if (rv.result === 'Fail') {
+                  <div>
+                    <label class="block font-medium mb-1 text-[12px]" for="hr-last-day">Ngày làm việc cuối</label>
+                    <input id="hr-last-day" type="date" [min]="todayText" [(ngModel)]="hrForm.lastWorkingDate" class="w-full h-[34px] px-2.5 rounded border border-[#DEE0E3] bg-white" />
+                    <p class="mt-1 text-[12px] text-lark-subtext">Chốt xong, hệ thống tạo việc bàn giao, báo bộ phận Lương và tự chuyển sang nghỉ việc sau ngày này.</p>
                   </div>
                 }
 
@@ -585,17 +560,17 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
           <!-- STAGE 4: Approved -->
           @if (rv.status === 'Approved') {
             <div class="p-4 rounded-[8px] bg-emerald-50 border border-emerald-200 space-y-2.5">
-              <div class="flex items-center gap-2 text-emerald-700 font-semibold text-[13.5px]">
+              <div class="flex items-center gap-2 text-emerald-700 font-semibold text-[14px]">
                 <lucide-icon [img]="CheckCircleIcon" class="w-4 h-4"></lucide-icon>
                 <span>Quy trình đánh giá thử việc đã hoàn tất ({{ resultLabel(rv.result!) }})</span>
               </div>
-              <div class="text-[12.5px] text-emerald-800">
+              <div class="text-[13px] text-emerald-800">
                 @if (rv.result === 'Pass') {
                   Hồ sơ nhân viên đã tự động chuyển sang trạng thái <strong>Chính thức</strong> và cập nhật mức lương mới.
                 } @else if (rv.result === 'Extend') {
                   Thời gian thử việc đã được gia hạn thêm <strong>{{ rv.extendDays }} ngày</strong> (đến {{ rv.probationEndDate | vnDate }}).
                 } @else {
-                  Đã chốt kết quả Không đạt. Bộ phận Nhân sự sẽ thực hiện các thủ tục tiếp theo.
+                  Đã chốt kết quả Không đạt và bắt đầu thủ tục nghỉ việc. Xem ngày làm việc cuối và việc bàn giao trong hồ sơ nhân viên.
                 }
               </div>
               @if (rv.hrNote) {
@@ -618,15 +593,15 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
               <div class="font-semibold text-[13px] text-[#1F2329]">Liên kết Thử việc – Công việc – mục tiêu</div>
               <div class="grid grid-cols-3 gap-2 text-center text-[12px]">
                 <div class="p-2 rounded bg-white border border-[#DEE0E3]">
-                  <div class="font-semibold text-lark-primary text-[15px]">{{ sum.lifecycleTasks.length }}</div>
+                  <div class="font-semibold text-lark-primary text-[16px]">{{ sum.lifecycleTasks.length }}</div>
                   <div class="text-lark-subtext">Việc khi nhận việc</div>
                 </div>
                 <div class="p-2 rounded bg-white border border-[#DEE0E3]">
-                  <div class="font-semibold text-lark-primary text-[15px]">{{ sum.workTasks.length }}</div>
+                  <div class="font-semibold text-lark-primary text-[16px]">{{ sum.workTasks.length }}</div>
                   <div class="text-lark-subtext">Công việc</div>
                 </div>
                 <div class="p-2 rounded bg-white border border-[#DEE0E3]">
-                  <div class="font-semibold text-lark-primary text-[15px]">{{ sum.okrs.length }}</div>
+                  <div class="font-semibold text-lark-primary text-[16px]">{{ sum.okrs.length }}</div>
                   <div class="text-lark-subtext">Mục tiêu gắn kết</div>
                 </div>
               </div>
@@ -648,7 +623,9 @@ type FilterTab = 'all' | 'mine' | 'PendingSelfReview' | 'PendingManager' | 'Pend
       title="Xác nhận Phê duyệt & Chốt kết quả?"
       [message]="selectedReview()?.result === 'Pass'
         ? 'Hệ thống sẽ tự động chuyển trạng thái nhân viên sang Chính thức, cập nhật lương mới và ghi nhật ký hệ thống.'
-        : 'Hệ thống sẽ chốt kết quả đánh giá thử việc này và gửi thông báo cho nhân viên.'"
+        : selectedReview()?.result === 'Fail'
+          ? 'Hệ thống sẽ ghi ngày làm việc cuối, tạo việc bàn giao và báo cho nhân viên. Tài khoản bị khóa sau ngày làm việc cuối theo cấu hình.'
+          : 'Hệ thống sẽ dời ngày kết thúc thử việc, gửi thông báo cho nhân viên và nhắc đánh giá lại trước hạn mới.'"
       confirmLabel="Xác nhận chốt"
       (confirmed)="confirmHrFinalize()"
       (cancelled)="showHrConfirmModal.set(false)"
@@ -694,6 +671,11 @@ export class ProbationReviewsComponent implements OnInit {
   ];
 
   readonly activeTab = signal<FilterTab>('all');
+  readonly moduleTabs: LarkTab<'probation' | 'lifecycle' | 'okr'>[] = [
+    { key: 'probation', label: 'Đánh giá thử việc' },
+    { key: 'lifecycle', label: 'Nhận việc / Nghỉ việc' },
+    { key: 'okr', label: 'Mục tiêu' }
+  ];
   readonly moduleTab = signal<'probation' | 'lifecycle' | 'okr'>('probation');
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -758,9 +740,12 @@ export class ProbationReviewsComponent implements OnInit {
       extendDays: 30
     };
 
+  readonly todayText = new Date().toLocaleDateString('sv-SE');
+
   hrForm = {
     finalBaseSalary: 0,
     finalInsuranceSalary: 0,
+    lastWorkingDate: '',
     hrNote: ''
   };
 
@@ -855,6 +840,7 @@ export class ProbationReviewsComponent implements OnInit {
     this.hrForm = {
       finalBaseSalary: r.proposedBaseSalary ?? r.currentBaseSalary,
       finalInsuranceSalary: r.proposedInsuranceSalary ?? (r.currentInsuranceSalary || r.currentBaseSalary),
+      lastWorkingDate: r.probationEndDate > this.todayText ? r.probationEndDate : this.todayText,
       hrNote: r.hrNote ?? ''
     };
   }
@@ -953,6 +939,7 @@ export class ProbationReviewsComponent implements OnInit {
         approved: true,
         finalBaseSalary: this.hrForm.finalBaseSalary,
         finalInsuranceSalary: this.hrForm.finalInsuranceSalary,
+        lastWorkingDate: r.result === 'Fail' ? this.hrForm.lastWorkingDate || null : null,
         hrNote: this.hrForm.hrNote
       })
       .subscribe({
@@ -985,10 +972,6 @@ export class ProbationReviewsComponent implements OnInit {
     return Math.ceil((end.getTime() - today.getTime()) / 86_400_000);
   }
 
-  initials(name: string): string {
-    const p = (name || 'U').trim().split(/\s+/);
-    return p.length >= 2 ? `${p[0][0]}${p[p.length - 1][0]}`.toUpperCase() : name.slice(0, 2).toUpperCase();
-  }
 
   resultLabel(r: string): string {
     return r === 'Pass' ? 'Đạt' : r === 'Extend' ? 'Gia hạn' : r === 'Fail' ? 'Không đạt' : r;

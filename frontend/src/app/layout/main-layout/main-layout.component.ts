@@ -1,3 +1,4 @@
+import { LarkAvatarComponent } from '../../shared/lark-ui';
 import { CommonModule } from '@angular/common';
 import {
   Component,
@@ -97,6 +98,7 @@ interface NotificationView {
   selector: 'app-main-layout',
   standalone: true,
   imports: [
+    LarkAvatarComponent,
     ConfirmModalComponent,
     CommonModule,
     FormsModule,
@@ -112,16 +114,16 @@ interface NotificationView {
   ],
   template: `
     <div class="min-h-screen flex bg-lark-canvas text-lark-text">
-      <!-- Mobile: backdrop behind the off-canvas menu -->
+      <!-- Mobile & Tablet: backdrop behind the off-canvas menu -->
       @if (mobileNavOpen()) {
-        <div class="fixed inset-0 z-40 bg-black/40 md:hidden" data-testid="mobile-nav-backdrop" (click)="mobileNavOpen.set(false)"></div>
+        <div class="fixed inset-0 z-40 bg-black/40 lg:hidden" data-testid="mobile-nav-backdrop" (click)="mobileNavOpen.set(false)"></div>
       }
 
-      <!-- Left Sidebar: off-canvas below md, fixed 240px (collapsible to 64px) from md up -->
+      <!-- Left Sidebar: off-canvas below lg, fixed 240px (collapsible to 64px) from lg up -->
       <aside
         id="main-nav"
-        [class]="(navCollapsed() ? 'w-[64px]' : 'w-[240px]') + (mobileNavOpen() ? ' translate-x-0' : ' -translate-x-full invisible md:visible')"
-        class="bg-lark-surface border-r border-lark-border flex flex-col transition-all duration-200 shrink-0 select-none fixed inset-y-0 left-0 z-50 h-[100dvh] md:sticky md:top-0 md:z-auto md:h-screen md:translate-x-0"
+        [class]="(navCollapsed() ? 'w-[64px]' : 'w-[240px]') + (mobileNavOpen() ? ' translate-x-0' : ' -translate-x-full invisible lg:visible')"
+        class="bg-lark-surface border-r border-lark-border flex flex-col transition-all duration-200 shrink-0 select-none fixed inset-y-0 left-0 z-50 h-[100dvh] lg:sticky lg:top-0 lg:z-auto lg:h-screen lg:translate-x-0"
       >
         <!-- Logo Header -->
         <div class="h-[56px] px-3.5 flex items-center justify-between border-b border-lark-border">
@@ -132,7 +134,7 @@ interface NotificationView {
             @if (!navCollapsed()) {
               <div class="leading-tight truncate">
                 <div class="font-semibold text-[14px] text-lark-text">QTNSHRM</div>
-                <div class="text-[11px] text-lark-muted">Quản trị nhân sự</div>
+                <div class="text-[12px] text-lark-muted">Quản trị nhân sự</div>
               </div>
             }
           </a>
@@ -155,7 +157,7 @@ interface NotificationView {
                 <button
                   type="button"
                   (click)="toggleNavGroup(group.groupTitle)"
-                  class="w-full px-2.5 py-1 mb-1 rounded-[5px] flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-lark-muted hover:text-lark-text hover:bg-lark-rowHover transition-colors"
+                  class="w-full px-2.5 py-1 mb-1 rounded-[5px] flex items-center justify-between text-[12px] font-semibold uppercase tracking-wider text-lark-muted hover:text-lark-text hover:bg-lark-rowHover transition-colors"
                 >
                   <span class="truncate">{{ group.groupTitle | translate }}</span>
                   <lucide-icon
@@ -176,28 +178,28 @@ interface NotificationView {
                       [ngClass]="isAlsoActive(item) ? '!bg-lark-light !text-lark-primary !font-medium' : ''"
                       [routerLinkActiveOptions]="{ exact: item.route === '/dashboard' }"
                       [title]="navCollapsed() ? (item.label | translate) : ''"
-                      class="flex items-center gap-2.5 px-2.5 h-[36px] rounded-[6px] text-[13.5px] text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
+                      class="flex items-center gap-2.5 px-2.5 h-[36px] rounded-[6px] text-[14px] text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
                     >
                       <lucide-icon [img]="item.icon" class="w-[17px] h-[17px] shrink-0"></lucide-icon>
                       @if (!navCollapsed()) {
                         <span class="truncate flex-1">{{ item.label | translate }}</span>
                         @if (item.badgeType === 'approval' && pendingApprovalCount() > 0) {
-                          <span class="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-lark-danger text-white leading-none">
+                          <span class="px-1.5 py-0.5 text-[12px] font-semibold rounded-full bg-lark-danger text-white leading-none">
                             {{ pendingApprovalCount() }}
                           </span>
                         }
                         @if (item.badgeType === 'messages' && chatUnreadCount() > 0) {
-                          <span class="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-lark-danger text-white leading-none">
+                          <span class="px-1.5 py-0.5 text-[12px] font-semibold rounded-full bg-lark-danger text-white leading-none">
                             {{ chatUnreadCount() > 99 ? '99+' : chatUnreadCount() }}
                           </span>
                         }
                         @if (item.badgeType === 'tasks' && taskPendingCount() > 0) {
-                          <span class="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-lark-primary text-white leading-none">
+                          <span class="px-1.5 py-0.5 text-[12px] font-semibold rounded-full bg-lark-primary text-white leading-none">
                             {{ taskPendingCount() > 99 ? '99+' : taskPendingCount() }}
                           </span>
                         }
                         @if (item.badgeType === 'probation' && probationPendingCount() > 0) {
-                          <span class="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-amber-500 text-white leading-none">
+                          <span class="px-1.5 py-0.5 text-[12px] font-semibold rounded-full bg-amber-500 text-white leading-none">
                             {{ probationPendingCount() > 99 ? '99+' : probationPendingCount() }}
                           </span>
                         }
@@ -231,7 +233,7 @@ interface NotificationView {
             <div class="pointer-events-auto bg-lark-surface border border-lark-border rounded-[8px] shadow-sm p-3.5 flex items-start justify-between gap-3">
               <div class="min-w-0">
                 <div class="text-[13px] font-semibold text-lark-text">{{ t.title }}</div>
-                <div class="text-[12.5px] text-lark-subtext mt-0.5">{{ t.message }}</div>
+                <div class="text-[13px] text-lark-subtext mt-0.5">{{ t.message }}</div>
               </div>
               <button type="button" (click)="toastService.dismiss(t.id)" class="text-lark-muted hover:text-lark-text shrink-0">
                 <lucide-icon [img]="XIcon" class="w-3.5 h-3.5"></lucide-icon>
@@ -248,7 +250,7 @@ interface NotificationView {
               type="button"
               data-testid="mobile-nav-toggle"
               (click)="mobileNavOpen.set(true)"
-              class="md:hidden w-10 h-10 rounded-[6px] flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover"
+              class="lg:hidden w-10 h-10 rounded-[6px] flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover"
               aria-label="Mở menu"
               aria-controls="main-nav"
               [attr.aria-expanded]="mobileNavOpen()"
@@ -272,13 +274,13 @@ interface NotificationView {
             <button
               type="button"
               (click)="openCommandPalette()"
-              class="w-64 sm:w-80 hidden md:flex items-center justify-between h-[36px] px-3 text-[13px] bg-lark-canvas border border-transparent hover:border-lark-border rounded-[6px] text-lark-muted transition-colors"
+              class="w-48 xl:w-72 shrink min-w-0 hidden md:flex items-center justify-between h-[36px] px-3 text-[13px] bg-lark-canvas border border-transparent hover:border-lark-border rounded-[6px] text-lark-muted transition-colors"
             >
               <span class="inline-flex items-center gap-2">
                 <lucide-icon [img]="SearchIcon" class="w-4 h-4"></lucide-icon>
-                <span>{{ 'COMMON.QUICK_SEARCH' | translate }}</span>
+                <span class="whitespace-nowrap">{{ 'COMMON.QUICK_SEARCH' | translate }}</span>
               </span>
-              <kbd class="px-1.5 py-0.5 text-[10px] font-medium text-lark-muted bg-white border border-lark-border rounded">
+              <kbd class="px-1.5 py-0.5 text-[12px] font-medium text-lark-muted bg-white border border-lark-border rounded">
                 Ctrl K
               </kbd>
             </button>
@@ -311,7 +313,7 @@ interface NotificationView {
               <button
                 type="button"
                 (click)="showLangMenu.set(!showLangMenu()); showNotifications.set(false); showProfileMenu.set(false)"
-                class="h-9 px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12.5px] font-medium text-lark-text inline-flex items-center gap-1.5 transition-colors"
+                class="h-9 px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5 transition-colors"
                 title="Ngôn ngữ / Language"
               >
                 <lucide-icon [img]="GlobeIcon" class="w-4 h-4 text-lark-subtext"></lucide-icon>
@@ -365,7 +367,7 @@ interface NotificationView {
             >
               <lucide-icon [img]="MessageSquareIcon" class="w-[18px] h-[18px]"></lucide-icon>
               @if (chatUnreadCount() > 0) {
-                <span class="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-lark-danger text-white text-[10px] font-semibold flex items-center justify-center">
+                <span class="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-lark-danger text-white text-[12px] font-semibold flex items-center justify-center">
                   {{ chatUnreadCount() > 99 ? '99+' : chatUnreadCount() }}
                 </span>
               }
@@ -381,7 +383,7 @@ interface NotificationView {
               >
                 <lucide-icon [img]="BellIcon" class="w-[18px] h-[18px]"></lucide-icon>
                 @if (unreadCount() > 0) {
-                  <span class="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-lark-danger text-white text-[10px] font-semibold flex items-center justify-center">
+                  <span class="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-lark-danger text-white text-[12px] font-semibold flex items-center justify-center">
                     {{ unreadCount() }}
                   </span>
                 }
@@ -391,8 +393,8 @@ interface NotificationView {
                 <div class="fixed inset-x-3 top-[60px] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 bg-lark-surface border border-lark-border rounded-[8px] shadow-sm z-50 overflow-hidden">
                   <div class="px-4 py-3 border-b border-lark-border flex items-center justify-between">
                     <div class="flex items-center gap-2">
-                      <span class="font-semibold text-[13.5px]">Thông báo</span>
-                      <div class="flex bg-lark-canvas rounded-[5px] p-0.5 text-[11px]">
+                      <span class="font-semibold text-[14px]">Thông báo</span>
+                      <div class="flex bg-lark-canvas rounded-[5px] p-0.5 text-[12px]">
                         <button
                           type="button"
                           (click)="notifFilter.set('all')"
@@ -421,13 +423,13 @@ interface NotificationView {
                   </div>
                   <div class="max-h-80 overflow-y-auto divide-y divide-lark-border">
                     @if (filteredNotifications().length === 0) {
-                      <div class="py-8 text-center text-[12.5px] text-lark-muted">Không có thông báo nào.</div>
+                      <div class="py-8 text-center text-[13px] text-lark-muted">Không có thông báo nào.</div>
                     } @else {
                       @for (n of filteredNotifications(); track n.id) {
                         <button type="button" (click)="openNotification(n)" class="w-full text-left px-4 py-3 hover:bg-lark-rowHover transition-colors" [ngClass]="{ 'bg-lark-light/40': !n.isRead }">
                           <div class="flex items-start justify-between gap-2">
-                            <p class="text-[12.5px] font-semibold text-lark-text">{{ n.title }}</p>
-                            <span class="text-[11px] text-lark-muted shrink-0">{{ n.time }}</span>
+                            <p class="text-[13px] font-semibold text-lark-text">{{ n.title }}</p>
+                            <span class="text-[12px] text-lark-muted shrink-0">{{ n.time }}</span>
                           </div>
                           <p class="text-[12px] text-lark-subtext mt-1">{{ n.message }}</p>
                         </button>
@@ -447,14 +449,12 @@ interface NotificationView {
                 (click)="toggleProfileMenu()"
                 class="flex items-center gap-2 py-1 px-2 rounded-[6px] hover:bg-lark-rowHover transition-colors"
               >
-                <div class="w-8 h-8 rounded-full bg-lark-primary text-white font-semibold text-[12px] flex items-center justify-center">
-                  {{ userInitials() }}
-                </div>
-                <div class="text-left hidden md:block">
+                <lark-avatar [name]="currentUser()?.fullName" [url]="currentUser()?.avatarUrl"></lark-avatar>
+                <div class="text-left hidden md:block whitespace-nowrap">
                   <div class="text-[13px] font-medium text-lark-text leading-tight">
                     {{ currentUser()?.fullName || 'Người dùng' }}
                   </div>
-                  <div class="text-[11px] text-lark-muted leading-tight">
+                  <div class="text-[12px] text-lark-muted leading-tight">
                     {{ currentUser()?.positionName || currentUser()?.roleName }}
                   </div>
                 </div>
@@ -465,7 +465,7 @@ interface NotificationView {
                 <div class="absolute right-0 mt-2 w-56 bg-lark-surface border border-lark-border rounded-[8px] shadow-sm z-50 py-1.5">
                   <div class="px-3.5 py-2 border-b border-lark-border">
                     <div class="text-[13px] font-semibold text-lark-text truncate">{{ currentUser()?.fullName }}</div>
-                    <div class="text-[11px] text-lark-muted truncate">{{ currentUser()?.email }}</div>
+                    <div class="text-[12px] text-lark-muted truncate">{{ currentUser()?.email }}</div>
                   </div>
                   <a
                     routerLink="/profile"
@@ -567,7 +567,7 @@ interface NotificationView {
                 <button
                   type="button"
                   (click)="startNewDrawerChat()"
-                  class="h-[28px] px-2 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[11.5px] font-medium text-lark-primary inline-flex items-center gap-1"
+                  class="h-[28px] px-2 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[12px] font-medium text-lark-primary inline-flex items-center gap-1"
                   title="Cuộc trò chuyện mới"
                 >
                   <lucide-icon [img]="PlusIcon" class="w-3 h-3"></lucide-icon>
@@ -576,7 +576,7 @@ interface NotificationView {
                 <a
                   routerLink="/ai-assistant"
                   (click)="showAiDrawer.set(false)"
-                  class="h-[28px] px-2 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[11.5px] font-medium text-lark-subtext inline-flex items-center gap-1"
+                  class="h-[28px] px-2 rounded-[6px] border border-lark-border hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext inline-flex items-center gap-1"
                   [title]="'AI_AGENT.EXPAND' | translate"
                 >
                   <lucide-icon [img]="ExpandIcon" class="w-3.5 h-3.5"></lucide-icon>
@@ -593,7 +593,7 @@ interface NotificationView {
             </div>
             @if (drawerConversations().length > 0) {
               <div class="px-4 py-2 border-b border-lark-border bg-lark-canvas/50 flex items-center gap-2 shrink-0">
-                <span class="text-[11.5px] text-lark-muted shrink-0">{{ 'AI_AGENT.HISTORY' | translate }}:</span>
+                <span class="text-[12px] text-lark-muted shrink-0">{{ 'AI_AGENT.HISTORY' | translate }}:</span>
                 <select
                   [ngModel]="drawerConversationId()"
                   (ngModelChange)="drawerConversationId.set($event)"
@@ -702,14 +702,6 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       : this.notifications()
   );
 
-  readonly userInitials = computed(() => {
-    const name = this.currentUser()?.fullName?.trim();
-    if (!name) return 'U';
-    const parts = name.split(/\s+/);
-    return parts.length >= 2
-      ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
-      : name.slice(0, 2).toUpperCase();
-  });
 
   private readonly navGroups: NavGroup[] = [
     {
@@ -864,6 +856,26 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
     else this.currentBreadcrumb.set('NAV.DASHBOARD');
   }
 
+  private formatNotificationTime(iso: string): string {
+    const normalized = /[zZ]$|[+-]\d{2}:\d{2}$/.test(iso) ? iso : `${iso}Z`;
+    const d = new Date(normalized);
+    if (isNaN(d.getTime())) return '';
+    const now = new Date();
+    const isToday =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    if (isToday) {
+      return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    }
+    return d.toLocaleString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit'
+    });
+  }
+
   private fetchNotifications(): void {
     this.approvalService.getNotifications().subscribe({
       next: (res) => {
@@ -872,7 +884,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
             id: n.id,
             title: n.title,
             message: n.message,
-            time: new Date(n.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+            time: this.formatNotificationTime(n.createdAt),
             isRead: n.isRead,
             type: n.type === 'ContractAlert' ? 'ContractAlert' : 'Approval',
             actionUrl: n.actionUrl

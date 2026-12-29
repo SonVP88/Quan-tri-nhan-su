@@ -13,8 +13,22 @@ public record AttendancePeriodSummaryDto(
     int DisputedCount,
     int PendingCount,
     string? MyConfirmationStatus,
-    string? MyDisputeNote
+    string? MyDisputeNote,
+    int PendingRequestCount = 0
 );
+
+public record AttendanceConfirmationDto(
+    int EmployeeId,
+    string EmployeeCode,
+    string FullName,
+    string? AvatarUrl,
+    string DepartmentName,
+    string Status,
+    string? DisputeNote,
+    DateTime? ConfirmedAt
+);
+
+public record ResolveAttendanceDisputeRequest(string Reply);
 
 public record OpenAttendanceConfirmRequest(
     DateTime? ConfirmDeadline = null

@@ -35,7 +35,7 @@ import type { WorkHubComponent } from './work-hub.component';
                   >
                     #{{ t.id }} {{ t.title }}
                   </button>
-                  <div class="flex items-center gap-2.5 mt-0.5 text-[11.5px] text-lark-muted">
+                  <div class="flex items-center gap-2.5 mt-0.5 text-[12px] text-lark-muted">
                     @if (t.parentTaskId) {
                       <span>↳ Con của #{{ t.parentTaskId }}</span>
                     }
@@ -50,11 +50,11 @@ import type { WorkHubComponent } from './work-hub.component';
                     }
                   </div>
                 </td>
-                <td class="py-2.5 px-3 text-[12.5px]">
+                <td class="py-2.5 px-3 text-[13px]">
                   @if (t.projectName) {
                     <div class="font-medium text-lark-text">[{{ t.projectCode }}] {{ t.projectName }}</div>
                     @if (t.phaseName) {
-                      <div class="text-[11.5px] text-lark-muted">{{ t.phaseName }}</div>
+                      <div class="text-[12px] text-lark-muted">{{ t.phaseName }}</div>
                     }
                   } @else {
                     <span class="text-lark-muted">—</span>
@@ -62,21 +62,21 @@ import type { WorkHubComponent } from './work-hub.component';
                 </td>
                 <td class="py-2.5 px-3">
                   <div class="flex items-center gap-1.5">
-                    <span class="text-[11px] font-medium px-1.5 py-0.5 rounded" [ngClass]="host.taskTypeClass(t.taskType)">
+                    <span class="text-[12px] font-medium px-1.5 py-0.5 rounded" [ngClass]="host.taskTypeClass(t.taskType)">
                       {{ host.taskTypeLabel(t.taskType) }}
                     </span>
-                    <span class="text-[11px] font-medium px-1.5 py-0.5 rounded" [ngClass]="host.priorityClass(t.priority)">
+                    <span class="text-[12px] font-medium px-1.5 py-0.5 rounded" [ngClass]="host.priorityClass(t.priority)">
                       {{ host.priorityLabel(t.priority) }}
                     </span>
                   </div>
                 </td>
-                <td class="py-2.5 px-3 text-[12.5px]">
+                <td class="py-2.5 px-3 text-[13px]">
                   <div>{{ t.assigneeName || 'Chưa giao' }}</div>
                   @if (t.assignees.length > 1) {
-                    <div class="text-[11px] text-lark-muted">+{{ t.assignees.length - 1 }} đồng phụ trách</div>
+                    <div class="text-[12px] text-lark-muted">+{{ t.assignees.length - 1 }} đồng phụ trách</div>
                   }
                 </td>
-                <td class="py-2.5 px-3 text-[12.5px]">
+                <td class="py-2.5 px-3 text-[13px]">
                   @if (t.deadline) {
                     <span class="font-medium" [ngClass]="host.deadlineClass(t.deadlineState)">{{ host.formatDate(t.deadline) }}</span>
                   } @else {

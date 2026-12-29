@@ -62,9 +62,9 @@ import type { MessagesComponent } from './messages.component';
         <div>
           <label class="block font-medium mb-1">Hạn chót</label>
           <div class="flex flex-wrap gap-1.5 mb-1.5">
-            <button type="button" (click)="applyQuickTaskDue('today')" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[11.5px] text-lark-primary">Hôm nay 17:30</button>
-            <button type="button" (click)="applyQuickTaskDue('tomorrow')" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[11.5px] text-lark-primary">Ngày mai</button>
-            <button type="button" (click)="applyQuickTaskDue('weekend')" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[11.5px] text-lark-primary">Cuối tuần</button>
+            <button type="button" (click)="applyQuickTaskDue('today')" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[12px] text-lark-primary">Hôm nay 17:30</button>
+            <button type="button" (click)="applyQuickTaskDue('tomorrow')" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[12px] text-lark-primary">Ngày mai</button>
+            <button type="button" (click)="applyQuickTaskDue('weekend')" class="px-2 py-0.5 rounded bg-lark-canvas hover:bg-[#EBF2FF] text-[12px] text-lark-primary">Cuối tuần</button>
           </div>
           <input type="datetime-local" [(ngModel)]="host.quickTaskForm.dueDateLocal" class="w-full h-[36px] px-3 rounded-[6px] border border-[#DEE0E3]" />
         </div>

@@ -65,6 +65,17 @@ public class AttendanceController : ControllerBase
         return Ok(ApiResponse<AttendanceSummaryResponse>.Ok(data));
     }
 
+    [HttpGet("day-detail")]
+    [RequirePermission(Permissions.EmployeesView)]
+    public async Task<ActionResult<ApiResponse<AttendanceDayDetailDto>>> GetDayDetail(
+        [FromQuery] int employeeId,
+        [FromQuery] DateOnly workDate,
+        CancellationToken cancellationToken)
+    {
+        var data = await _attendanceService.GetDayDetailAsync(employeeId, workDate, cancellationToken);
+        return Ok(ApiResponse<AttendanceDayDetailDto>.Ok(data));
+    }
+
     [HttpGet("export")]
     [RequirePermission(Permissions.EmployeesView)]
     public async Task<IActionResult> ExportExcel(

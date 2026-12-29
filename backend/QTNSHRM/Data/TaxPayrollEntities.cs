@@ -102,6 +102,10 @@ public class PayrollAdjustment
     public string Reason { get; set; } = string.Empty;
     public int CreatedByUserId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>Phiếu lương có sai lệch; có giá trị khi đây là khoản bù/thu hồi chuyển sang kỳ lương sau.</summary>
+    public int? SourcePayslipId { get; set; }
+    /// <summary>Kỳ lương đã nhận khoản bù/thu hồi; null là đang chờ.</summary>
+    public int? AppliedPeriodId { get; set; }
 
     [ForeignKey(nameof(PayrollPeriodId))]
     public PayrollPeriod? PayrollPeriod { get; set; }

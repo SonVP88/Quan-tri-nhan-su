@@ -1,6 +1,8 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import {
   CalendarDays,
   ChevronLeft,
@@ -13,6 +15,8 @@ import {
   AlertCircle,
   X
 } from 'lucide-angular';
+import { AttendanceDayDetailComponent } from './attendance-day-detail.component';
+import { AttendancePeriodPanelComponent } from './attendance-period-panel.component';
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
@@ -23,12 +27,14 @@ import {
   AttendanceSummaryResponse,
   EmployeeAttendanceSummary
 } from '../../core/models/attendance-leave.model';
-import {
+import { LarkAvatarComponent,
   LarkBadgeComponent,
   LarkButtonComponent,
   LarkEmptyStateComponent,
+  LarkFiltersComponent,
   LarkModalComponent,
-  LarkSkeletonComponent
+  LarkSkeletonComponent,
+  LarkPageHeaderComponent
 } from '../../shared/lark-ui';
 import { normalizeText } from '../../shared/utils/download';
 
@@ -38,68 +44,68 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
   selector: 'app-attendance-summary',
   standalone: true,
   imports: [
+    LarkAvatarComponent,
+    LarkPageHeaderComponent,
+    AttendanceDayDetailComponent,
+    AttendancePeriodPanelComponent,
     CommonModule,
     FormsModule,
     LucideAngularModule,
     LarkBadgeComponent,
     LarkButtonComponent,
     LarkEmptyStateComponent,
+  LarkFiltersComponent,
     LarkModalComponent,
     LarkSkeletonComponent
   ],
   template: `
     <div class="space-y-4">
       <!-- Page Header -->
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Bảng công tổng hợp</h1>
-          <p class="text-[13px] text-lark-subtext mt-0.5">
-            Ma trận chấm công theo tháng · Rê chuột để xem chi tiết giờ vào/ra hoặc bấm vào ô để hậu kiểm &amp; chỉnh sửa
-          </p>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <!-- Month Switcher -->
-          <div class="inline-flex items-center h-[36px] rounded-[6px] border border-lark-border bg-lark-surface overflow-hidden">
-            <button
-              type="button"
-              (click)="shiftMonth(-1)"
-              class="w-8 h-full flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
-              title="Tháng trước"
-            >
-              <lucide-icon [img]="ChevronLeftIcon" class="w-4 h-4"></lucide-icon>
-            </button>
-            <span class="px-3 text-[13px] font-semibold text-lark-text tabular-nums select-none">
-              Tháng {{ selectedMonth < 10 ? '0' + selectedMonth : selectedMonth }}/{{ selectedYear }}
-            </span>
-            <button
-              type="button"
-              (click)="shiftMonth(1)"
-              class="w-8 h-full flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
-              title="Tháng sau"
-            >
-              <lucide-icon [img]="ChevronRightIcon" class="w-4 h-4"></lucide-icon>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            (click)="goToCurrentMonth()"
-            class="h-[36px] px-3 rounded-[6px] bg-lark-surface border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text transition-colors"
-          >
-            Tháng này
-          </button>
-
-          <button
-            type="button"
-            (click)="exportExcel()"
-            class="h-[36px] px-3.5 rounded-[6px] bg-lark-primary hover:bg-lark-hover text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
-          >
-            <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
-            Xuất Excel (.xlsx)
-          </button>
-        </div>
+      <lark-page-header heading="Bảng công tổng hợp" description="Rê chuột vào ô để xem giờ vào, giờ ra; bấm vào ô để xem chi tiết">
+      <!-- Month Switcher -->
+      <div class="inline-flex items-center h-[36px] rounded-[6px] border border-lark-border bg-lark-surface overflow-hidden">
+        <button
+          type="button"
+          (click)="shiftMonth(-1)"
+          class="w-8 h-full flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
+          title="Tháng trước"
+        >
+          <lucide-icon [img]="ChevronLeftIcon" class="w-4 h-4"></lucide-icon>
+        </button>
+        <span class="px-3 text-[13px] font-semibold text-lark-text tabular-nums select-none">
+          Tháng {{ selectedMonth < 10 ? '0' + selectedMonth : selectedMonth }}/{{ selectedYear }}
+        </span>
+        <button
+          type="button"
+          (click)="shiftMonth(1)"
+          class="w-8 h-full flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
+          title="Tháng sau"
+        >
+          <lucide-icon [img]="ChevronRightIcon" class="w-4 h-4"></lucide-icon>
+        </button>
       </div>
+
+      <button
+        type="button"
+        (click)="goToCurrentMonth()"
+        class="h-[36px] px-3 rounded-[6px] bg-lark-surface border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text transition-colors"
+      >
+        Tháng này
+      </button>
+
+      <button
+        type="button"
+        (click)="exportExcel()"
+        class="h-[36px] px-3.5 rounded-[6px] bg-lark-primary hover:bg-lark-hover text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+      >
+        <lucide-icon [img]="DownloadIcon" class="w-4 h-4"></lucide-icon>
+        Xuất Excel
+      </button>
+      </lark-page-header>
+
+      @if (canManageAttendance()) {
+        <app-attendance-period-panel [month]="selectedMonth" [year]="selectedYear" (locateEmployee)="setQuickFilter('all'); onSearchChange($event)"></app-attendance-period-panel>
+      }
 
       <!-- KPI Summary Strip -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -113,8 +119,8 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
             <lucide-icon [img]="UsersIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
           </div>
           <div class="mt-1.5 flex items-baseline gap-2">
-            <span class="text-[20px] font-bold text-lark-text tabular-nums">{{ kpiStats().totalEmployees }}</span>
-            <span class="text-[12.5px] text-lark-muted">{{ kpiStats().withWorkCount }} người có công</span>
+            <span class="text-[18px] font-bold text-lark-text tabular-nums">{{ kpiStats().totalEmployees }}</span>
+            <span class="text-[13px] text-lark-muted">{{ kpiStats().withWorkCount }} người có công</span>
           </div>
         </div>
 
@@ -128,8 +134,8 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
             <lucide-icon [img]="CalendarIcon" class="w-4 h-4 text-lark-success"></lucide-icon>
           </div>
           <div class="mt-1.5 flex items-baseline gap-2">
-            <span class="text-[20px] font-bold text-lark-success tabular-nums">{{ kpiStats().totalPresentDays }}</span>
-            <span class="text-[12.5px] text-lark-muted tabular-nums">{{ kpiStats().totalWorkHours | number:'1.0-1' }} giờ làm</span>
+            <span class="text-[18px] font-bold text-lark-success tabular-nums">{{ kpiStats().totalPresentDays }}</span>
+            <span class="text-[13px] text-lark-muted tabular-nums">{{ kpiStats().totalWorkHours | number:'1.0-1' }} giờ làm</span>
           </div>
         </div>
 
@@ -143,8 +149,8 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
             <lucide-icon [img]="ClockIcon" class="w-4 h-4 text-lark-warning"></lucide-icon>
           </div>
           <div class="mt-1.5 flex items-baseline gap-2">
-            <span class="text-[20px] font-bold text-lark-warning tabular-nums">{{ kpiStats().totalLateDays }}</span>
-            <span class="text-[12.5px] text-lark-muted">{{ kpiStats().lateEmployees }} nhân sự</span>
+            <span class="text-[18px] font-bold text-lark-warning tabular-nums">{{ kpiStats().totalLateDays }}</span>
+            <span class="text-[13px] text-lark-muted">{{ kpiStats().lateEmployees }} nhân sự</span>
           </div>
         </div>
 
@@ -158,8 +164,8 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
             <lucide-icon [img]="AlertIcon" class="w-4 h-4 text-purple-600"></lucide-icon>
           </div>
           <div class="mt-1.5 flex items-baseline gap-2">
-            <span class="text-[20px] font-bold text-purple-600 tabular-nums">{{ kpiStats().totalLeaveDays }}</span>
-            <span class="text-[12.5px] text-lark-muted tabular-nums">Làm từ xa: {{ kpiStats().totalWfhDays }} · Làm thêm: {{ kpiStats().totalOtHours | number:'1.0-1' }}h</span>
+            <span class="text-[18px] font-bold text-purple-600 tabular-nums">{{ kpiStats().totalLeaveDays }}</span>
+            <span class="text-[13px] text-lark-muted tabular-nums">Làm từ xa: {{ kpiStats().totalWfhDays }} · Làm thêm: {{ kpiStats().totalOtHours | number:'1.0-1' }}h</span>
           </div>
         </div>
       </div>
@@ -167,6 +173,7 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
       <!-- Filter Bar + Quick Chips + Legend -->
       <div class="bg-lark-surface border border-lark-border rounded-[8px] p-3.5 space-y-3">
         <div class="flex flex-wrap items-center gap-2.5">
+          <lark-filters [count]="selectedDepartmentId ? 1 : 0">
           <select
             [(ngModel)]="selectedMonth"
             (change)="loadSummary()"
@@ -198,8 +205,10 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
             }
           </select>
 
+          </lark-filters>
+
           <!-- Search Input (Flex container prevents icon overlap) -->
-          <div class="flex items-center gap-2 flex-1 min-w-[220px] h-[36px] px-3 rounded-[6px] bg-lark-canvas border border-lark-border focus-within:bg-lark-surface focus-within:border-lark-primary transition-colors">
+          <div class="flex items-center gap-2 flex-1 min-w-[160px] sm:min-w-[220px] h-[36px] px-3 rounded-[6px] bg-lark-canvas border border-lark-border focus-within:bg-lark-surface focus-within:border-lark-primary transition-colors">
             <lucide-icon [img]="SearchIcon" class="w-4 h-4 text-lark-muted shrink-0"></lucide-icon>
             <input
               type="text"
@@ -222,7 +231,7 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
         </div>
 
         <!-- Quick Status Filters & Compact Legend -->
-        <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 pt-2.5 border-t border-lark-border/70">
+        <div class="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-2.5 pt-2.5 border-t border-lark-border/70">
           <div class="flex flex-wrap items-center gap-1.5">
             @for (f of filterTabs(); track f.key) {
               <button
@@ -246,7 +255,7 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
             }
           </div>
 
-          <div class="flex flex-wrap items-center gap-3 text-[12.5px] text-lark-subtext">
+          <div class="flex flex-wrap items-center gap-3 text-[13px] text-lark-subtext">
             <span class="inline-flex items-center gap-1.5">
               <span class="w-5 h-5 rounded-[4px] bg-lark-successBg text-lark-success font-bold flex items-center justify-center text-[12px]">✓</span>
               Đủ công
@@ -286,6 +295,8 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
             <lark-empty-state
               title="Không có nhân sự phù hợp"
               description="Thử thay đổi bộ lọc phòng ban, trạng thái hoặc từ khóa tìm kiếm."
+              [actionLabel]="searchQuery() || selectedDepartmentId || quickFilter() !== 'all' ? 'Xóa bộ lọc' : ''"
+              (actionClick)="clearFilters()"
             ></lark-empty-state>
           </div>
         } @else {
@@ -322,11 +333,9 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
                 @for (emp of paginatedEmployees(); track emp.employeeId) {
                   <tr class="group hover:bg-lark-rowHover/60 transition-colors">
                     <!-- Sticky Employee Column -->
-                    <td class="py-2 px-2.5 md:px-3.5 sticky left-0 bg-lark-surface group-hover:bg-lark-rowHover/60 z-20 border-r border-lark-border transition-colors">
+                    <td class="py-2 px-2.5 md:px-3.5 sticky left-0 bg-lark-surface group-hover:bg-lark-rowHover z-20 border-r border-lark-border transition-colors">
                       <div class="flex items-center gap-2.5">
-                        <span class="w-7 h-7 rounded-full bg-lark-light text-lark-primary text-[12px] font-semibold hidden md:flex items-center justify-center shrink-0">
-                          {{ getInitials(emp.fullName) }}
-                        </span>
+                        <lark-avatar [name]="emp.fullName" [url]="emp.avatarUrl" [size]="28" class="hidden md:block"></lark-avatar>
                         <div class="min-w-0">
                           <div class="font-medium text-lark-text truncate max-w-[108px] md:max-w-[155px]" [title]="emp.fullName">
                             {{ emp.fullName }}
@@ -339,9 +348,9 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
                     </td>
 
                     <!-- Sticky Total Column -->
-                    <td class="py-2 px-2 sticky left-[132px] md:left-[220px] bg-lark-surface group-hover:bg-lark-rowHover/60 z-20 text-center border-r border-lark-border shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)] transition-colors">
+                    <td class="py-2 px-2 sticky left-[132px] md:left-[220px] bg-lark-surface group-hover:bg-lark-rowHover z-20 text-center border-r border-lark-border shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)] transition-colors">
                       <div
-                        class="text-[13.5px] font-bold tabular-nums leading-tight"
+                        class="text-[14px] font-bold tabular-nums leading-tight"
                         [ngClass]="emp.presentDays > 0 ? 'text-lark-primary' : 'text-lark-muted'"
                       >
                         {{ emp.presentDays }}
@@ -375,10 +384,13 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
                         "
                       >
                         <span
-                          class="w-8 h-8 mx-auto rounded-[6px] flex items-center justify-center font-semibold text-[13px] transition-all hover:ring-2 hover:ring-lark-primary/40"
+                          class="relative w-8 h-8 mx-auto rounded-[6px] flex items-center justify-center font-semibold text-[13px] transition-all hover:ring-2 hover:ring-lark-primary/40"
                           [ngClass]="cellClass(cell.status)"
                         >
                           {{ cellSymbol(cell.status) }}
+                          @if (cell.isCorrected) {
+                            <span class="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-lark-primary border border-white"></span>
+                          }
                         </span>
                       </td>
                     }
@@ -436,8 +448,8 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
       <!-- Cell Detail & Edit Modal -->
       <lark-modal
         [open]="!!editingCell()"
-        [title]="'Chi tiết công ngày ' + (editingCell()?.workDate || '')"
-        maxWidth="460px"
+        [title]="'Chi tiết công ngày ' + ((editingCell()?.workDate | date:'dd/MM/yyyy') || '')"
+        maxWidth="680px"
         (closed)="editingCell.set(null)"
       >
         @if (editingCell(); as cellInfo) {
@@ -457,56 +469,35 @@ type QuickFilter = 'all' | 'hasWork' | 'late' | 'leave' | 'absent' | 'issue';
               </lark-badge>
             </div>
 
-            @if (cellInfo.wifiLabel || cellInfo.checkInIp || cellInfo.faceMatchScore) {
-              <div class="p-3 rounded-[8px] bg-lark-canvas/50 border border-lark-border text-[12px] space-y-1">
-                @if (cellInfo.wifiLabel || cellInfo.checkInIp) {
-                  <div>Wi-Fi / IP: <strong>{{ cellInfo.wifiLabel || '—' }}</strong> ({{ cellInfo.checkInIp || '—' }})</div>
-                }
-                @if (cellInfo.faceMatchScore) {
-                  <div>Độ khớp khuôn mặt: <strong class="text-lark-success">{{ cellInfo.faceMatchScore }}%</strong></div>
-                }
+            <app-attendance-day-detail [employeeId]="cellInfo.employeeId" [workDate]="cellInfo.workDate"></app-attendance-day-detail>
+
+            @if (canManageAttendance()) {
+              <div class="pt-3 border-t border-lark-border space-y-3">
+                <div class="font-semibold text-lark-text">Sửa công trực tiếp</div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-[12px] font-medium mb-1">Giờ vào</label>
+                    <input type="time" [(ngModel)]="editForm.checkInTime" class="w-full px-3 border border-lark-border bg-lark-surface" />
+                  </div>
+                  <div>
+                    <label class="block text-[12px] font-medium mb-1">Giờ ra</label>
+                    <input type="time" [(ngModel)]="editForm.checkOutTime" class="w-full px-3 border border-lark-border bg-lark-surface" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block text-[12px] font-medium mb-1">Trạng thái chấm công</label>
+                  <select [(ngModel)]="editForm.status" class="w-full px-3 border border-lark-border bg-lark-surface">
+                    <option value="Present">Đủ công</option>
+                    <option value="Late">Đi muộn</option>
+                    <option value="EarlyLeave">Về sớm</option>
+                    <option value="WFH">Làm việc từ xa</option>
+                    <option value="OnLeave">Nghỉ phép</option>
+                    <option value="Absent">Thiếu công / Vắng</option>
+                  </select>
+                </div>
               </div>
             }
-
-            @if (cellInfo.checkInPhotoUrl || cellInfo.checkOutPhotoUrl) {
-              <div class="grid grid-cols-2 gap-2.5">
-                @if (cellInfo.checkInPhotoUrl) {
-                  <div>
-                    <div class="text-[11px] text-lark-muted mb-1">Ảnh chấm công vào</div>
-                    <img [src]="cellInfo.checkInPhotoUrl!" alt="Check-in" class="w-full h-28 object-cover rounded-[6px] border border-lark-border" />
-                  </div>
-                }
-                @if (cellInfo.checkOutPhotoUrl) {
-                  <div>
-                    <div class="text-[11px] text-lark-muted mb-1">Ảnh chấm công ra</div>
-                    <img [src]="cellInfo.checkOutPhotoUrl!" alt="Check-out" class="w-full h-28 object-cover rounded-[6px] border border-lark-border" />
-                  </div>
-                }
-              </div>
-            }
-
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block text-[12px] font-medium mb-1">Giờ vào</label>
-                <input type="time" [(ngModel)]="editForm.checkInTime" [disabled]="!canManageAttendance()" class="w-full px-3 border border-lark-border bg-lark-surface" />
-              </div>
-              <div>
-                <label class="block text-[12px] font-medium mb-1">Giờ ra</label>
-                <input type="time" [(ngModel)]="editForm.checkOutTime" [disabled]="!canManageAttendance()" class="w-full px-3 border border-lark-border bg-lark-surface" />
-              </div>
-            </div>
-
-            <div>
-              <label class="block text-[12px] font-medium mb-1">Trạng thái chấm công</label>
-              <select [(ngModel)]="editForm.status" [disabled]="!canManageAttendance()" class="w-full px-3 border border-lark-border bg-lark-surface">
-                <option value="Present">Đủ công</option>
-                <option value="Late">Đi muộn</option>
-                <option value="EarlyLeave">Về sớm</option>
-                <option value="WFH">Làm việc từ xa</option>
-                <option value="OnLeave">Nghỉ phép</option>
-                <option value="Absent">Thiếu công / Vắng</option>
-              </select>
-            </div>
 
             <div class="pt-2 flex justify-end gap-2 border-t border-lark-border">
               <lark-button variant="secondary" (click)="editingCell.set(null)">Đóng</lark-button>
@@ -525,6 +516,8 @@ export class AttendanceSummaryComponent implements OnInit {
   private readonly coreHrService = inject(CoreHrService);
   private readonly authService = inject(AuthService);
   private readonly toastService = inject(ToastService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly DownloadIcon = Download;
   readonly SearchIcon = Search;
@@ -559,11 +552,6 @@ export class AttendanceSummaryComponent implements OnInit {
     originalStatus: string;
     workHours: number;
     lateMinutes: number;
-    checkInPhotoUrl?: string;
-    checkOutPhotoUrl?: string;
-    faceMatchScore?: number;
-    checkInIp?: string;
-    wifiLabel?: string;
   } | null>(null);
   editForm = { checkInTime: '08:30', checkOutTime: '17:30', status: 'Present' };
 
@@ -663,7 +651,16 @@ export class AttendanceSummaryComponent implements OnInit {
 
   ngOnInit(): void {
     this.coreHrService.getDepartments().subscribe((r) => r.success && this.departments.set(r.data));
-    this.loadSummary();
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((q) => {
+      // Thông báo đối soát mở đúng tháng cần xem.
+      const month = Number(q.get('month'));
+      const year = Number(q.get('year'));
+      if (month >= 1 && month <= 12 && year >= 2000) {
+        this.selectedMonth = month;
+        this.selectedYear = year;
+      }
+      this.loadSummary();
+    });
   }
 
   loadSummary(): void {
@@ -690,6 +687,16 @@ export class AttendanceSummaryComponent implements OnInit {
     this.selectedMonth = today.getMonth() + 1;
     this.selectedYear = today.getFullYear();
     this.loadSummary();
+  }
+
+  clearFilters(): void {
+    this.searchQuery.set('');
+    this.quickFilter.set('all');
+    if (this.selectedDepartmentId) {
+      this.selectedDepartmentId = null;
+      this.loadSummary();
+    }
+    this.currentPage.set(1);
   }
 
   onSearchChange(value: string): void {
@@ -725,17 +732,12 @@ export class AttendanceSummaryComponent implements OnInit {
     return labels[new Date(this.selectedYear, this.selectedMonth - 1, day).getDay()];
   }
 
-  getInitials(name: string): string {
-    const parts = name.trim().split(/\s+/);
-    if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-    return name.slice(0, 2).toUpperCase();
-  }
 
   cellTooltip(cell: AttendanceDayCell): string {
     if (cell.status === 'None') return `Ngày ${cell.day}/${this.selectedMonth}: Chưa có dữ liệu`;
     const inStr = cell.checkInTime ? new Date(cell.checkInTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '—';
     const outStr = cell.checkOutTime ? new Date(cell.checkOutTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '—';
-    return `${this.statusLabel(cell.status)} | Vào: ${inStr} | Ra: ${outStr} | Công: ${cell.workHours}h | Muộn: ${cell.lateMinutes}p`;
+    return `${this.statusLabel(cell.status)} | Vào: ${inStr} | Ra: ${outStr} | Công: ${cell.workHours}h | Muộn: ${cell.lateMinutes}p${cell.isCorrected ? ' | Đã sửa theo đơn' : ''}`;
   }
 
   openCellEdit(emp: EmployeeAttendanceSummary, cell: AttendanceDayCell): void {
@@ -751,12 +753,7 @@ export class AttendanceSummaryComponent implements OnInit {
       workDate,
       originalStatus: cell.status,
       workHours: cell.workHours,
-      lateMinutes: cell.lateMinutes,
-      checkInPhotoUrl: cell.checkInPhotoUrl,
-      checkOutPhotoUrl: cell.checkOutPhotoUrl,
-      faceMatchScore: cell.faceMatchScore,
-      checkInIp: cell.checkInIp,
-      wifiLabel: cell.wifiLabel
+      lateMinutes: cell.lateMinutes
     });
   }
 

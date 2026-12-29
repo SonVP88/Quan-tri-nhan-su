@@ -4,10 +4,11 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
 /** Chuyển giữa hai màn hình công việc, dùng chung một mục menu. */
 @Component({
   selector: 'app-work-tabs',
+  host: { class: 'block' },
   standalone: true,
   imports: [RouterLink, RouterLinkActive],
   template: `
-    <nav aria-label="Công việc" class="flex gap-5 border-b border-lark-border text-[13.5px]" data-testid="work-tabs">
+    <nav aria-label="Công việc" class="flex gap-5 border-b border-lark-border text-[14px]" data-testid="work-tabs">
       @for (tab of tabs; track tab.route) {
         <a
           [routerLink]="tab.route"

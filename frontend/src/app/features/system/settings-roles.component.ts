@@ -31,7 +31,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
                     [ngClass]="host.selectedRole()?.id === r.id ? 'bg-lark-light text-lark-primary font-semibold' : 'hover:bg-lark-rowHover text-lark-text'"
                   >
                     <div>{{ r.roleName }}</div>
-                    <div class="text-[11px] text-lark-muted">{{ roleNote(r.roleCode) }}</div>
+                    <div class="text-[12px] text-lark-muted">{{ roleNote(r.roleCode) }}</div>
                   </button>
                 }
               </div>
@@ -41,7 +41,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
                   <div class="p-4 rounded-[8px] border border-lark-border bg-lark-canvas/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div class="flex flex-wrap items-center gap-4">
                       <div>
-                        <label class="block text-[11.5px] text-lark-muted mb-1">Phạm vi dữ liệu</label>
+                        <label class="block text-[12px] text-lark-muted mb-1">Phạm vi dữ liệu</label>
                         <select
                           [(ngModel)]="host.roleDraft.dataScope"
                           [disabled]="host.selectedRole()!.roleCode === 'SuperAdmin'"

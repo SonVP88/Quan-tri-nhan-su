@@ -7,6 +7,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import { LanguageService } from '../../../core/services/language.service';
 import { ThemeService } from '../../../core/services/theme.service';
 import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.component';
+import { environment } from '../../../../environments/environment';
 
 @Component({
   selector: 'app-login',
@@ -17,12 +18,12 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
       <!-- Left Split Panel (#3370FF) -->
       <div class="hidden lg:flex lg:w-[46%] bg-lark-primary text-white p-12 flex-col justify-between relative overflow-hidden">
         <div class="relative z-10 flex items-center gap-3">
-          <div class="w-10 h-10 rounded-[8px] bg-white text-lark-primary flex items-center justify-center font-bold text-base">
+          <div class="w-10 h-10 rounded-[8px] bg-white text-lark-primary flex items-center justify-center font-bold text-[16px]">
             QT
           </div>
           <div>
-            <div class="font-semibold text-base">QTNSHRM</div>
-            <div class="text-xs text-white/75">{{ 'AUTH.BRAND_SUBTITLE' | translate }}</div>
+            <div class="font-semibold text-[16px]">QTNSHRM</div>
+            <div class="text-[12px] text-white/75">{{ 'AUTH.BRAND_SUBTITLE' | translate }}</div>
           </div>
         </div>
 
@@ -30,11 +31,11 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
           <h1 class="text-3xl font-bold leading-snug">
             {{ 'AUTH.HERO_TITLE' | translate }}
           </h1>
-          <p class="text-sm text-white/85 leading-relaxed">
+          <p class="text-[14px] text-white/85 leading-relaxed">
             {{ 'AUTH.HERO_DESC' | translate }}
           </p>
 
-          <ul class="space-y-3 text-sm pt-2">
+          <ul class="space-y-3 text-[14px] pt-2">
             <li class="flex items-center gap-2.5">
               <lucide-icon [img]="CheckIcon" class="w-4 h-4 text-white shrink-0"></lucide-icon>
               <span>{{ 'AUTH.FEATURE_1' | translate }}</span>
@@ -50,7 +51,7 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
           </ul>
         </div>
 
-        <div class="relative z-10 text-xs text-white/70">
+        <div class="relative z-10 text-[12px] text-white/70">
           © 2026 QTNSHRM · Enterprise HRM
         </div>
 
@@ -94,19 +95,19 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
 
         <div class="w-full max-w-[420px] bg-lark-surface border border-lark-border rounded-[8px] shadow-sm p-8">
           <div class="flex items-center gap-2.5 mb-6 lg:hidden">
-            <div class="w-9 h-9 rounded-[6px] bg-lark-primary text-white flex items-center justify-center font-bold text-sm">
+            <div class="w-9 h-9 rounded-[6px] bg-lark-primary text-white flex items-center justify-center font-bold text-[14px]">
               QT
             </div>
-            <span class="font-semibold text-base text-lark-text">QTNSHRM</span>
+            <span class="font-semibold text-[16px] text-lark-text">QTNSHRM</span>
           </div>
 
-          <h2 class="text-lg font-semibold text-lark-text">{{ 'AUTH.LOGIN_TITLE' | translate }}</h2>
+          <h2 class="text-[18px] font-semibold text-lark-text">{{ 'AUTH.LOGIN_TITLE' | translate }}</h2>
           <p class="text-[13px] text-lark-subtext mt-1 mb-6">
             {{ 'AUTH.LOGIN_SUBTITLE' | translate }}
           </p>
 
           @if (errorMessage()) {
-            <div class="mb-4 px-3.5 py-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12.5px]">
+            <div class="mb-4 px-3.5 py-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">
               {{ errorMessage() }}
             </div>
           }
@@ -142,7 +143,7 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
               </div>
             </div>
 
-            <div class="flex items-center justify-between text-[12.5px]">
+            <div class="flex items-center justify-between text-[13px]">
               <label class="inline-flex items-center gap-2 text-lark-subtext cursor-pointer select-none">
                 <input type="checkbox" formControlName="rememberMe" class="rounded border-lark-border text-lark-primary focus:ring-lark-primary" />
                 {{ 'AUTH.REMEMBER_ME' | translate }}
@@ -150,6 +151,7 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
             </div>
 
             <lark-button
+              class="block"
               type="submit"
               variant="primary"
               [fullWidth]="true"
@@ -160,21 +162,23 @@ import { LarkButtonComponent } from '../../../shared/lark-ui/lark-button.compone
             </lark-button>
           </form>
 
-          <!-- Quick Demo Accounts -->
-          <div class="mt-6 pt-5 border-t border-lark-border">
-            <div class="text-[11.5px] font-medium text-lark-muted mb-2.5">{{ 'AUTH.DEMO_ACCOUNTS' | translate }}</div>
-            <div class="flex flex-wrap gap-1.5">
-              @for (acc of demoAccounts; track acc.email) {
-                <button
-                  type="button"
-                  (click)="fillDemo(acc.email)"
-                  class="px-2.5 py-1 rounded-[5px] text-[11.5px] font-medium bg-lark-canvas hover:bg-lark-light hover:text-lark-primary text-lark-subtext transition-colors"
-                >
-                  {{ acc.role }}
-                </button>
-              }
+          <!-- Quick Demo Accounts (dev only) -->
+          @if (demoAccounts.length) {
+            <div class="mt-6 pt-5 border-t border-lark-border" data-testid="demo-accounts-section">
+              <div class="text-[12px] font-medium text-lark-muted mb-2.5">{{ 'AUTH.DEMO_ACCOUNTS' | translate }}</div>
+              <div class="flex flex-wrap gap-1.5">
+                @for (acc of demoAccounts; track acc.email) {
+                  <button
+                    type="button"
+                    (click)="fillDemo(acc.email)"
+                    class="px-2.5 py-1 rounded-[5px] text-[12px] font-medium bg-lark-canvas hover:bg-lark-light hover:text-lark-primary text-lark-subtext transition-colors"
+                  >
+                    {{ acc.role }}
+                  </button>
+                }
+              </div>
             </div>
-          </div>
+          }
         </div>
       </div>
     </div>
@@ -196,14 +200,7 @@ export class LoginComponent {
   readonly loading = signal(false);
   readonly showPassword = signal(false);
   readonly errorMessage = signal<string | null>(null);
-
-  readonly demoAccounts = [
-    { role: 'Quản trị viên cao nhất', email: 'tuan.nguyen@larkhrm.vn' },
-    { role: 'Nhân sự', email: 'lan.pham@larkhrm.vn' },
-    { role: 'Lương & Phúc lợi', email: 'linh.hoang@larkhrm.vn' },
-    { role: 'Quản lý', email: 'anh.vu@larkhrm.vn' },
-    { role: 'Nhân viên', email: 'nam.dang@larkhrm.vn' }
-  ];
+  readonly demoAccounts = environment.demoAccounts;
 
   readonly form = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
@@ -212,7 +209,7 @@ export class LoginComponent {
   });
 
   fillDemo(email: string): void {
-    this.form.patchValue({ email, password: 'Admin@123' });
+    this.form.patchValue({ email, password: environment.demoPassword });
   }
 
   onSubmit(): void {

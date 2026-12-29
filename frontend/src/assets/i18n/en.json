@@ -20,7 +20,8 @@
     "DepartmentHead": "Department head",
     "AdditionalApprover": "Additional approver",
     "Forwarded": "Forwarded",
-    "Handover": "Handover"
+    "Handover": "Handover",
+    "OptionalApprover": "Additional approver"
   },
   "KNOWLEDGE": {
     "Policy": "Policy",
@@ -184,7 +185,7 @@
     "REMEMBER_ME": "Remember me",
     "LOGIN_BTN": "Sign In",
     "LOGGING_IN": "Signing in...",
-    "DEMO_ACCOUNTS": "Demo Accounts (Password: Admin@123):",
+    "DEMO_ACCOUNTS": "Demo accounts:",
     "CHANGE_PASSWORD": "Change Password",
     "CURRENT_PASSWORD": "Current Password",
     "NEW_PASSWORD": "New Password (≥ 6 chars)",

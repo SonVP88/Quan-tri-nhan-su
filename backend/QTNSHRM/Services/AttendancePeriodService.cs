@@ -16,8 +16,10 @@ public interface IAttendancePeriodService
     Task<AttendancePeriodSummaryDto> GetPeriodAsync(int year, int month, CancellationToken ct = default);
     Task<AttendancePeriodSummaryDto> OpenConfirmAsync(int year, int month, OpenAttendanceConfirmRequest? request, CancellationToken ct = default);
     Task<AttendancePeriodSummaryDto> SubmitMyConfirmAsync(int year, int month, MyAttendanceConfirmRequest request, CancellationToken ct = default);
-    Task<AttendancePeriodSummaryDto> LockPeriodAsync(int year, int month, CancellationToken ct = default);
+    Task<AttendancePeriodSummaryDto> LockPeriodAsync(int year, int month, bool force = false, CancellationToken ct = default);
     Task<AttendancePeriodSummaryDto> UnlockPeriodAsync(int year, int month, UnlockAttendancePeriodRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<AttendanceConfirmationDto>> GetConfirmationsAsync(int year, int month, CancellationToken ct = default);
+    Task<AttendancePeriodSummaryDto> ResolveDisputeAsync(int year, int month, int employeeId, string reply, CancellationToken ct = default);
     Task<bool> IsLockedAsync(int year, int month, CancellationToken ct = default);
 }
 
@@ -101,6 +103,23 @@ public class AttendancePeriodService : IAttendancePeriodService
             SELECT e.Id, e.HireDate, e.Status, e.BaseSalary, COALESCE(e.InsuranceSalary, e.BaseSalary), N'Khởi tạo từ hồ sơ nhân viên'
             FROM dbo.Employees e
             WHERE NOT EXISTS (SELECT 1 FROM dbo.EmployeeSalaryHistories h WHERE h.EmployeeId = e.Id);
+            """,
+            """
+            -- Đơn mẫu tạo từ tập lệnh khởi tạo cũ thiếu trường mà bước duyệt cuối cần
+            UPDATE r SET PayloadJson = JSON_MODIFY(r.PayloadJson, '$.leaveTypeId', lt.Id)
+            FROM dbo.ApprovalRequests r
+            JOIN dbo.LeaveTypes lt ON lt.LeaveTypeCode = JSON_VALUE(r.PayloadJson, '$.leaveTypeCode')
+            WHERE r.RequestType = N'LEAVE' AND JSON_VALUE(r.PayloadJson, '$.leaveTypeId') IS NULL;
+
+            UPDATE r SET PayloadJson = JSON_MODIFY(JSON_MODIFY(r.PayloadJson,
+                '$.checkInTime', JSON_VALUE(r.PayloadJson, '$.expectedCheckIn')),
+                '$.checkOutTime', COALESCE(CONVERT(VARCHAR(5), a.CheckOutTime, 108), CONVERT(VARCHAR(5), s.EndTime, 108)))
+            FROM dbo.ApprovalRequests r
+            JOIN dbo.Employees e ON e.Id = r.RequesterId
+            JOIN dbo.WorkShifts s ON s.Id = e.DefaultShiftId
+            LEFT JOIN dbo.AttendanceLogs a ON a.EmployeeId = e.Id AND a.WorkDate = TRY_CONVERT(DATE, JSON_VALUE(r.PayloadJson, '$.workDate'))
+            WHERE r.RequestType = N'ATTENDANCE_EXPLANATION' AND r.Status = N'Pending'
+              AND JSON_VALUE(r.PayloadJson, '$.checkInTime') IS NULL AND JSON_VALUE(r.PayloadJson, '$.expectedCheckIn') IS NOT NULL;
             """,
             """
             IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_ApprovalRequests_Status' AND parent_object_id = OBJECT_ID('dbo.ApprovalRequests') AND [definition] LIKE '%Revoked%')
@@ -239,16 +258,14 @@ public class AttendancePeriodService : IAttendancePeriodService
             .Where(e => e.Status != "Resigned")
             .ToListAsync(ct);
 
-        var existingEmpIds = await _db.EmployeeAttendanceConfirmations
+        var existing = await _db.EmployeeAttendanceConfirmations
             .Where(c => c.AttendancePeriodId == period.Id)
-            .Select(c => c.EmployeeId)
-            .ToListAsync(ct);
-        var existingSet = existingEmpIds.ToHashSet();
+            .ToDictionaryAsync(c => c.EmployeeId, c => c.Status, ct);
 
         var notifyUserIds = new List<int>();
         foreach (var emp in activeEmployees)
         {
-            if (!existingSet.Contains(emp.Id))
+            if (!existing.ContainsKey(emp.Id))
             {
                 _db.EmployeeAttendanceConfirmations.Add(new EmployeeAttendanceConfirmation
                 {
@@ -257,22 +274,32 @@ public class AttendancePeriodService : IAttendancePeriodService
                     Status = "Pending"
                 });
             }
-            if (emp.User is not null && emp.User.IsActive)
+            // Mở lại để nhắc thì chỉ nhắc người chưa trả lời.
+            if (emp.User is not null && emp.User.IsActive && existing.GetValueOrDefault(emp.Id, "Pending") == "Pending")
                 notifyUserIds.Add(emp.User.Id);
         }
 
         await _db.SaveChangesAsync(ct);
 
-        foreach (var uid in notifyUserIds)
+        // Gửi cả công ty nên lưu một lượt thay vì từng người.
+        var notices = notifyUserIds.Select(uid => new Notification
         {
-            await SendNotificationAsync(
-                uid,
-                "AttendanceConfirm",
-                $"Đối soát bảng công tháng {month:00}/{year}",
-                $"Bộ phận Nhân sự/bộ phận Lương & Phúc lợi đã mở đối soát công tháng {month:00}/{year}. Vui lòng kiểm tra và xác nhận.",
-                "/attendance/my-timesheet",
-                period.Id,
-                ct);
+            UserId = uid,
+            Title = $"Đối soát bảng công tháng {month:00}/{year}",
+            Message = $"Bảng công tháng {month:00}/{year} đã mở đối soát. Vui lòng kiểm tra và xác nhận trước {period.ConfirmDeadline!.Value.AddHours(7):HH:mm dd/MM/yyyy}.",
+            Type = "AttendanceConfirm",
+            ReferenceId = period.Id,
+            ActionUrl = $"/attendance/my-timesheet?year={year}&month={month}",
+            CreatedAt = DateTime.UtcNow
+        }).ToList();
+        _db.Notifications.AddRange(notices);
+        await _db.SaveChangesAsync(ct);
+        if (_outbox is not null)
+        {
+            foreach (var n in notices)
+                await _outbox.EnqueueNotificationAsync(n.UserId, new NotificationDto(
+                    n.Id, n.Title, n.Message, n.Type, n.ReferenceId, n.ActionUrl, n.IsRead, n.CreatedAt), ct);
+            await _db.SaveChangesAsync(ct);
         }
 
         return await BuildSummaryDtoAsync(period, ct);
@@ -284,6 +311,10 @@ public class AttendancePeriodService : IAttendancePeriodService
         var period = await GetOrCreatePeriodEntityAsync(year, month, ct);
         if (period.Status == "Locked")
             throw new AppException($"Bảng công tháng {month:00}/{year} đã chốt khóa.");
+        if (period.Status != "Confirming")
+            throw new AppException($"Bảng công tháng {month:00}/{year} chưa mở đối soát.");
+        if (request.DisputeNote?.Trim().Length > 1000)
+            throw new BusinessValidationException("disputeNote", "Nội dung sai lệch tối đa 1.000 ký tự.");
         if (!request.Confirmed && string.IsNullOrWhiteSpace(request.DisputeNote))
             throw new BusinessValidationException("disputeNote", "Vui lòng nhập nội dung sai lệch khi báo khiếu nại công.");
 
@@ -321,7 +352,7 @@ public class AttendancePeriodService : IAttendancePeriodService
                     "AttendanceDispute",
                     $"Khiếu nại công tháng {month:00}/{year}: {empName}",
                     $"{empName} báo sai lệch bảng công: {confirm.DisputeNote}",
-                    "/attendance/summary",
+                    $"/attendance/summary?year={year}&month={month}",
                     period.Id,
                     ct);
             }
@@ -330,7 +361,7 @@ public class AttendancePeriodService : IAttendancePeriodService
         return await BuildSummaryDtoAsync(period, ct);
     }
 
-    public async Task<AttendancePeriodSummaryDto> LockPeriodAsync(int year, int month, CancellationToken ct = default)
+    public async Task<AttendancePeriodSummaryDto> LockPeriodAsync(int year, int month, bool force = false, CancellationToken ct = default)
     {
         RequireHrCbOrAdmin();
         var nowVn = VietnamTimeHelper.Now();
@@ -341,6 +372,13 @@ public class AttendancePeriodService : IAttendancePeriodService
         var period = await GetOrCreatePeriodEntityAsync(year, month, ct);
         if (period.Status == "Locked")
             return await BuildSummaryDtoAsync(period, ct);
+
+        if (!force)
+        {
+            var disputes = await _db.EmployeeAttendanceConfirmations.CountAsync(c => c.AttendancePeriodId == period.Id && c.Status == "Disputed", ct);
+            if (disputes > 0)
+                throw new AppException($"Còn {disputes} người báo sai lệch công chưa được xử lý. Hãy trả lời trước khi chốt.", 409);
+        }
 
         var oldStatus = period.Status;
         period.Status = "Locked";
@@ -398,6 +436,75 @@ public class AttendancePeriodService : IAttendancePeriodService
 
         await _db.SaveChangesAsync(ct);
         return await BuildSummaryDtoAsync(period, ct);
+    }
+
+    public async Task<IReadOnlyList<AttendanceConfirmationDto>> GetConfirmationsAsync(int year, int month, CancellationToken ct = default)
+    {
+        RequireHrCbOrAdmin();
+        return await _db.EmployeeAttendanceConfirmations.AsNoTracking()
+            .Where(c => c.AttendancePeriod.Year == year && c.AttendancePeriod.Month == month)
+            .OrderBy(c => c.Status == "Disputed" ? 0 : c.Status == "Pending" ? 1 : 2).ThenBy(c => c.Employee.FullName)
+            .Select(c => new AttendanceConfirmationDto(
+                c.EmployeeId, c.Employee.EmployeeCode, c.Employee.FullName, c.Employee.AvatarUrl,
+                c.Employee.Department.DepartmentName, c.Status, c.DisputeNote, c.ConfirmedAt))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>Trả lời báo sai lệch rồi mời nhân viên xác nhận lại.</summary>
+    public async Task<AttendancePeriodSummaryDto> ResolveDisputeAsync(int year, int month, int employeeId, string reply, CancellationToken ct = default)
+    {
+        RequireHrCbOrAdmin();
+        reply = reply?.Trim() ?? "";
+        if (reply.Length is < 3 or > 800)
+            throw new BusinessValidationException("reply", "Nội dung trả lời phải có từ 3 đến 800 ký tự.");
+        if (employeeId == _currentUser.EmployeeId)
+            throw new ForbiddenException("Bạn không thể tự xử lý khiếu nại công của mình.");
+        var period = await GetOrCreatePeriodEntityAsync(year, month, ct);
+        if (period.Status == "Locked")
+            throw new AppException($"Bảng công tháng {month:00}/{year} đã chốt khóa.");
+        var confirm = await _db.EmployeeAttendanceConfirmations.Include(c => c.Employee).ThenInclude(e => e.User)
+            .FirstOrDefaultAsync(c => c.AttendancePeriodId == period.Id && c.EmployeeId == employeeId && c.Status == "Disputed", ct)
+            ?? throw new NotFoundException("Không có báo sai lệch nào đang chờ xử lý của nhân viên này.");
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = RequireUserId(),
+            Action = "AttendanceDisputeResolved",
+            EntityName = "EmployeeAttendanceConfirmations",
+            EntityId = confirm.Id.ToString(),
+            OldValues = JsonSerializer.Serialize(new { confirm.Status, confirm.DisputeNote }, WebJson),
+            NewValues = JsonSerializer.Serialize(new { Status = "Pending", Reply = reply }, WebJson),
+            CreatedAt = DateTime.UtcNow
+        });
+        confirm.Status = "Pending";
+        confirm.DisputeNote = null;
+        confirm.ConfirmedAt = null;
+        await _db.SaveChangesAsync(ct);
+
+        if (confirm.Employee.User is { IsActive: true } user)
+            await SendNotificationAsync(user.Id, "AttendanceConfirm",
+                $"Đã trả lời sai lệch công tháng {month:00}/{year}",
+                $"{reply} Vui lòng kiểm tra và xác nhận lại.",
+                $"/attendance/my-timesheet?year={year}&month={month}", period.Id, ct);
+        return await BuildSummaryDtoAsync(period, ct);
+    }
+
+    /// <summary>Đơn chưa duyệt có ngày trong tháng: chốt công xong thì các đơn này không duyệt được nữa.</summary>
+    private async Task<int> CountPendingRequestsAsync(int year, int month, CancellationToken ct)
+    {
+        var from = $"{year:0000}-{month:00}-01";
+        var to = $"{year:0000}-{month:00}-31";
+        var payloads = await _db.ApprovalRequests.AsNoTracking()
+            .Where(r => r.Status == "Pending" && r.Category == "Attendance")
+            .Select(r => r.PayloadJson).ToListAsync(ct);
+        return payloads.Count(json =>
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(json);
+            var start = (node?["startDate"] ?? node?["workDate"])?.ToString();
+            var end = (node?["endDate"] ?? node?["workDate"])?.ToString();
+            return start is not null && end is not null
+                && string.CompareOrdinal(start, to) <= 0 && string.CompareOrdinal(end, from) >= 0;
+        });
     }
 
     public async Task<bool> IsLockedAsync(int year, int month, CancellationToken ct = default)
@@ -466,7 +573,8 @@ public class AttendancePeriodService : IAttendancePeriodService
             confirmations.Count(c => c.Status == "Disputed"),
             Math.Max(0, totalActive - confirmations.Count(c => c.Status is "Confirmed" or "Disputed")),
             mine?.Status,
-            mine?.DisputeNote
+            mine?.DisputeNote,
+            HasPermission(Permissions.AttendanceManage) ? await CountPendingRequestsAsync(period.Year, period.Month, ct) : 0
         );
     }
 

@@ -2,22 +2,28 @@ import { CommonModule } from '@angular/common';
 import {
   Component,
   ElementRef,
+  Injector,
+  effect,
   OnDestroy,
   OnInit,
   ViewChild,
+  afterNextRender,
   computed,
   inject,
-  signal
+  signal,
+  untracked
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Chart, registerables } from 'chart.js';
+import { ThemeService } from '../../core/services/theme.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
 import { AnalyticsService } from '../../core/services/analytics.service';
 import { Department } from '../../core/models/core-hr.model';
 import { HrAnalyticsDashboard } from '../../core/models/analytics.model';
-import { LarkBadgeComponent } from '../../shared/lark-ui';
+import { LarkEmptyStateComponent, LarkFiltersComponent, LarkPageHeaderComponent, LarkSkeletonComponent, LarkStatComponent } from '../../shared/lark-ui';
+import { applyChartTheme } from '../../shared/utils/chart-theme';
 import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
 
 Chart.register(...registerables);
@@ -25,48 +31,43 @@ Chart.register(...registerables);
 @Component({
   selector: 'app-analytics',
   standalone: true,
-  imports: [VnDatePipe, CommonModule, FormsModule, RouterLink, LarkBadgeComponent],
+  imports: [LarkStatComponent, VnDatePipe, CommonModule, FormsModule, RouterLink, LarkEmptyStateComponent, LarkFiltersComponent, LarkPageHeaderComponent, LarkSkeletonComponent],
   template: `
     <div class="space-y-5">
-      <!-- Header & Filters -->
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Báo cáo &amp; Phân tích Nhân sự</h1>
-          <p class="text-[13px] text-lark-subtext mt-0.5">
-            Theo dõi biến động nhân sự, chuyên cần và tổng quỹ lương doanh nghiệp
-          </p>
-        </div>
+      <lark-page-header heading="Báo cáo và phân tích nhân sự" description="Biến động nhân sự, chuyên cần và quỹ lương trong kỳ">
+        <button type="button" (click)="exportReport('excel')" [disabled]="!data()" class="h-[36px] px-3 border border-lark-border bg-lark-surface hover:bg-lark-rowHover rounded-[6px] text-[13px] font-medium text-lark-text disabled:opacity-50">Xuất Excel</button>
+        <button type="button" (click)="exportReport('pdf')" [disabled]="!data()" class="h-[36px] px-3 border border-lark-border bg-lark-surface hover:bg-lark-rowHover rounded-[6px] text-[13px] font-medium text-lark-text disabled:opacity-50">Xuất PDF</button>
+      </lark-page-header>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <select [(ngModel)]="periodType" (change)="onPeriodTypeChange()" class="h-[36px] px-3 border border-lark-border bg-white text-[13px]">
-            <option value="month">Theo Tháng</option>
-            <option value="year">Theo Năm</option>
-            <option value="custom">Khoảng ngày</option>
-          </select>
-          <select *ngIf="periodType !== 'custom' && periodType !== 'year'" [(ngModel)]="selectedMonth" (change)="loadAnalytics()" class="h-[36px] px-3 border border-lark-border bg-white text-[13px]">
-            @for (m of months; track m) {
-              <option [ngValue]="m">Tháng {{ m }}</option>
-            }
-          </select>
-          <select [(ngModel)]="selectedYear" (change)="onYearChange()" class="h-[36px] px-3 border border-lark-border bg-white text-[13px]">
-            <option [ngValue]="2025">2025</option>
-            <option [ngValue]="2026">2026</option>
-            <option [ngValue]="2027">2027</option>
-          </select>
-          <select [(ngModel)]="selectedDepartmentId" (change)="loadAnalytics()" class="h-[36px] px-3 border border-lark-border bg-white text-[13px]">
-            <option [ngValue]="null">Tất cả phòng ban</option>
-            @for (d of departments(); track d.id) {
-              <option [ngValue]="d.id">{{ d.departmentName }}</option>
-            }
-          </select>
-          @if (periodType === 'custom') {
-            <input type="date" [(ngModel)]="fromDate" (change)="loadAnalytics()" class="h-[36px] px-2 border border-lark-border bg-white text-[13px]" />
-            <input type="date" [(ngModel)]="toDate" (change)="loadAnalytics()" class="h-[36px] px-2 border border-lark-border bg-white text-[13px]" />
+      <div class="bg-lark-surface border border-lark-border rounded-[8px] p-3.5 flex flex-wrap items-center gap-2">
+        <select [(ngModel)]="periodType" (change)="onPeriodTypeChange()" class="h-[36px] px-3 border border-lark-border bg-white text-[13px]">
+          <option value="month">Theo Tháng</option>
+          <option value="year">Theo Năm</option>
+          <option value="custom">Khoảng ngày</option>
+        </select>
+        <select *ngIf="periodType !== 'custom' && periodType !== 'year'" [(ngModel)]="selectedMonth" (change)="loadAnalytics()" class="h-[36px] px-3 border border-lark-border bg-white text-[13px]">
+          @for (m of months; track m) {
+            <option [ngValue]="m">Tháng {{ m }}</option>
           }
-          <button type="button" (click)="exportReport('excel')" class="h-[36px] px-3 border border-lark-border bg-white rounded-[6px] text-[13px] text-lark-primary">Xuất Excel</button>
-          <button type="button" (click)="exportReport('pdf')" class="h-[36px] px-3 border border-lark-border bg-white rounded-[6px] text-[13px] text-lark-primary">Xuất PDF</button>
-          <button type="button" (click)="resetFilters()" class="h-[36px] px-3 border border-lark-border bg-white rounded-[6px] text-[13px] text-lark-subtext hover:text-lark-primary">Đặt lại</button>
-        </div>
+        </select>
+        <select [(ngModel)]="selectedYear" (change)="onYearChange()" class="h-[36px] px-3 border border-lark-border bg-white text-[13px]">
+          <option [ngValue]="2025">2025</option>
+          <option [ngValue]="2026">2026</option>
+          <option [ngValue]="2027">2027</option>
+        </select>
+        <lark-filters [count]="selectedDepartmentId ? 1 : 0">
+        <select [(ngModel)]="selectedDepartmentId" (change)="loadAnalytics()" class="h-[36px] px-3 border border-lark-border bg-white text-[13px]">
+          <option [ngValue]="null">Tất cả phòng ban</option>
+          @for (d of departments(); track d.id) {
+            <option [ngValue]="d.id">{{ d.departmentName }}</option>
+          }
+        </select>
+        @if (periodType === 'custom') {
+          <input type="date" [(ngModel)]="fromDate" (change)="loadAnalytics()" class="h-[36px] px-2 border border-lark-border bg-white text-[13px]" />
+          <input type="date" [(ngModel)]="toDate" (change)="loadAnalytics()" class="h-[36px] px-2 border border-lark-border bg-white text-[13px]" />
+        }
+        <button type="button" (click)="resetFilters()" class="h-[36px] px-2 text-[13px] text-lark-primary hover:underline">Đặt lại</button>
+        </lark-filters>
       </div>
 
       <div class="px-3.5 py-2.5 rounded-[8px] bg-lark-light/60 border border-lark-primary/15 text-[12px] text-lark-subtext flex flex-wrap items-center justify-between gap-2">
@@ -76,66 +77,53 @@ Chart.register(...registerables);
         }
       </div>
 
-      <!-- Row 1: 5 KPI Cards -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <a routerLink="/hr/employees" class="bg-lark-surface border border-lark-border hover:border-lark-primary/40 rounded-[8px] p-4 transition-colors">
-          <div class="text-[12px] text-lark-muted" title="Số nhân viên còn làm việc tại thời điểm cuối kỳ báo cáo.">Tổng nhân sự</div>
-          <div class="flex items-center justify-between mt-2">
-            <span class="text-[24px] font-bold text-lark-text">{{ data()?.kpis?.totalEmployees ?? 0 }}</span>
-            <lark-badge [variant]="(data()?.kpis?.headcountChangePercent ?? 0) >= 0 ? 'success' : 'danger'">
-              {{ (data()?.kpis?.headcountChangePercent ?? 0) >= 0 ? '+' : '' }}{{ data()?.kpis?.headcountChangePercent ?? 0 }}%
-            </lark-badge>
+      @if (!data()) {
+        @if (loadError()) {
+          <div class="bg-lark-surface border border-lark-border rounded-[8px]">
+            <lark-empty-state title="Chưa tải được báo cáo" description="Vui lòng kiểm tra kết nối rồi thử lại." actionLabel="Tải lại" (actionClick)="loadAnalytics()"></lark-empty-state>
           </div>
-          <div class="text-[11.5px] text-lark-subtext mt-1">So với tháng trước</div>
-        </a>
-
-        <a routerLink="/hr/employees" class="bg-lark-surface border border-lark-border hover:border-lark-primary/40 rounded-[8px] p-4 transition-colors">
-          <div class="text-[12px] text-lark-muted" title="Số nhân viên có ngày vào làm trong kỳ báo cáo.">Nhân sự mới</div>
-          <div class="text-[24px] font-bold text-lark-success mt-2">+{{ data()?.kpis?.newHiresThisMonth ?? 0 }}</div>
-          <div class="text-[11.5px] text-lark-subtext mt-1">Trong kỳ báo cáo</div>
-        </a>
-
-        <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4">
-          <div class="text-[12px] text-lark-muted" title="Tỷ lệ nghỉ việc trong kỳ trên số nhân sự trung bình của đầu kỳ và cuối kỳ.">Tỷ lệ nghỉ việc</div>
-          <div class="text-[24px] font-bold text-lark-warning mt-2">{{ data()?.kpis?.turnoverRate ?? 0 }}%</div>
-          <div class="text-[11.5px] text-lark-subtext mt-1">Tính theo năm {{ selectedYear }}</div>
-        </div>
-
-        <a routerLink="/approvals" class="bg-lark-surface border border-lark-border hover:border-lark-primary/40 rounded-[8px] p-4 transition-colors">
-          <div class="text-[12px] text-lark-muted" title="Số đơn đang chờ duyệt thuộc phạm vi nhân viên bạn được xem.">Đơn chờ duyệt</div>
-          <div class="text-[24px] font-bold text-lark-primary mt-2">{{ data()?.kpis?.pendingApprovals ?? 0 }}</div>
-          <div class="text-[11.5px] text-lark-primary mt-1">Mở trung tâm duyệt →</div>
-        </a>
-
-        <a routerLink="/contracts" class="bg-lark-surface border border-lark-border hover:border-lark-primary/40 rounded-[8px] p-4 transition-colors">
-          <div class="text-[12px] text-lark-muted" title="Hợp đồng đang hiệu lực hết hạn trong vòng 30 ngày tính từ cuối kỳ báo cáo.">Hợp đồng sắp hết hạn</div>
-          <div class="text-[24px] font-bold text-lark-danger mt-2">{{ data()?.kpis?.expiringContractsCount ?? 0 }}</div>
-          <div class="text-[11.5px] text-lark-danger mt-1">Xem danh sách lọc sẵn →</div>
-        </a>
-      </div>
-
+        } @else {
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 animate-pulse" data-testid="analytics-loading" aria-label="Đang tải báo cáo">
+            @for (i of [1, 2, 3, 4, 5]; track i) {
+              <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4 space-y-3">
+                <div class="h-3 w-24 rounded bg-lark-border/60"></div>
+                <div class="h-6 w-16 rounded bg-lark-border/60"></div>
+                <div class="h-3 w-28 rounded bg-lark-border/60"></div>
+              </div>
+            }
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div class="bg-lark-surface border border-lark-border rounded-[8px]"><lark-skeleton [rows]="7"></lark-skeleton></div>
+            <div class="bg-lark-surface border border-lark-border rounded-[8px]"><lark-skeleton [rows]="7"></lark-skeleton></div>
+          </div>
+        }
+      } @else {
       @if (data(); as d) {
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4">
-            <div class="text-[12px] text-lark-muted" title="Số nhân viên đang làm việc tại thời điểm bắt đầu kỳ báo cáo.">Số nhân sự đầu kỳ</div>
-            <div class="text-[22px] font-bold text-lark-text mt-1">{{ d.kpis.headcountAtPeriodStart ?? 0 }}</div>
-            <div class="text-[11.5px] text-lark-subtext">Nghỉ việc trong kỳ: {{ d.kpis.resignationsInPeriod ?? 0 }}</div>
-          </div>
-          <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4">
-            <div class="text-[12px] text-lark-muted" title="Ngày nghỉ có lương/không lương và số dư phép còn lại của nhân viên trong phạm vi.">Nghỉ phép / Quỹ phép</div>
-            <div class="text-[22px] font-bold text-lark-text mt-1">{{ d.leaveSummary?.paidLeaveDays ?? 0 }} <span class="text-[12px] font-normal">ngày có lương</span></div>
-            <div class="text-[11.5px] text-lark-subtext">Không lương/vắng: {{ d.leaveSummary?.unpaidLeaveDays ?? 0 }} · Phép còn: {{ d.leaveSummary?.leaveBalanceRemaining ?? 0 }}</div>
-          </div>
-          <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4">
-            <div class="text-[12px] text-lark-muted" title="Tổng giờ làm thêm ghi nhận trong kỳ và số giờ làm thêm đang chờ duyệt.">Giờ làm thêm</div>
-            <div class="text-[22px] font-bold text-lark-warning mt-1">{{ d.overtimeSummary?.totalOvertimeHours ?? 0 }} <span class="text-[12px] font-normal">giờ</span></div>
-            <div class="text-[11.5px] text-lark-subtext">Chờ duyệt: {{ d.overtimeSummary?.pendingApprovalHours ?? 0 }} giờ ({{ d.overtimeSummary?.pendingApprovalRequests ?? 0 }} đơn)</div>
-          </div>
-          <div class="bg-lark-surface border border-lark-border rounded-[8px] p-4">
-            <div class="text-[12px] text-lark-muted" title="Tỷ lệ vắng tính trên ngày làm việc thực tế của từng nhân viên: theo lịch nhóm chấm công nếu có, nếu chưa phân nhóm thì T2–T6; đã trừ ngày lễ công ty.">Vắng / Đi muộn</div>
-            <div class="text-[22px] font-bold text-lark-danger mt-1">{{ d.attendanceBreakdown.absenceRatePercent ?? 0 }}% <span class="text-[12px] font-normal">tỷ lệ vắng</span></div>
-            <div class="text-[11.5px] text-lark-subtext">Tổng phút muộn: {{ d.attendanceBreakdown.totalLateMinutes ?? 0 }} · Về sớm: {{ d.attendanceBreakdown.earlyLeaveCount ?? 0 }}</div>
-          </div>
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          <a routerLink="/hr/employees" class="block"><lark-stat label="Tổng nhân sự" [value]="d.kpis.totalEmployees" [clickable]="true"
+            [note]="(d.kpis.headcountChangePercent >= 0 ? '+' : '') + d.kpis.headcountChangePercent + '% so với tháng trước'"
+            tip="Số nhân viên còn làm việc tại thời điểm cuối kỳ báo cáo."></lark-stat></a>
+          <a routerLink="/hr/employees" class="block"><lark-stat label="Nhân sự mới" [value]="d.kpis.newHiresThisMonth" tone="success" [clickable]="true" note="Trong kỳ báo cáo"
+            tip="Số nhân viên có ngày vào làm trong kỳ báo cáo."></lark-stat></a>
+          <lark-stat label="Tỷ lệ nghỉ việc" [value]="(d.kpis.turnoverRate | number) + '%'" tone="warning" [note]="'Tính theo năm ' + selectedYear"
+            tip="Tỷ lệ nghỉ việc trong kỳ trên số nhân sự trung bình của đầu kỳ và cuối kỳ."></lark-stat>
+          <a routerLink="/approvals" class="block"><lark-stat label="Đơn chờ duyệt" [value]="d.kpis.pendingApprovals" tone="primary" [clickable]="true" note="Mở trung tâm duyệt →"
+            tip="Số đơn đang chờ duyệt thuộc phạm vi nhân viên bạn được xem."></lark-stat></a>
+          <a routerLink="/contracts" class="block"><lark-stat label="Hợp đồng sắp hết hạn" [value]="d.kpis.expiringContractsCount" tone="danger" [clickable]="true" note="Xem danh sách →"
+            tip="Hợp đồng đang hiệu lực hết hạn trong vòng 30 ngày tính từ cuối kỳ báo cáo."></lark-stat></a>
+        </div>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <lark-stat label="Nhân sự đầu kỳ" [value]="d.kpis.headcountAtPeriodStart" [note]="'Nghỉ việc trong kỳ: ' + d.kpis.resignationsInPeriod"
+            tip="Số nhân viên đang làm việc tại thời điểm bắt đầu kỳ báo cáo."></lark-stat>
+          <lark-stat label="Nghỉ phép" [value]="(d.leaveSummary?.paidLeaveDays ?? 0 | number)" unit="ngày có lương"
+            [note]="'Không lương/vắng: ' + (d.leaveSummary?.unpaidLeaveDays ?? 0 | number) + ' · Phép còn: ' + (d.leaveSummary?.leaveBalanceRemaining ?? 0 | number)"
+            tip="Ngày nghỉ có lương/không lương và số dư phép còn lại của nhân viên trong phạm vi."></lark-stat>
+          <lark-stat label="Làm thêm" [value]="(d.overtimeSummary?.totalOvertimeHours ?? 0 | number)" unit="giờ" tone="warning"
+            [note]="'Chờ duyệt: ' + (d.overtimeSummary?.pendingApprovalHours ?? 0 | number) + ' giờ (' + (d.overtimeSummary?.pendingApprovalRequests ?? 0) + ' đơn)'"
+            tip="Tổng giờ làm thêm ghi nhận trong kỳ và số giờ làm thêm đang chờ duyệt."></lark-stat>
+          <lark-stat label="Tỷ lệ vắng" [value]="(d.attendanceBreakdown.absenceRatePercent | number) + '%'" tone="danger"
+            [note]="'Tổng phút muộn: ' + (d.attendanceBreakdown.totalLateMinutes | number) + ' · Về sớm: ' + d.attendanceBreakdown.earlyLeaveCount"
+            tip="Tính trên ngày làm việc thực tế của từng nhân viên: theo lịch nhóm chấm công nếu có, nếu chưa phân nhóm thì thứ 2 đến thứ 6; đã trừ ngày lễ công ty."></lark-stat>
         </div>
       }
 
@@ -158,7 +146,7 @@ Chart.register(...registerables);
             <h2 class="text-[14px] font-semibold text-lark-text">Chi tiết theo phòng ban</h2>
             <span class="text-[12px] text-lark-muted">Kỳ {{ data()!.periodStartDate | vnDate }} → {{ data()!.periodEndDate | vnDate }}</span>
           </div>
-          <table class="w-full text-left border-collapse text-[12.5px]">
+          <table class="w-full text-left border-collapse text-[13px]">
             <thead>
               <tr class="bg-lark-canvas text-lark-subtext">
                 <th class="p-2">Phòng ban</th><th class="p-2">Số nhân sự</th><th class="p-2">Tuyển mới</th><th class="p-2">Nghỉ việc</th>
@@ -198,7 +186,7 @@ Chart.register(...registerables);
             @if (data()?.monthlyPayrollTrend?.length) {
               <div class="h-64"><canvas #payrollChartCanvas></canvas></div>
             } @else {
-              <div class="h-64 flex flex-col items-center justify-center text-center text-[12.5px] text-lark-muted border border-dashed border-lark-border rounded-[8px]">
+              <div class="h-64 flex flex-col items-center justify-center text-center text-[13px] text-lark-muted border border-dashed border-lark-border rounded-[8px]">
                 <div class="font-medium text-lark-text">Chưa có dữ liệu quỹ lương</div>
                 <div class="mt-1">Chưa có kỳ lương nào được phát hành trong kỳ báo cáo.</div>
               </div>
@@ -206,6 +194,7 @@ Chart.register(...registerables);
           </div>
         }
       </div>
+      }
     </div>
   `
 })
@@ -213,6 +202,14 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
   private readonly analyticsService = inject(AnalyticsService);
   private readonly authService = inject(AuthService);
   private readonly toastService = inject(ToastService);
+  private readonly injector = inject(Injector);
+  private readonly themeService = inject(ThemeService);
+  /** Đổi nền sáng/tối khi đang xem báo cáo thì vẽ lại biểu đồ theo màu mới. */
+  private readonly redrawOnTheme = effect(() => {
+    this.themeService.theme();
+    const d = untracked(() => this.data());
+    if (d && this.charts.length > 0) this.renderCharts(d);
+  });
 
   @ViewChild('deptChartCanvas') deptChartCanvas?: ElementRef<HTMLCanvasElement>;
   @ViewChild('trendChartCanvas') trendChartCanvas?: ElementRef<HTMLCanvasElement>;
@@ -229,6 +226,7 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
 
   readonly departments = signal<Pick<Department, 'id' | 'departmentName'>[]>([]);
   readonly data = signal<HrAnalyticsDashboard | null>(null);
+  readonly loadError = signal(false);
   readonly canViewPayroll = computed(
     () => this.authService.hasPermission('employees.manage')
       || this.authService.hasPermission('payroll.pay')
@@ -251,19 +249,18 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
       this.toastService.show('Khoảng ngày không hợp lệ', 'Ngày kết thúc phải sau ngày bắt đầu.', 'warning');
       return;
     }
-    const filters = this.buildFilters();
-    this.analyticsService.getDashboard({
-      ...filters
-    }).subscribe((res) => {
+    this.loadError.set(false);
+    this.analyticsService.getDashboard(this.buildFilters()).subscribe({ next: (res) => {
+      this.loadError.set(!res.success);
       if (res.success && res.data) {
         this.data.set(res.data);
         this.departments.set((res.data.departmentDetails ?? []).map((d) => ({
           id: d.departmentId,
           departmentName: d.departmentName
         })));
-        setTimeout(() => this.renderCharts(res.data), 0);
+        afterNextRender(() => this.renderCharts(res.data), { injector: this.injector });
       }
-    });
+    }, error: () => this.loadError.set(true) });
   }
 
   onPeriodTypeChange(): void {
@@ -342,6 +339,7 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
   private renderCharts(d: HrAnalyticsDashboard): void {
     this.charts.forEach((c) => c.destroy());
     this.charts = [];
+    applyChartTheme();
 
     const palette = ['#3370FF', '#34C759', '#FF9500', '#AF52DE', '#00B42A', '#646A73'];
 
@@ -357,7 +355,7 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
             borderRadius: 6
           }]
         },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 } } } }
       }));
     }
 
@@ -391,7 +389,7 @@ export class AnalyticsComponent implements OnInit, OnDestroy {
             }
           ]
         },
-        options: { responsive: true, maintainAspectRatio: false }
+        options: { responsive: true, maintainAspectRatio: false, scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 } } } }
       }));
     }
 

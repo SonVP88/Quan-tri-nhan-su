@@ -2,7 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { AlertTriangle, Download, FileText, LucideAngularModule, Plus, Search, Upload } from 'lucide-angular';
+import { AlertTriangle, Download, FileText, LucideAngularModule, Plus, Search, Upload, X } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
 import { ToastService } from '../../core/services/toast.service';
@@ -12,11 +12,15 @@ import { applyServerValidationErrors } from '../../shared/validators/form-error.
 import { dateRangeValidator } from '../../shared/validators/hrm-validators';
 import { ContractItem } from '../../core/models/core-hr.model';
 import {
+  LarkAvatarComponent,
   LarkBadgeComponent,
   LarkButtonComponent,
   LarkDrawerComponent,
   LarkEmptyStateComponent,
-  LarkSkeletonComponent
+  LarkFiltersComponent,
+  LarkSkeletonComponent,
+  LarkPageHeaderComponent,
+  LarkTabsComponent
 } from '../../shared/lark-ui';
 import { VnDatePipe } from '../../shared/pipes/vn-date.pipe';
 import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
@@ -29,6 +33,10 @@ import { ViewState } from '../../shared/utils/view-state';
   selector: 'app-contracts',
   standalone: true,
   imports: [
+    LarkAvatarComponent,
+    LarkFiltersComponent,
+    LarkTabsComponent,
+    LarkPageHeaderComponent,
     SortHeaderComponent,
     EmployeePickerComponent,
     StatusTranslatePipe,
@@ -48,54 +56,41 @@ import { ViewState } from '../../shared/utils/view-state';
   template: `
     <div class="space-y-4">
       <!-- Header -->
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 class="text-[18px] font-semibold text-lark-text">Quản lý Hợp đồng lao động</h1>
-          <p class="text-[13px] text-lark-subtext mt-0.5">
-            Theo dõi hợp đồng toàn công ty, cảnh báo sắp hết hạn và lưu trữ tệp PDF
-          </p>
-        </div>
-        @if (canManage()) {
-          <lark-button variant="primary" (click)="openCreateDrawer()">
-            <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
-            Tạo hợp đồng mới
-          </lark-button>
-        }
-      </div>
+      <lark-page-header heading="Quản lý hợp đồng lao động" description="Theo dõi hợp đồng, nhắc sắp hết hạn và lưu tệp PDF">
+      @if (canManage()) {
+        <lark-button variant="primary" (click)="openCreateDrawer()">
+          <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
+          Tạo hợp đồng mới
+        </lark-button>
+      }
+      </lark-page-header>
 
       <!-- Mode Tabs & Filters -->
       <div class="bg-lark-surface border border-lark-border rounded-[8px] p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            (click)="switchMode('all')"
-            class="h-[34px] px-3.5 rounded-[6px] text-[13px] font-medium transition-colors"
-            [ngClass]="mode() === 'all' ? 'bg-lark-light text-lark-primary' : 'text-lark-subtext hover:bg-lark-rowHover'"
-          >
-            Tất cả hợp đồng
-          </button>
-          <button
-            type="button"
-            (click)="switchMode('expiring')"
-            class="h-[34px] px-3.5 rounded-[6px] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
-            [ngClass]="mode() === 'expiring' ? 'bg-lark-dangerBg text-lark-danger' : 'text-lark-subtext hover:bg-lark-rowHover'"
-          >
-            <lucide-icon [img]="AlertIcon" class="w-3.5 h-3.5"></lucide-icon>
-            Sắp hết hạn (≤ {{ expiringDays }} ngày)
-          </button>
-        </div>
+        <lark-tabs kind="filter" [tabs]="modeTabs" [active]="mode()" (activeChange)="switchMode($event)"></lark-tabs>
 
         <div class="flex flex-wrap items-center gap-2.5">
-          <div class="relative w-full sm:w-64">
-            <lucide-icon [img]="SearchIcon" class="w-4 h-4 text-lark-muted absolute left-3 top-1/2 -translate-y-1/2"></lucide-icon>
+          <div class="lark-search-box flex items-center gap-2 w-full sm:w-64 h-[34px] px-3 border border-lark-border bg-white rounded-[6px] focus-within:border-lark-primary transition-colors">
+            <lucide-icon [img]="SearchIcon" class="w-4 h-4 text-lark-muted shrink-0"></lucide-icon>
             <input
               type="text"
               [ngModel]="search()"
               (ngModelChange)="setSearch($event)"
               placeholder="Tìm số hợp đồng, tên, mã NV..."
-              class="w-full h-[34px] pl-9 pr-3 border border-lark-border bg-white text-[13px]"
+              class="lark-search-input flex-1 min-w-0 !h-full !border-0 !bg-transparent !p-0 text-[13px] text-lark-text placeholder:text-lark-muted focus:outline-none"
             />
+            @if (search()) {
+              <button
+                type="button"
+                (click)="setSearch('')"
+                class="text-lark-muted hover:text-lark-text shrink-0 p-0.5 rounded"
+                aria-label="Xóa tìm kiếm"
+              >
+                <lucide-icon [img]="XIcon" class="w-3.5 h-3.5"></lucide-icon>
+              </button>
+            }
           </div>
+          <lark-filters [count]="mode() === 'all' && statusFilter ? 1 : 0">
           @if (mode() === 'all') {
             <select [(ngModel)]="statusFilter" (change)="loadContracts()" class="h-[34px] px-3 border border-lark-border bg-white text-[13px]">
               <option value="">Tất cả trạng thái</option>
@@ -110,6 +105,7 @@ import { ViewState } from '../../shared/utils/view-state';
               <option [ngValue]="60">60 ngày tới</option>
             </select>
           }
+          </lark-filters>
           <lark-button variant="secondary" [loading]="exporting()" (click)="exportExcel()">
             <lucide-icon [img]="DownloadIcon" class="w-3.5 h-3.5"></lucide-icon>
             Xuất Excel
@@ -124,16 +120,21 @@ import { ViewState } from '../../shared/utils/view-state';
         } @else if (filtered().length === 0) {
           <lark-empty-state
             title="Không có hợp đồng nào"
-            description="Chưa có hợp đồng nào phù hợp với bộ lọc hiện tại."
+            [description]="hasFilter() ? 'Không có hợp đồng nào khớp với bộ lọc đang chọn.' : mode() === 'expiring' ? 'Không có hợp đồng nào hết hạn trong thời gian này.' : 'Tạo hợp đồng đầu tiên để theo dõi thời hạn và lưu tệp ký.'"
+            [actionLabel]="hasFilter() ? 'Xóa bộ lọc' : mode() === 'all' && canManage() ? 'Tạo hợp đồng mới' : ''"
+            (actionClick)="hasFilter() ? clearFilters() : openCreateDrawer()"
           ></lark-empty-state>
         } @else {
           <div class="overflow-x-auto">
             <table class="card-table w-full text-left border-collapse">
               <thead>
                 <tr class="border-b border-lark-border bg-lark-canvas text-[12px] font-semibold text-lark-subtext">
-                  <th appSort="contractNumber" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Số hợp đồng</th>
+                  <th class="py-3 px-4 whitespace-nowrap">
+                    <span appSort="contractNumber" [sort]="sort()" (sortChange)="setSort($event)">Số hợp đồng</span>
+                    <span class="mx-1.5 text-lark-muted">/</span>
+                    <span appSort="contractType" [sort]="sort()" (sortChange)="setSort($event)">Loại</span>
+                  </th>
                   <th appSort="employeeName" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Nhân viên</th>
-                  <th appSort="contractType" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Loại HĐ</th>
                   <th appSort="endDate" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Thời hạn</th>
                   <th appSort="baseSalary" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4 text-right">Lương cơ bản</th>
                   <th appSort="status" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Trạng thái</th>
@@ -143,18 +144,23 @@ import { ViewState } from '../../shared/utils/view-state';
               <tbody class="divide-y divide-lark-border">
                 @for (c of paged(); track c.id) {
                   <tr class="h-[52px] hover:bg-[#F7F8FA] transition-colors">
-                    <td data-label="Số hợp đồng" class="py-2.5 px-4 font-semibold text-lark-text whitespace-nowrap">{{ c.contractNumber }}</td>
-                    <td data-label="Nhân viên" class="py-2.5 px-4">
-                      <a [routerLink]="['/hr/employees', c.employeeId]" class="font-medium text-lark-primary hover:underline">
-                        {{ c.employeeName }}
-                      </a>
-                      <div class="text-[11.5px] text-lark-muted">{{ c.employeeCode }} · {{ c.departmentName }}</div>
+                    <td data-label="Số hợp đồng" class="py-2.5 px-4">
+                      <div class="font-semibold text-lark-text whitespace-nowrap">{{ c.contractNumber }}</div>
+                      <div class="text-[12px] text-lark-muted whitespace-nowrap">{{ c.contractType | statusTranslate:'CONTRACT_TYPE' }}</div>
                     </td>
-                    <td data-label="Loại hợp đồng" class="py-2.5 px-4 text-lark-subtext">{{ c.contractType | statusTranslate:'CONTRACT_TYPE' }}</td>
+                    <td data-label="Nhân viên" class="py-2.5 px-4">
+                      <div class="flex items-center gap-3">
+                        <lark-avatar [name]="c.employeeName" [url]="c.employeeAvatarUrl" class="hidden sm:block"></lark-avatar>
+                        <div class="min-w-0">
+                          <a [routerLink]="['/hr/employees', c.employeeId]" class="font-medium text-lark-primary hover:underline whitespace-nowrap">{{ c.employeeName }}</a>
+                          <div class="text-[12px] text-lark-muted sm:whitespace-nowrap">{{ c.employeeCode }} · {{ c.departmentName }}</div>
+                        </div>
+                      </div>
+                    </td>
                     <td data-label="Thời hạn" class="py-2.5 px-4">
                       <div class="text-lark-text whitespace-nowrap">{{ c.startDate | vnDate }} → {{ (c.endDate || 'Không xác định') | vnDate }}</div>
                       @if (c.daysRemaining != null && c.daysRemaining <= 30 && c.status === 'Active' && !c.hasSuccessor) {
-                        <div class="text-[11px] font-medium text-lark-danger">
+                        <div class="text-[12px] font-medium text-lark-danger">
                           {{ c.daysRemaining < 0 ? 'Quá hạn ' + -c.daysRemaining + ' ngày' : c.daysRemaining === 0 ? 'Hết hạn hôm nay' : 'Còn ' + c.daysRemaining + ' ngày' }}
                         </div>
                       }
@@ -172,12 +178,12 @@ import { ViewState } from '../../shared/utils/view-state';
                             type="button"
                             [disabled]="downloadingId() === c.id"
                             (click)="downloadContract(c)"
-                            class="inline-flex items-center gap-1 text-lark-primary hover:underline font-medium text-[12.5px] disabled:opacity-50"
+                            class="inline-flex items-center gap-1 text-lark-primary hover:underline font-medium text-[13px] disabled:opacity-50"
                           >
                             <lucide-icon [img]="FileIcon" class="w-3.5 h-3.5"></lucide-icon>
                             {{ downloadingId() === c.id ? 'Đang tải...' : 'Tải xuống' }}
                           </button>
-                        } @else {
+                        } @else if (!canManage()) {
                           <span class="text-[12px] text-lark-muted whitespace-nowrap">Chưa có tệp</span>
                         }
                         @if (canRenew(c)) {
@@ -202,7 +208,7 @@ import { ViewState } from '../../shared/utils/view-state';
               </tbody>
             </table>
           </div>
-          <div class="px-4 py-3 border-t border-lark-border flex items-center justify-between text-[12.5px] text-lark-subtext">
+          <div class="px-4 py-3 border-t border-lark-border flex items-center justify-between text-[13px] text-lark-subtext">
             <span>Tổng cộng {{ filtered().length }} hợp đồng · Trang {{ page() }}/{{ totalPages() }}</span>
             <div class="flex items-center gap-2">
               <button type="button" [disabled]="page() <= 1" (click)="page.set(page() - 1)" class="px-3 py-1.5 rounded-[6px] border border-lark-border bg-white disabled:opacity-40">Trước</button>
@@ -222,7 +228,7 @@ import { ViewState } from '../../shared/utils/view-state';
       >
         <form [formGroup]="createForm" class="space-y-4 text-[13px]">
           @if (drawerError()) {
-            <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12.5px]">{{ drawerError() }}</div>
+            <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">{{ drawerError() }}</div>
           }
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
@@ -273,7 +279,7 @@ import { ViewState } from '../../shared/utils/view-state';
         @if (renewing(); as old) {
           <form [formGroup]="renewForm" class="space-y-4 text-[13px]" data-testid="renew-form">
             @if (drawerError()) {
-              <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12.5px]">{{ drawerError() }}</div>
+              <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">{{ drawerError() }}</div>
             }
             <p class="text-lark-subtext">
               Hợp đồng cũ kết thúc ngày {{ old.endDate | vnDate }} và giữ hiệu lực đến hết ngày đó. Hợp đồng mới bắt đầu từ ngày tiếp theo.
@@ -333,8 +339,13 @@ export class ContractsComponent implements OnInit {
   readonly UploadIcon = Upload;
   readonly SearchIcon = Search;
   readonly DownloadIcon = Download;
+  readonly XIcon = X;
 
   readonly contracts = signal<ContractItem[]>([]);
+  readonly modeTabs = [
+    { key: 'all' as const, label: 'Tất cả hợp đồng' },
+    { key: 'expiring' as const, label: 'Sắp hết hạn', icon: AlertTriangle }
+  ];
   readonly mode = signal<'all' | 'expiring'>('all');
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -396,6 +407,16 @@ export class ContractsComponent implements OnInit {
     this.sort.set(sort);
     this.page.set(1);
     this.remember();
+  }
+
+  hasFilter(): boolean {
+    return !!this.search() || (this.mode() === 'all' && !!this.statusFilter);
+  }
+
+  clearFilters(): void {
+    this.statusFilter = '';
+    this.setSearch('');
+    this.loadContracts();
   }
 
   setSearch(value: string): void {

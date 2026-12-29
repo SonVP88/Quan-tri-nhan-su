@@ -83,6 +83,7 @@ export interface HrFinalizeProbationPayload {
   approved: boolean;
   finalBaseSalary?: number | null;
   finalInsuranceSalary?: number | null;
+  lastWorkingDate?: string | null;
   hrNote?: string | null;
 }
 

@@ -17,7 +17,8 @@ public record ContractDto(
     string? FileUrl,
     string? Notes,
     int? DaysRemaining,
-    bool HasSuccessor = false
+    bool HasSuccessor = false,
+    string? EmployeeAvatarUrl = null
 );
 
 public record CreateContractRequest(

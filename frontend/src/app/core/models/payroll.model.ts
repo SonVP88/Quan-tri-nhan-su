@@ -17,6 +17,7 @@ export interface PayrollPeriodItem {
   totalNetSalary: number;
   totalGrossSalary?: number;
   periodType?: 'Monthly' | 'Bonus' | string;
+  openFeedbackCount?: number;
 }
 
 export interface PayslipItem {
@@ -72,4 +73,7 @@ export interface PayslipFeedbackMessage {
   senderRole: string;
   message: string;
   createdAt: string;
+  kind?: 'Question' | 'Reply' | 'Resolved' | null;
+  /** Khoản chuyển sang kỳ lương sau: dương là bù thêm, âm là trừ. */
+  adjustmentAmount?: number | null;
 }

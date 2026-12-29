@@ -30,14 +30,17 @@ public class ProbationReviewService : IProbationReviewService
     private readonly IHubContext<NotificationHub>? _notifHub;
     private readonly IOutboxService? _outbox;
     private readonly ISystemSettingService? _settings;
+    private readonly IHrAutomationService? _hrAutomation;
 
     public ProbationReviewService(
         QTNSHRMDbContext db,
         ICurrentUserProvider currentUser,
         IHubContext<NotificationHub>? notifHub = null,
         IOutboxService? outbox = null,
-        ISystemSettingService? settings = null)
+        ISystemSettingService? settings = null,
+        IHrAutomationService? hrAutomation = null)
     {
+        _hrAutomation = hrAutomation;
         _settings = settings;
         _db = db;
         _currentUser = currentUser;
@@ -354,7 +357,7 @@ public class ProbationReviewService : IProbationReviewService
         RequireHrOrAdmin();
         var hrUserId = RequireUserId();
 
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        await using var tx = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync(ct) : null;
 
         var review = await _db.ProbationReviews
             .Include(r => r.Employee).ThenInclude(e => e.User)
@@ -372,7 +375,7 @@ public class ProbationReviewService : IProbationReviewService
         {
             review.Status = "PendingManager";
             await _db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
+            if (tx is not null) await tx.CommitAsync(ct);
 
             await SendNotificationAsync(
                 review.ReviewerUserId,
@@ -469,7 +472,7 @@ public class ProbationReviewService : IProbationReviewService
             });
 
             await _db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
+            if (tx is not null) await tx.CommitAsync(ct);
 
             if (emp.User is not null && emp.User.IsActive)
             {
@@ -508,7 +511,7 @@ public class ProbationReviewService : IProbationReviewService
             });
 
             await _db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
+            if (tx is not null) await tx.CommitAsync(ct);
 
             if (emp.User is not null && emp.User.IsActive)
             {
@@ -524,6 +527,11 @@ public class ProbationReviewService : IProbationReviewService
         }
         else // Fail
         {
+            var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
+            var lastDay = request.LastWorkingDate ?? (review.ProbationEndDate > today ? review.ProbationEndDate : today);
+            if (lastDay < today)
+                throw new BusinessValidationException("lastWorkingDate", "Ngày làm việc cuối không được ở quá khứ.");
+
             _db.AuditLogs.Add(new AuditLog
             {
                 UserId = hrUserId,
@@ -531,12 +539,15 @@ public class ProbationReviewService : IProbationReviewService
                 EntityName = "ProbationReviews",
                 EntityId = review.Id.ToString(),
                 OldValues = JsonSerializer.Serialize(oldSnapshot, WebJson),
-                NewValues = JsonSerializer.Serialize(new { review.Result, review.Status, review.HrNote }, WebJson),
+                NewValues = JsonSerializer.Serialize(new { review.Result, review.Status, review.HrNote, LastWorkingDate = lastDay }, WebJson),
                 CreatedAt = now
             });
 
             await _db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
+            if (_hrAutomation is not null)
+                await _hrAutomation.StartOffboardingAsync(emp.Id, lastDay, "ProbationFailed",
+                    $"Không đạt thử việc, ngày làm việc cuối {lastDay:dd/MM/yyyy}", hrUserId, review.HrNote, ct);
+            if (tx is not null) await tx.CommitAsync(ct);
 
             if (emp.User is not null && emp.User.IsActive)
             {
@@ -544,7 +555,7 @@ public class ProbationReviewService : IProbationReviewService
                     emp.User.Id,
                     "ProbationReview",
                     "Kết quả đánh giá thử việc",
-                    "Phiếu đánh giá thử việc của bạn đã được Nhân sự chốt kết quả. Bộ phận Nhân sự sẽ liên hệ trao đổi trực tiếp.",
+                    $"Phiếu đánh giá thử việc của bạn đã được Nhân sự chốt kết quả. Ngày làm việc cuối là {lastDay:dd/MM/yyyy}. Bộ phận Nhân sự sẽ liên hệ trao đổi trực tiếp.",
                     $"/hr/probation-reviews/{review.Id}",
                     review.Id,
                     ct);

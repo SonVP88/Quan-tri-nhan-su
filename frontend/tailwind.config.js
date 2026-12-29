@@ -1,3 +1,6 @@
+// Màu lấy từ biến CSS vẫn dùng được độ trong suốt, ví dụ bg-lark-canvas/50 (viết var() trần thì Tailwind bỏ qua phần /50).
+const cssColor = (name) => `color-mix(in srgb, var(${name}) calc(<alpha-value> * 100%), transparent)`;
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   darkMode: 'class',
@@ -10,22 +13,22 @@ module.exports = {
         lark: {
           primary: '#3370FF',
           hover: '#245BDB',
-          light: 'var(--lark-light, #EBF2FF)',
-          canvas: 'var(--lark-canvas, #F5F6F7)',
-          surface: 'var(--lark-surface, #FFFFFF)',
-          rowHover: 'var(--lark-row-hover, #F2F3F5)',
-          border: 'var(--lark-border, #DEE0E3)',
-          text: 'var(--lark-text, #1F2329)',
-          subtext: 'var(--lark-subtext, #646A73)',
-          muted: 'var(--lark-muted, #8F959E)',
+          light: cssColor('--lark-light'),
+          canvas: cssColor('--lark-canvas'),
+          surface: cssColor('--lark-surface'),
+          rowHover: cssColor('--lark-row-hover'),
+          border: cssColor('--lark-border'),
+          text: cssColor('--lark-text'),
+          subtext: cssColor('--lark-subtext'),
+          muted: cssColor('--lark-muted'),
           success: '#00B42A',
-          successBg: 'var(--lark-success-bg, #E8FFEA)',
+          successBg: cssColor('--lark-success-bg'),
           warning: '#D97706',
-          warningBg: 'var(--lark-warning-bg, #FFF3E0)',
+          warningBg: cssColor('--lark-warning-bg'),
           danger: '#F54A45',
-          dangerBg: 'var(--lark-danger-bg, #FEECEC)',
+          dangerBg: cssColor('--lark-danger-bg'),
           info: '#3370FF',
-          infoBg: 'var(--lark-info-bg, #EBF2FF)',
+          infoBg: cssColor('--lark-info-bg'),
         }
       },
       fontFamily: {

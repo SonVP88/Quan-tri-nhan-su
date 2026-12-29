@@ -3,11 +3,14 @@ using System.Reflection;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using FluentValidation;
 using FluentValidation.AspNetCore;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Localization;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -89,6 +92,7 @@ builder.Services.AddScoped<IOnboardingOkrService, OnboardingOkrService>();
 builder.Services.AddScoped<IHrAutomationService, HrAutomationService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
 builder.Services.AddScoped<IAccountRoleService, AccountRoleService>();
+builder.Services.AddSingleton<IUserAccessCache, UserAccessCache>();
 builder.Services.AddScoped<ITaxPolicyService, TaxPolicyService>();
 builder.Services.AddHostedService<ReminderBackgroundService>();
 builder.Services.AddHostedService<OutboxDispatcher>();
@@ -119,8 +123,16 @@ builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        options.JsonSerializerOptions.Converters.Add(new UtcDateTimeJsonConverter());
+        options.JsonSerializerOptions.Converters.Add(new NullableUtcDateTimeJsonConverter());
     });
-builder.Services.AddSignalR();
+builder.Services.AddSignalR()
+    .AddJsonProtocol(options =>
+    {
+        options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        options.PayloadSerializerOptions.Converters.Add(new UtcDateTimeJsonConverter());
+        options.PayloadSerializerOptions.Converters.Add(new NullableUtcDateTimeJsonConverter());
+    });
 
 // JWT Authentication
 var jwtSection = builder.Configuration.GetSection(JwtSettings.SectionName);
@@ -177,12 +189,10 @@ builder.Services.AddAuthentication(options =>
             }
 
             var db = context.HttpContext.RequestServices.GetRequiredService<QTNSHRMDbContext>();
-            var user = await db.Users
-                .AsNoTracking()
-                .Include(u => u.Role)
-                .FirstOrDefaultAsync(u => u.Id == userId, context.HttpContext.RequestAborted);
+            var authCache = context.HttpContext.RequestServices.GetRequiredService<IUserAccessCache>();
+            var cachedAuth = await authCache.GetOrLoadAsync(userId, db, context.HttpContext.RequestAborted);
 
-            if (user is null || !user.IsActive || !user.Role.IsActive)
+            if (cachedAuth is null || !cachedAuth.IsActive)
             {
                 context.Fail("Tài khoản đã bị vô hiệu hóa hoặc vai trò không còn hoạt động.");
                 return;
@@ -190,29 +200,27 @@ builder.Services.AddAuthentication(options =>
 
             var tokenVersionValue = principal.FindFirst("TokenVersion")?.Value;
             var tokenVersion = int.TryParse(tokenVersionValue, out var parsedVersion) ? parsedVersion : 0;
-            if (tokenVersion != user.TokenVersion)
+            if (tokenVersion != cachedAuth.TokenVersion)
             {
+                authCache.Invalidate(userId);
                 context.Fail("Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại.");
                 return;
             }
 
-            // Luôn đồng bộ role/quyền/DataScope từ DB để thay đổi quyền có hiệu lực ngay,
-            // không phụ thuộc snapshot trong access token.
             foreach (var claim in identity.FindAll(c =>
                          c.Type is "Role" or "Roles" or ClaimTypes.Role or "Permissions" or "DataScope").ToList())
             {
                 identity.RemoveClaim(claim);
             }
 
-            var access = await UserAccessResolver.ResolveAsync(db, user, context.HttpContext.RequestAborted);
-            identity.AddClaim(new Claim("Role", access.PrimaryRole));
-            identity.AddClaim(new Claim("DataScope", access.DataScope));
-            foreach (var role in access.Roles)
+            identity.AddClaim(new Claim("Role", cachedAuth.PrimaryRole));
+            identity.AddClaim(new Claim("DataScope", cachedAuth.DataScope));
+            foreach (var role in cachedAuth.Roles)
             {
                 identity.AddClaim(new Claim(ClaimTypes.Role, role));
                 identity.AddClaim(new Claim("Roles", role));
             }
-            foreach (var permission in access.Permissions)
+            foreach (var permission in cachedAuth.Permissions)
             {
                 identity.AddClaim(new Claim("Permissions", permission));
             }
@@ -222,16 +230,45 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization();
 
-// CORS for Angular frontend
+// CORS for Angular frontend (configurable via appsettings Cors:AllowedOrigins)
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
+if (allowedOrigins is null || allowedOrigins.Length == 0)
+    allowedOrigins = new[] { "http://localhost:4200" };
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
-        policy.WithOrigins("http://localhost:4200")
+        policy.WithOrigins(allowedOrigins)
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials();
     });
+});
+
+// Rate Limiting (Auth login & AI streaming guardrails)
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter("AuthLogin", limiter =>
+    {
+        limiter.PermitLimit = 60;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+    });
+    options.AddFixedWindowLimiter("AiChat", limiter =>
+    {
+        limiter.PermitLimit = 30;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 2;
+    });
+});
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
 });
 
 // Swagger with JWT Bearer support
@@ -276,7 +313,9 @@ using (var scope = app.Services.CreateScope())
     try
     {
         var db = scope.ServiceProvider.GetRequiredService<QTNSHRMDbContext>();
-        await DatabaseInitializer.InitializeAsync(db, logger);
+        var useMigrationsOnly = app.Configuration.GetValue("Database:UseMigrationsOnly", false);
+        var autoMigrate = app.Configuration.GetValue("Database:AutoMigrate", true);
+        await DatabaseInitializer.InitializeAsync(db, logger, useMigrationsOnly);
         var workTaskService = scope.ServiceProvider.GetRequiredService<IWorkTaskService>();
         await workTaskService.EnsureSchemaAsync();
         var accountRoleService = scope.ServiceProvider.GetRequiredService<IAccountRoleService>();
@@ -299,6 +338,10 @@ using (var scope = app.Services.CreateScope())
         await leaveConfigService.EnsureSchemaAsync();
         var employeeSelfService = scope.ServiceProvider.GetRequiredService<IEmployeeSelfService>();
         await employeeSelfService.EnsureSchemaAsync();
+        if (autoMigrate)
+        {
+            await DatabaseInitializer.ApplyMigrationsAsync(db, logger);
+        }
         await DatabaseInitializer.VerifySchemaAsync(db);
         logger.LogInformation("Database đã đủ bảng và cột.");
     }
@@ -351,10 +394,18 @@ app.Use(async (context, next) =>
     }
     await next();
 });
+app.UseForwardedHeaders();
 app.UseStaticFiles();
 app.UseCors("AllowFrontend");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.MapGet("/health", () => Results.Ok(new
+{
+    status = "Healthy",
+    timestampUtc = DateTime.UtcNow
+})).AllowAnonymous();
 
 app.MapControllers();
 app.MapHub<NotificationHub>("/hubs/notifications");

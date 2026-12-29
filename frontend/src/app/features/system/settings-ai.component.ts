@@ -47,8 +47,8 @@ import type { SystemSettingsComponent } from './system-settings.component';
                   </div>
                 } @else {
                   <div class="overflow-x-auto border border-lark-border rounded-[8px]">
-                    <table class="w-full text-left border-collapse text-[12.5px]">
-                      <thead class="bg-lark-canvas text-[11.5px] font-semibold text-lark-subtext border-b border-lark-border">
+                    <table class="w-full text-left border-collapse text-[13px]">
+                      <thead class="bg-lark-canvas text-[12px] font-semibold text-lark-subtext border-b border-lark-border">
                         <tr>
                           <th class="py-2.5 px-3">Tên / Hãng</th>
                           <th class="py-2.5 px-3">Khóa API</th>
@@ -69,7 +69,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
                             <td class="py-2.5 px-3 font-mono text-lark-subtext">{{ p.maskedApiKey }}</td>
                             <td class="py-2.5 px-3">
                               <div class="text-lark-text">{{ p.chatModel }}</div>
-                              <div class="text-[11px] text-lark-muted">Tác vụ: {{ p.agentModel }} · {{ p.thinkingLevel | statusTranslate }}</div>
+                              <div class="text-[12px] text-lark-muted">Tác vụ: {{ p.agentModel }} · {{ p.thinkingLevel | statusTranslate }}</div>
                             </td>
                             <td class="py-2.5 px-3 text-center">
                               <div class="inline-flex items-center gap-1">
@@ -87,7 +87,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
                                 {{ p.lastStatus === 'Healthy' ? 'Hoạt động' : (p.lastStatus === 'RateLimited' ? 'Hết lượt' : (p.lastStatus === 'Invalid' ? 'Lỗi khóa' : 'Chưa kiểm tra')) }}
                               </lark-badge>
                               @if (p.lastTestedAt) {
-                                <div class="text-[10.5px] text-lark-muted mt-0.5">{{ p.lastTestedAt | date:'dd/MM HH:mm' }}</div>
+                                <div class="text-[12px] text-lark-muted mt-0.5">{{ p.lastTestedAt | date:'dd/MM HH:mm' }}</div>
                               }
                             </td>
                             <td class="py-2.5 px-3 text-center">
@@ -127,7 +127,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
                     placeholder="Trợ lý AI"
                     class="w-full sm:w-80 px-3 border border-lark-border"
                   />
-                  <p class="mt-1 text-[12.5px] text-lark-muted">
+                  <p class="mt-1 text-[13px] text-lark-muted">
                     Mọi người gõ <strong>&#64;{{ host.aiGeneralDraft.botName.trim() || 'Trợ lý AI' }}</strong> trong nhóm để giao việc. Cách gọi cũ &#64;Bot vẫn dùng được.
                   </p>
                 </div>
@@ -201,7 +201,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
               Khóa API {{ editingAiProviderId() ? '(Để trống nếu giữ nguyên khóa cũ)' : '*' }}
             </label>
             @if (aiKeyForm.providerType === 'Gemini') {
-              <a href="https://aistudio.google.com/apikey" target="_blank" class="text-[11.5px] text-lark-primary hover:underline">
+              <a href="https://aistudio.google.com/apikey" target="_blank" class="text-[12px] text-lark-primary hover:underline">
                 Lấy khóa tại aistudio.google.com/apikey ↗
               </a>
             }
