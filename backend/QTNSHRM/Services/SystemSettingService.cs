@@ -128,7 +128,7 @@ public class SystemSettingService : ISystemSettingService
             }
             else if (item.SettingKey == SettingKeys.ApprovalWorkflowRules)
             {
-                json = JsonSerializer.Serialize(JsonSerializer.Deserialize<ApprovalWorkflowRulesSettings>(json, JsonOptions) ?? new(), JsonOptions);
+                json = JsonSerializer.Serialize(ApprovalFlow.Expand(JsonSerializer.Deserialize<ApprovalWorkflowRulesSettings>(json, JsonOptions) ?? new()), JsonOptions);
             }
             using var doc = JsonDocument.Parse(json);
             result.Add(new SystemSettingItemDto(
@@ -154,7 +154,8 @@ public class SystemSettingService : ISystemSettingService
             attendance.RequireFaceMatch,
             attendance.RequireLivenessCheck,
             attendance.FaceMatchThreshold,
-            approval.Templates,
+            // Người duyệt và phạm vi gửi là cấu hình nội bộ, không đưa ra cho mọi tài khoản
+            approval.Templates.Select(t => new ApprovalTemplateRuleItem { RequestType = t.RequestType, IsEnabled = t.IsEnabled, FormFields = t.FormFields }).ToList(),
             ai.EnabledSkills,
             AiBot.NameOrDefault(ai.BotName));
     }
@@ -270,6 +271,7 @@ public class SystemSettingService : ISystemSettingService
                     throw new AppException("Mỗi mốc tiền phải có ít nhất một bước duyệt.");
                 if (model.FinanceTiers.GroupBy(t => t.MaxAmount).Any(g => g.Count() > 1))
                     throw new AppException("Các mốc tiền không được trùng nhau.");
+                ApprovalFlow.Validate(model);
                 return JsonSerializer.Serialize(model, JsonOptions);
             }
             case SettingKeys.PayrollRules:

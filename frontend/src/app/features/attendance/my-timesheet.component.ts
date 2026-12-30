@@ -89,17 +89,6 @@ interface CalendarDayCell {
 
       <app-my-attendance-confirm [month]="selectedMonth" [year]="selectedYear"></app-my-attendance-confirm>
 
-      <!-- KPI Cards -->
-      <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
-        <lark-stat label="Công thực tế" [value]="timesheet()?.presentDays ?? 0" unit="ngày" [note]="'Công chuẩn: ' + standardWorkDays() + ' ngày'"></lark-stat>
-        <lark-stat label="Thiếu công" [value]="missingDaysCount()" unit="ngày" tone="danger"
-          [note]="pendingExplanationCount() > 0 ? pendingExplanationCount() + ' ngày chờ duyệt giải trình' : 'Trong tháng ' + (timesheet()?.month ?? selectedMonth) + '/' + (timesheet()?.year ?? selectedYear)"></lark-stat>
-        <lark-stat label="Đi muộn / Về sớm" [value]="timesheet()?.lateDays ?? 0" unit="lần" tone="warning"
-          [note]="pendingLateFixCount() > 0 ? pendingLateFixCount() + ' ngày chờ duyệt sửa công' : 'Theo dữ liệu chấm công'"></lark-stat>
-        <lark-stat label="Làm thêm" [value]="timesheet()?.totalOvertimeHours ?? 0" unit="giờ" tone="primary" note="Tổng giờ làm thêm"></lark-stat>
-        <lark-stat label="Nghỉ phép" [value]="leaveDaysCount()" unit="ngày" tone="purple" note="Đơn nghỉ đã ghi nhận"></lark-stat>
-      </div>
-
       <!-- Today strip -->
       @if (isCurrentMonth() && timesheet(); as ts) {
         <div class="bg-lark-surface border border-lark-border rounded-[8px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -117,13 +106,24 @@ interface CalendarDayCell {
               </div>
             </div>
           </div>
-          @if (!ts.todayLog) {
-            <a routerLink="/dashboard" class="text-[13px] font-medium text-lark-primary hover:underline">
-              Chấm công ngay →
+          @if (!ts.todayLog?.checkOutTime) {
+            <a routerLink="/dashboard" data-testid="go-check" class="w-full sm:w-auto h-[40px] sm:h-[36px] px-4 rounded-[6px] bg-lark-primary hover:bg-lark-hover text-white text-[14px] font-medium inline-flex items-center justify-center">
+              {{ ts.todayLog ? 'Chấm công ra' : 'Chấm công vào' }}
             </a>
           }
         </div>
       }
+
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+        <lark-stat label="Công thực tế" [value]="timesheet()?.presentDays ?? 0" unit="ngày" [note]="'Công chuẩn: ' + standardWorkDays() + ' ngày'"></lark-stat>
+        <lark-stat label="Thiếu công" [value]="missingDaysCount()" unit="ngày" tone="danger"
+          [note]="pendingExplanationCount() > 0 ? pendingExplanationCount() + ' ngày chờ duyệt giải trình' : 'Trong tháng ' + (timesheet()?.month ?? selectedMonth) + '/' + (timesheet()?.year ?? selectedYear)"></lark-stat>
+        <lark-stat label="Đi muộn / Về sớm" [value]="timesheet()?.lateDays ?? 0" unit="lần" tone="warning"
+          [note]="pendingLateFixCount() > 0 ? pendingLateFixCount() + ' ngày chờ duyệt sửa công' : 'Theo dữ liệu chấm công'"></lark-stat>
+        <lark-stat label="Làm thêm" [value]="timesheet()?.totalOvertimeHours ?? 0" unit="giờ" tone="primary" note="Tổng giờ làm thêm"></lark-stat>
+        <lark-stat label="Nghỉ phép" [value]="leaveDaysCount()" unit="ngày" tone="purple" note="Đơn nghỉ đã ghi nhận"></lark-stat>
+      </div>
 
       <!-- Legend -->
       <div class="bg-lark-surface border border-lark-border rounded-[8px] px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] text-lark-subtext">

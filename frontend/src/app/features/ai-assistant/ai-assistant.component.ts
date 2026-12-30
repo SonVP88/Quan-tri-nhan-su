@@ -13,7 +13,7 @@ import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
   standalone: true,
   imports: [StatusTranslatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, AiChatWorkspaceComponent],
   template: `
-    <div class="h-[calc(100dvh-80px)] sm:h-[calc(100dvh-104px)] bg-lark-surface border border-lark-border rounded-[10px] overflow-hidden grid grid-cols-1 md:grid-cols-[260px_1fr]">
+    <div class="h-[calc(100dvh-80px-var(--bottom-nav))] sm:h-[calc(100dvh-104px-var(--bottom-nav))] bg-lark-surface border border-lark-border rounded-[10px] overflow-hidden grid grid-cols-1 md:grid-cols-[260px_1fr]">
       <!-- Left Column: Conversation History -->
       <aside class="md:border-r border-lark-border bg-lark-canvas/40 flex-col min-h-0" [ngClass]="mobileHistory() ? 'flex' : 'hidden md:flex'">
         <div class="p-3 border-b border-lark-border space-y-2.5 shrink-0">

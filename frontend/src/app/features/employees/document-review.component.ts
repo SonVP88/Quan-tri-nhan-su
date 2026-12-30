@@ -4,6 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { LucideAngularModule, RefreshCw } from 'lucide-angular';
 import { EmployeeDocumentItem } from '../../core/models/self-service.model';
+import { FaceReviewItem } from '../../core/models/core-hr.model';
+import { CoreHrService } from '../../core/services/core-hr.service';
 import { SelfServiceService } from '../../core/services/self-service.service';
 import { ToastService } from '../../core/services/toast.service';
 import { LarkAvatarComponent, LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent, LarkEmptyStateComponent, LarkPageHeaderComponent, LarkTabsComponent, LarkSkeletonComponent } from '../../shared/lark-ui';
@@ -17,7 +19,7 @@ type DocumentStatusFilter = 'Pending' | 'Approved' | 'Rejected' | 'All';
   imports: [LarkAvatarComponent, LarkEmptyStateComponent, LarkSkeletonComponent, LarkTabsComponent, LarkPageHeaderComponent, VnDatePipe, CommonModule, FormsModule, LucideAngularModule, LarkBadgeComponent, LarkButtonComponent, LarkDrawerComponent],
   template: `
     <div class="space-y-5">
-      <lark-page-header heading="Duyệt tài liệu nhân viên" description="Xem trước rồi duyệt hoặc từ chối; tra cứu lại được tài liệu đã xử lý">
+      <lark-page-header heading="Duyệt tài liệu nhân viên" description="Duyệt ảnh khuôn mặt và tài liệu nhân viên gửi lên. Xem trước rồi duyệt hoặc từ chối; tra cứu lại được tài liệu đã xử lý">
       @if (lastLoadedAt(); as time) {
         <span class="text-[12px] text-lark-muted whitespace-nowrap">Cập nhật lúc {{ time | date:'HH:mm:ss' }}</span>
       }
@@ -28,6 +30,52 @@ type DocumentStatusFilter = 'Pending' | 'Approved' | 'Rejected' | 'All';
         <span class="whitespace-nowrap">Làm mới danh sách</span>
       </lark-button>
       </lark-page-header>
+
+      @if (faceItems().length > 0) {
+        <section data-testid="face-reviews" class="bg-lark-surface border border-lark-border rounded-[8px] p-4 space-y-3">
+          <div>
+            <h2 class="text-[14px] font-semibold text-lark-text">Ảnh khuôn mặt chờ duyệt ({{ faceItems().length }})</h2>
+            <p class="text-[12px] text-lark-subtext">Chỉ duyệt khi đúng là nhân viên này, mặt rõ và không bị che. Ảnh được dùng để so khi chấm công.</p>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            @for (item of faceItems(); track item.photoUrl) {
+              <div class="border border-lark-border rounded-[8px] p-3 space-y-3">
+                <div class="flex items-center gap-3">
+                  <lark-avatar [name]="item.fullName" [url]="item.avatarUrl" [size]="36"></lark-avatar>
+                  <div class="min-w-0">
+                    <div class="text-[14px] font-semibold text-lark-text truncate">{{ item.fullName }}</div>
+                    <div class="text-[12px] text-lark-subtext truncate">{{ item.employeeCode }} · {{ item.departmentName || '—' }}</div>
+                  </div>
+                </div>
+                <div class="flex gap-3">
+                  <figure class="flex-1 min-w-0">
+                    <img [src]="item.photoUrl" [alt]="'Ảnh mới của ' + item.fullName" class="w-full h-44 object-contain rounded-[6px] bg-lark-canvas" />
+                    <figcaption class="mt-1 text-center text-[12px] text-lark-subtext">Ảnh mới</figcaption>
+                  </figure>
+                  @if (item.currentPhotoUrl) {
+                    <figure class="flex-1 min-w-0">
+                      <img [src]="item.currentPhotoUrl" [alt]="'Ảnh đang dùng của ' + item.fullName" class="w-full h-44 object-contain rounded-[6px] bg-lark-canvas" />
+                      <figcaption class="mt-1 text-center text-[12px] text-lark-subtext">Ảnh đang dùng</figcaption>
+                    </figure>
+                  }
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    maxlength="300"
+                    [(ngModel)]="faceNotes[item.employeeId]"
+                    [attr.aria-label]="'Lý do từ chối ảnh của ' + item.fullName"
+                    placeholder="Lý do (bắt buộc khi từ chối)"
+                    class="flex-1 min-w-[180px] h-[36px] px-3 border border-lark-border rounded-[6px] text-[13px]"
+                  />
+                  <lark-button variant="primary" [disabled]="faceActing() !== null" [loading]="faceActing() === item.employeeId" (click)="reviewFace(item, true)">Duyệt</lark-button>
+                  <lark-button variant="secondary" [disabled]="faceActing() !== null" (click)="reviewFace(item, false)">Từ chối</lark-button>
+                </div>
+              </div>
+            }
+          </div>
+        </section>
+      }
 
       <div class="bg-lark-surface border border-lark-border rounded-[8px] p-3 space-y-3">
         <lark-tabs kind="filter" [tabs]="statusTabs()" [active]="statusFilter()" (activeChange)="statusFilter.set($event)"></lark-tabs>
@@ -147,6 +195,7 @@ type DocumentStatusFilter = 'Pending' | 'Approved' | 'Rejected' | 'All';
 })
 export class DocumentReviewComponent implements OnInit, OnDestroy {
   private readonly selfService = inject(SelfServiceService);
+  private readonly coreHrService = inject(CoreHrService);
   private readonly toastService = inject(ToastService);
   private readonly sanitizer = inject(DomSanitizer);
 
@@ -162,6 +211,9 @@ export class DocumentReviewComponent implements OnInit, OnDestroy {
   readonly previewUrl = signal<SafeResourceUrl | null>(null);
   private previewObjectUrl: string | null = null;
   notes: Record<number, string> = {};
+  readonly faceItems = signal<FaceReviewItem[]>([]);
+  readonly faceActing = signal<number | null>(null);
+  faceNotes: Record<number, string> = {};
 
   readonly filteredDocuments = computed(() => {
     const status = this.statusFilter();
@@ -188,7 +240,37 @@ export class DocumentReviewComponent implements OnInit, OnDestroy {
     this.load(true);
   }
 
+  private loadFaces(): void {
+    this.coreHrService.getFaceReviews().subscribe({
+      next: (res) => this.faceItems.set(res.data ?? []),
+      error: (err) => this.toastService.show('Lỗi', err?.error?.message || 'Không thể tải ảnh khuôn mặt chờ duyệt.', 'danger')
+    });
+  }
+
+  reviewFace(item: FaceReviewItem, approve: boolean): void {
+    const note = (this.faceNotes[item.employeeId] || '').trim();
+    if (!approve && !note) {
+      this.toastService.show('Thiếu lý do', 'Vui lòng nhập lý do để nhân viên biết cách chụp lại.', 'warning');
+      return;
+    }
+    this.faceActing.set(item.employeeId);
+    this.coreHrService.reviewFace(item, approve, note || undefined).subscribe({
+      next: (res) => {
+        this.faceActing.set(null);
+        delete this.faceNotes[item.employeeId];
+        this.toastService.show('Đã cập nhật', res.message, 'success');
+        this.loadFaces();
+      },
+      error: (err) => {
+        this.faceActing.set(null);
+        this.toastService.show('Lỗi', err?.error?.message || 'Không thể duyệt ảnh khuôn mặt.', 'danger');
+        this.loadFaces();
+      }
+    });
+  }
+
   private load(announce = false): void {
+    this.loadFaces();
     this.selfService.getReviewQueue().subscribe({
       next: (res) => {
         this.loading.set(false);

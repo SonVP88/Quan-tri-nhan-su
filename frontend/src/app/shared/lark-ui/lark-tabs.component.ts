@@ -23,7 +23,7 @@ export interface LarkTab<K extends string = string> {
     <nav
       [attr.aria-label]="label || null"
       class="flex overflow-x-auto overflow-y-hidden custom-scrollbar"
-      [class]="kind === 'main' ? 'gap-x-6' : 'gap-1'"
+      [class]="kind !== 'main' ? 'gap-1' : stretch && tabs.length > 4 ? 'gap-x-3' : 'gap-x-6'"
       [class.justify-around]="stretch && tabs.length <= 4"
       [class.flex-wrap]="stretch && tabs.length > 4"
     >

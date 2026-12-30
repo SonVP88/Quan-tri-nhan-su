@@ -1,3 +1,5 @@
+import { ApprovalActivityComponent } from './approval-activity.component';
+import { SignaturePadComponent } from '../../shared/components/signature-pad/signature-pad.component';
 import { ApprovalFlowComponent, ApprovalProgressComponent } from '../../shared/components/approval-flow/approval-flow.component';
 import { CommonModule } from '@angular/common';
 import { Component, computed, inject, Input, signal } from '@angular/core';
@@ -17,14 +19,14 @@ import {
   LucideAngularModule
 } from 'lucide-angular';
 import { Observable } from 'rxjs';
-import { settlementOf } from './approvals.shared';
+import { StepActionMode, settlementOf } from './approvals.shared';
 import { ApiResponse } from '../../core/models/auth.model';
 import { ApprovalRequestItem, ExpenseLineItem } from '../../core/models/approval.model';
 import { ApprovalService } from '../../core/services/approval.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ChatSignalRService } from '../../core/services/chat-signalr.service';
 import { ToastService } from '../../core/services/toast.service';
-import { LarkAvatarComponent, LarkBadgeComponent, LarkEmptyStateComponent } from '../../shared/lark-ui';
+import { LarkAvatarComponent, LarkBadgeComponent, LarkButtonComponent, LarkEmptyStateComponent, LarkModalComponent } from '../../shared/lark-ui';
 import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 import type { ApprovalsComponent } from './approvals.component';
 
@@ -34,6 +36,13 @@ interface LateEarlyPayload {
   approvedMinutes?: number;
   actualTime?: string | null;
   actualMinutes?: number | null;
+}
+
+interface FaceCheckPayload {
+  mode: 'in' | 'out';
+  time: string;
+  photoUrl?: string | null;
+  registeredPhotoUrl?: string | null;
 }
 
 interface AttendanceFixPayload {
@@ -59,6 +68,10 @@ interface AttendanceFixPayload {
   selector: 'app-approval-detail',
   standalone: true,
   imports: [
+    ApprovalActivityComponent,
+    SignaturePadComponent,
+    LarkButtonComponent,
+    LarkModalComponent,
     ApprovalFlowComponent,
     ApprovalProgressComponent,
     LarkAvatarComponent,
@@ -91,19 +104,17 @@ interface AttendanceFixPayload {
           <!-- Detail Header -->
           <div class="pb-4 border-b border-lark-border flex flex-col 2xl:flex-row 2xl:items-start justify-between gap-3">
             <div>
-              <div class="flex items-center gap-2 text-[12px] text-lark-muted font-medium">
-                <span>#{{ host.selectedRequest()!.requestCode }}</span>
-                <span>·</span>
-                <span class="px-2 py-0.5 rounded bg-lark-canvas text-lark-subtext">{{ host.categoryLabel(host.selectedRequest()!.category) }}</span>
-                <span>·</span>
+              <div class="flex flex-wrap items-center gap-x-2 text-[12px] text-lark-subtext font-medium">
                 <span>{{ host.typeLabel(host.selectedRequest()!.requestType) }}</span>
+                <span class="text-lark-muted font-normal">{{ host.selectedRequest()!.requestCode }}</span>
               </div>
               <h2 class="text-[18px] font-semibold text-lark-text mt-1">{{ host.selectedRequest()!.title }}</h2>
-              <div class="flex items-center gap-2.5 mt-2.5 text-[13px] text-lark-subtext flex-wrap">
-                <lark-avatar [name]="host.selectedRequest()!.requesterName" [url]="host.selectedRequest()!.requesterAvatarUrl" [size]="24"></lark-avatar>
-                <strong class="text-lark-text">{{ host.selectedRequest()!.requesterName }}</strong>
-                <span>· {{ host.selectedRequest()!.departmentName }}</span>
-                <span>· Gửi lúc {{ host.selectedRequest()!.submittedAt | date:'dd/MM/yyyy HH:mm' }}</span>
+              <div class="flex items-center gap-2.5 mt-2.5 text-[13px]">
+                <lark-avatar [name]="host.selectedRequest()!.requesterName" [url]="host.selectedRequest()!.requesterAvatarUrl" [size]="32"></lark-avatar>
+                <div class="min-w-0">
+                  <div class="font-semibold text-lark-text">{{ host.selectedRequest()!.requesterName }}</div>
+                  <div class="text-[12px] text-lark-subtext">{{ host.selectedRequest()!.departmentName }} · gửi {{ host.selectedRequest()!.submittedAt | date:'dd/MM/yyyy HH:mm' }}</div>
+                </div>
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-2 shrink-0">
@@ -144,6 +155,12 @@ interface AttendanceFixPayload {
               @if (rv.reason) { <div class="text-lark-subtext">Lý do xin hủy: {{ rv.reason }}</div> }
               @if (rv.note) { <div class="text-lark-subtext">Người xử lý ghi: {{ rv.note }}</div> }
               @if (rv.waiting && canProcessRevoke()) { <div class="text-lark-text">Đồng ý thì: {{ undoEffect() }}</div> }
+            </div>
+          }
+
+          @if (host.selectedRequest()!.modifyOfRequestId && ['Pending', 'Returned'].includes(host.selectedRequest()!.status)) {
+            <div class="p-3.5 rounded-[8px] border border-lark-primary/40 bg-lark-light/40 text-[13px] text-lark-text">
+              Đơn này sửa một đơn đã duyệt. Duyệt xong thì đơn cũ được thay bằng đơn này; bị từ chối thì đơn cũ vẫn giữ nguyên.
             </div>
           }
 
@@ -212,23 +229,28 @@ interface AttendanceFixPayload {
 
           <!-- Content Block (Label - Value) -->
           <div class="p-4 rounded-[8px] border border-lark-border bg-lark-canvas/40 space-y-2.5 text-[13px]">
-            <div class="text-[12px] font-semibold uppercase tracking-wider text-lark-muted mb-1">Nội dung đơn</div>
+            <div class="font-semibold text-lark-text mb-1">Nội dung đơn</div>
             @for (entry of parsedPayloadEntries(); track entry.label) {
               <div class="grid grid-cols-3 gap-3">
                 <span class="text-lark-subtext">{{ entry.label }}</span>
                 <span class="col-span-2 font-medium text-lark-text">{{ entry.value }}</span>
               </div>
             }
-            <div class="grid grid-cols-3 gap-3">
-              <span class="text-lark-subtext">Lý do / Mô tả</span>
-              <span class="col-span-2 text-lark-text">{{ host.selectedRequest()!.reason || '—' }}</span>
-            </div>
+            @if (!host.selectedRequest()!.hiddenFields?.includes('reason')) {
+              <div class="grid grid-cols-3 gap-3">
+                <span class="text-lark-subtext">Lý do</span>
+                <span class="col-span-2 text-lark-text">{{ host.selectedRequest()!.reason || '—' }}</span>
+              </div>
+            }
+            @if (host.selectedRequest()!.hiddenFields?.length) {
+              <div class="text-[12px] text-lark-muted">Một số thông tin được ẩn với bạn theo cấu hình của mẫu đơn.</div>
+            }
 
-            @if (host.selectedRequest()!.ccUsers && host.selectedRequest()!.ccUsers!.length > 0) {
+            @if ((host.selectedRequest()!.ccUsers?.length ?? 0) > 0 || canAddCc()) {
               <div class="grid grid-cols-3 gap-3 pt-2 border-t border-lark-border/60">
-                <span class="text-lark-subtext">Người theo dõi</span>
+                <span class="text-lark-subtext">Người nhận bản sao</span>
                 <div class="col-span-2 flex flex-wrap gap-1.5">
-                  @for (cc of host.selectedRequest()!.ccUsers!; track cc.userId) {
+                  @for (cc of host.selectedRequest()!.ccUsers ?? []; track cc.userId) {
                     <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-lark-border text-[12px] text-lark-text">
                       {{ cc.fullName }}
                       @if (cc.roleCode) {
@@ -236,10 +258,39 @@ interface AttendanceFixPayload {
                       }
                     </span>
                   }
+                  @if (canAddCc()) {
+                    <button type="button" (click)="openStepAction('cc')" class="px-2 py-0.5 rounded-full border border-dashed border-lark-border text-[12px] font-medium text-lark-primary hover:border-lark-primary">+ Gửi thêm</button>
+                  }
                 </div>
               </div>
             }
           </div>
+
+          <!-- Trường người duyệt được sửa theo cấu hình của bước -->
+          @if (editableFields().length > 0) {
+            <div data-testid="approver-fields" class="p-4 rounded-[8px] border border-lark-border space-y-3 text-[13px]">
+              <div class="font-semibold text-lark-text">Thông tin bạn được sửa khi duyệt</div>
+              @for (f of editableFields(); track f.key) {
+                <label class="block">
+                  <span class="block text-[12px] text-lark-subtext mb-1">{{ f.label }}</span>
+                  @switch (f.fieldType) {
+                    @case ('select') {
+                      <select [ngModel]="edits()[f.key] ?? f.value" (ngModelChange)="setEdit(f.key, $event)" class="w-full h-[36px] px-3 border border-lark-border rounded-[6px] bg-white">
+                        <option value="">Chọn</option>
+                        @for (o of f.options ?? []; track o) { <option [value]="o">{{ o }}</option> }
+                      </select>
+                    }
+                    @case ('checkbox') {
+                      <input type="checkbox" [ngModel]="(edits()[f.key] ?? f.value) === 'true'" (ngModelChange)="setEdit(f.key, $event ? 'true' : 'false')" class="rounded border-lark-border" />
+                    }
+                    @default {
+                      <input [type]="f.fieldType === 'number' ? 'number' : f.fieldType === 'date' ? 'date' : 'text'" [ngModel]="edits()[f.key] ?? f.value" (ngModelChange)="setEdit(f.key, $event)" class="w-full h-[36px] px-3 border border-lark-border rounded-[6px]" />
+                    }
+                  }
+                </label>
+              }
+            </div>
+          }
 
           <!-- Đơn sửa công: đối chiếu giờ thực tế, giờ xin sửa và giờ do người duyệt chốt -->
           @if (attendanceFix(); as fix) {
@@ -315,6 +366,32 @@ interface AttendanceFixPayload {
             </div>
           }
 
+          <!-- Xác minh chấm công: đặt ảnh vừa chụp cạnh ảnh gốc để quản lý đối chiếu -->
+          @if (faceCheck(); as check) {
+            <div data-testid="face-check" class="rounded-[8px] border border-lark-border p-4 space-y-3 text-[13px]">
+              <div class="grid grid-cols-2 gap-3">
+                <figure>
+                  @if (check.photoUrl) {
+                    <img [src]="check.photoUrl" alt="Ảnh lúc chấm công" class="w-full h-52 object-contain rounded-[6px] bg-lark-canvas" />
+                  }
+                  <figcaption class="mt-1 text-center text-lark-subtext">Ảnh lúc chấm công</figcaption>
+                </figure>
+                <figure>
+                  @if (check.registeredPhotoUrl) {
+                    <img [src]="check.registeredPhotoUrl" alt="Ảnh đã đăng ký" class="w-full h-52 object-contain rounded-[6px] bg-lark-canvas" />
+                  } @else {
+                    <div class="h-52 rounded-[6px] bg-lark-canvas flex items-center justify-center text-lark-muted">Chưa đăng ký</div>
+                  }
+                  <figcaption class="mt-1 text-center text-lark-subtext">Ảnh đã đăng ký</figcaption>
+                </figure>
+              </div>
+              <p class="text-center">
+                Chấm công {{ check.mode === 'out' ? 'ra' : 'vào' }} lúc <strong>{{ check.time }}</strong>.
+                @if (host.selectedRequest()!.status === 'Pending') { Chỉ duyệt khi đúng là nhân viên này; duyệt xong giờ này mới vào bảng công. }
+              </p>
+            </div>
+          }
+
           <!-- Đơn đi muộn/về sớm: mức xin, giờ chấm công và mức người duyệt chốt -->
           @if (lateEarly(); as le) {
             <div data-testid="late-early" class="rounded-[8px] border border-lark-border overflow-hidden text-[13px]">
@@ -346,11 +423,11 @@ interface AttendanceFixPayload {
 
           <!-- Bank Transfer Box (if bankAccountNo present) -->
           @if (parsedBankInfo()) {
-            <div class="p-4 rounded-[8px] border border-lark-border bg-[#F8FAFF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="p-4 rounded-[8px] border border-lark-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div class="space-y-1 text-[13px]">
-                <div class="text-[12px] font-semibold uppercase tracking-wider text-lark-primary flex items-center gap-1.5">
-                  <lucide-icon [img]="BanknoteIcon" class="w-4 h-4"></lucide-icon>
-                  Thông tin tài khoản nhận tiền
+                <div class="font-semibold text-lark-text flex items-center gap-1.5">
+                  <lucide-icon [img]="BanknoteIcon" class="w-4 h-4 text-lark-subtext"></lucide-icon>
+                  Tài khoản nhận tiền
                 </div>
                 <div class="text-lark-text">
                   <strong>{{ parsedBankInfo()!.bankName || 'Ngân hàng' }}</strong> · STK:
@@ -450,19 +527,22 @@ interface AttendanceFixPayload {
               [steps]="host.selectedRequest()!.steps"
             ></app-approval-flow>
           </div>
+
+          <app-approval-activity [request]="host.selectedRequest()!" class="pt-5 border-t border-lark-border"></app-approval-activity>
         </div>
 
         <!-- Sticky Action Footer -->
-        @if (canActOnSelected() || canRemindSelected() || canWithdrawSelected() || canCancelSelected() || canProcessRevoke() || canResubmitSelected() || canMarkPaidSelected()) {
+        @if (canActOnSelected() || canRemindSelected() || canWithdrawSelected() || canCancelSelected() || canProcessRevoke() || canResubmitSelected() || canModifySelected() || canMarkPaidSelected()) {
           <div class="p-4 border-t border-lark-border bg-lark-canvas/50 space-y-3 shrink-0">
             @if (host.drawerError()) {
               <div class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[12px]">{{ host.drawerError() }}</div>
             }
-            @if (canActOnSelected() || canWithdrawSelected() || canCancelSelected() || canProcessRevoke()) {
+            @if (canActOnSelected() || canProcessRevoke()) {
               <input
                 type="text"
                 [(ngModel)]="host.actionComment"
-                [placeholder]="canActOnSelected() ? 'Ghi chú khi duyệt, hoặc lý do từ chối (ít nhất 5 ký tự)' : canProcessRevoke() ? 'Ghi chú cho người gửi (không bắt buộc)' : canCancelSelected() ? 'Lý do xin hủy (ít nhất 5 ký tự)' : 'Lý do (không bắt buộc)'"
+                [placeholder]="canProcessRevoke() ? 'Ghi chú cho người gửi (không bắt buộc)' : stepOptions()?.requireComment ? 'Ý kiến khi duyệt (bắt buộc ở bước này)' : 'Ý kiến khi duyệt (không bắt buộc)'"
+                aria-label="Ý kiến"
                 class="w-full px-3 bg-white border border-lark-border"
               />
             }
@@ -470,9 +550,8 @@ interface AttendanceFixPayload {
               @if (canActOnSelected()) {
                 <button
                   type="button"
-                  [disabled]="host.acting() || host.actionComment.trim().length < 5"
-                  title="Nhập lý do từ chối tối thiểu 5 ký tự"
-                  (click)="host.showRejectConfirm.set(true)"
+                  [disabled]="host.acting()"
+                  (click)="openStepAction('reject')"
                   class="flex-1 h-[38px] rounded-[6px] border border-lark-danger text-lark-danger hover:bg-lark-dangerBg/50 text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   <lucide-icon [img]="RejectIcon" class="w-4 h-4"></lucide-icon>
@@ -480,55 +559,33 @@ interface AttendanceFixPayload {
                 </button>
                 <button
                   type="button"
-                  [disabled]="host.acting() || !!decisionError()"
-                  (click)="handleApprove()"
+                  [disabled]="host.acting() || !!decisionError() || (!!stepOptions()?.requireComment && !host.actionComment.trim())"
+                  (click)="stepOptions()?.requireSignature ? openSignature() : handleApprove()"
                   class="flex-1 h-[38px] rounded-[6px] bg-[#00B42A] hover:opacity-90 text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   <lucide-icon [img]="ApproveIcon" class="w-4 h-4"></lucide-icon>
-                  Phê duyệt
+                  {{ stepOptions()?.requireSignature ? 'Ký và duyệt' : 'Phê duyệt' }}
                 </button>
               }
               @if (canActOnSelected()) {
                 <div class="flex flex-wrap gap-2 w-full pt-1">
-                  <button
-                    type="button"
-                    [disabled]="host.acting()"
-                    (click)="openStepAction('transfer')"
-                    class="h-[32px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext"
-                  >
-                    Chuyển người duyệt
-                  </button>
-                  <button
-                    type="button"
-                    [disabled]="host.acting()"
-                    (click)="handleReturnStep()"
-                    class="h-[32px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext"
-                  >
-                    Trả lại bước trước
-                  </button>
-                  <button
-                    type="button"
-                    [disabled]="host.acting()"
-                    (click)="openStepAction('add')"
-                    class="h-[32px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext"
-                  >
-                    Thêm người duyệt
-                  </button>
-                  <button
-                    type="button"
-                    [disabled]="host.acting()"
-                    (click)="openStepAction('remove')"
-                    class="h-[32px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext"
-                  >
-                    Bỏ người duyệt
-                  </button>
+                  @for (a of stepActions(); track a.mode) {
+                    <button
+                      type="button"
+                      [disabled]="host.acting()"
+                      (click)="openStepAction(a.mode)"
+                      class="h-[32px] px-2.5 rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-[12px] font-medium text-lark-subtext"
+                    >
+                      {{ a.label }}
+                    </button>
+                  }
                 </div>
               }
               @if (canWithdrawSelected()) {
                 <button
                   type="button"
                   [disabled]="host.acting()"
-                  (click)="handleWithdraw()"
+                  (click)="openStepAction('withdraw')"
                   class="flex-1 h-[38px] rounded-[6px] border border-lark-border bg-white hover:bg-lark-rowHover text-lark-subtext text-[13px] font-semibold"
                 >
                   Thu hồi đơn
@@ -565,9 +622,8 @@ interface AttendanceFixPayload {
               @if (canCancelSelected()) {
                 <button
                   type="button"
-                  title="Nhập lý do xin hủy, ít nhất 5 ký tự"
-                  [disabled]="host.acting() || host.actionComment.trim().length < 5"
-                  (click)="handleCancel()"
+                  [disabled]="host.acting()"
+                  (click)="openStepAction('revoke')"
                   class="flex-1 h-[38px] rounded-[6px] border border-lark-danger/50 bg-white hover:bg-lark-dangerBg/40 text-lark-danger text-[13px] font-semibold disabled:opacity-50"
                 >
                   Xin hủy đơn
@@ -579,7 +635,16 @@ interface AttendanceFixPayload {
                   (click)="resubmitSelected()"
                   class="flex-1 h-[38px] rounded-[6px] bg-lark-primary hover:bg-lark-hover text-white text-[13px] font-semibold"
                 >
-                  Chỉnh sửa &amp; Gửi lại
+                  {{ host.selectedRequest()!.status === 'Returned' ? 'Sửa và gửi lại' : 'Tạo lại từ đơn này' }}
+                </button>
+              }
+              @if (canModifySelected()) {
+                <button
+                  type="button"
+                  (click)="modifySelected()"
+                  class="flex-1 h-[38px] rounded-[6px] border border-lark-primary/50 bg-white hover:bg-lark-light text-lark-primary text-[13px] font-semibold"
+                >
+                  Sửa đơn đã duyệt
                 </button>
               }
               @if (canMarkPaidSelected()) {
@@ -598,6 +663,18 @@ interface AttendanceFixPayload {
       }
       </div>
     </div>
+
+    <lark-modal [open]="signing()" title="Ký để phê duyệt" (closed)="signing.set(false)">
+      @if (signing()) {
+        <div class="space-y-4">
+          <app-signature-pad (signed)="signature.set($event)" />
+          <div class="flex justify-end gap-2">
+            <lark-button variant="secondary" (click)="signing.set(false)">Hủy</lark-button>
+            <lark-button variant="primary" [disabled]="!signature()" (click)="handleApprove(signature())">Ký và duyệt</lark-button>
+          </div>
+        </div>
+      }
+    </lark-modal>
   `
 })
 export class ApprovalDetailComponent {
@@ -646,7 +723,7 @@ export class ApprovalDetailComponent {
     const req = this.host.selectedRequest();
     const myEmpId = this.authService.currentUser()?.employeeId;
     if (!req || !myEmpId) return false;
-    return req.requesterId === myEmpId && req.status === 'Pending';
+    return req.requesterId === myEmpId && !!req.actions?.canWithdraw;
   });
 
   readonly canRemindSelected = computed(() => {
@@ -660,8 +737,7 @@ export class ApprovalDetailComponent {
     const req = this.host.selectedRequest();
     const myEmpId = this.authService.currentUser()?.employeeId;
     if (!req || !myEmpId) return false;
-    return req.requesterId === myEmpId && req.status === 'Approved' && req.revokeStatus !== 'PendingRevoke'
-      && req.paymentStatus !== 'Paid' && !['ProfileUpdate', 'EMPLOYEE_PROFILE_UPDATE'].includes(req.requestType);
+    return req.requesterId === myEmpId && !!req.actions?.canRevoke;
   });
 
   readonly canProcessRevoke = computed(() => {
@@ -705,7 +781,57 @@ export class ApprovalDetailComponent {
     const req = this.host.selectedRequest();
     const myEmpId = this.authService.currentUser()?.employeeId;
     if (!req || !myEmpId) return false;
-    return req.requesterId === myEmpId && req.status === 'Rejected';
+    return req.requesterId === myEmpId && (!!req.actions?.canResubmit
+      || (req.status === 'Rejected' && !['FaceCheck', 'ProfileUpdate', 'EMPLOYEE_PROFILE_UPDATE'].includes(req.requestType)));
+  });
+
+  readonly canModifySelected = computed(() => this.isMine() && !!this.host.selectedRequest()?.actions?.canModify);
+
+  /** Bước đang chờ chính người xem; quản trị viên thì lấy bước đang chờ đầu tiên. */
+  readonly myStep = computed(() => {
+    if (!this.canActOnSelected()) return null;
+    const pending = this.host.selectedRequest()!.steps.filter((s) => s.status === 'Pending').sort((a, b) => a.stepOrder - b.stepOrder);
+    return pending.find((s) => s.approverId === this.authService.currentUser()?.employeeId) ?? pending[0] ?? null;
+  });
+  readonly stepOptions = computed(() => this.myStep()?.options ?? null);
+
+  readonly canRemoveApprover = computed(() => {
+    const req = this.host.selectedRequest();
+    return !!this.myStep() && !!req?.steps.some((s) => s.isAdded && s.id !== this.myStep()!.id && (s.status === 'Pending' || s.status === 'Waiting'));
+  });
+
+  readonly canAddCc = computed(() => {
+    const req = this.host.selectedRequest();
+    const me = this.authService.currentUser()?.employeeId;
+    return !!req && !!me && ['Pending', 'Approved'].includes(req.status) && (req.requesterId === me || req.steps.some((s) => s.approverId === me));
+  });
+
+  readonly signing = signal(false);
+  readonly signature = signal<string | null>(null);
+
+  openSignature(): void {
+    this.signature.set(null);
+    this.signing.set(true);
+  }
+
+  private readonly editedFields = signal<{ requestId: number; values: Record<string, string> }>({ requestId: 0, values: {} });
+  readonly edits = computed<Record<string, string | undefined>>(() =>
+    this.editedFields().requestId === this.host.selectedRequest()?.id ? this.editedFields().values : {});
+
+  setEdit(key: string, value: string): void {
+    this.editedFields.set({ requestId: this.host.selectedRequest()!.id, values: { ...(this.edits() as Record<string, string>), [key]: String(value ?? '') } });
+  }
+
+  readonly editableFields = computed(() => {
+    const req = this.host.selectedRequest();
+    const keys = (this.stepOptions()?.editableFields ?? []).filter((k) => k.startsWith('extra:')).map((k) => k.slice(6));
+    if (!req || keys.length === 0) return [];
+    const payload = JSON.parse(req.payloadJson) as { extraFields?: Record<string, string>; extraFieldLabels?: Record<string, string> };
+    const rules = this.host.templates().find((t) => t.requestType === req.requestType)?.formFields ?? [];
+    return keys.map((key) => {
+      const rule = rules.find((r) => r.key === key);
+      return { key, label: rule?.label || payload.extraFieldLabels?.[key] || key, fieldType: rule?.fieldType ?? 'text', options: rule?.options, value: payload.extraFields?.[key] ?? '' };
+    });
   });
 
   readonly canMarkPaidSelected = computed(() => {
@@ -722,6 +848,11 @@ export class ApprovalDetailComponent {
     const money = `${Math.abs(net).toLocaleString('vi-VN')} ₫`;
     return net < 0 ? `trả lại ${money}` : net > 0 ? `chi thêm ${money}` : 'không chênh lệch';
   }
+
+  readonly faceCheck = computed(() => {
+    const req = this.host.selectedRequest();
+    return req?.requestType === 'FaceCheck' ? (JSON.parse(req.payloadJson) as FaceCheckPayload) : null;
+  });
 
   readonly lateEarly = computed(() => {
     const req = this.host.selectedRequest();
@@ -858,6 +989,8 @@ export class ApprovalDetailComponent {
         .filter(([k, val]) => labelMap[k] !== undefined && val !== '' && val !== null)
         .filter(([k]) => !this.attendanceFix() || (k !== 'checkInTime' && k !== 'checkOutTime'))
         .filter(([k]) => k !== 'minutes' || !this.lateEarly())
+        // Đơn chung lưu nội dung ở cả hai chỗ
+        .filter(([k, val]) => k !== 'details' || val !== req.reason)
         .map(([k, val]) => {
           if (k === 'changes' && Array.isArray(val)) {
             const text = (val as { label?: string; oldValue?: string | null; newValue?: string | null }[])
@@ -918,19 +1051,22 @@ export class ApprovalDetailComponent {
     }
   });
 
-  handleApprove(): void {
+  handleApprove(signature: string | null = null): void {
     const req = this.host.selectedRequest();
     if (!req) return;
+    this.signing.set(false);
     this.host.acting.set(true);
     this.host.drawerError.set(null);
     const { checkIn, checkOut } = this.decision();
     const approved = this.attendanceFix() ? { approvedCheckIn: checkIn, approvedCheckOut: checkOut }
       : this.lateEarly() ? { approvedMinutes: this.grantedMinutes() ?? undefined } : undefined;
-    this.approvalService.approve(req.id, this.host.actionComment, approved).subscribe({
+    const extraFields = Object.keys(this.edits()).length > 0 ? (this.edits() as Record<string, string>) : undefined;
+    this.approvalService.approve(req.id, this.host.actionComment, { ...approved, extraFields, signatureBase64: signature ?? undefined }).subscribe({
       next: (res) => {
         this.host.acting.set(false);
         if (res.success) {
           this.editedDecision.set(null);
+          this.editedFields.set({ requestId: 0, values: {} });
           this.host.selectedRequest.set(res.data);
           this.toastService.show('Đã phê duyệt', res.message, 'success');
           this.host.loadCenter();
@@ -962,32 +1098,6 @@ export class ApprovalDetailComponent {
     });
   }
 
-  handleWithdraw(): void {
-    const req = this.host.selectedRequest();
-    if (!req) return;
-    this.host.acting.set(true);
-    this.host.drawerError.set(null);
-    this.approvalService.withdraw(req.id, this.host.actionComment).subscribe({
-      next: (res) => {
-        this.host.acting.set(false);
-        if (res.success) {
-          this.host.selectedRequest.set(res.data);
-          this.toastService.show('Đã thu hồi đơn', res.message, 'info');
-          this.host.loadCenter();
-        }
-      },
-      error: (err) => {
-        this.host.acting.set(false);
-        this.host.drawerError.set(err?.error?.message || 'Không thể thu hồi đơn.');
-      }
-    });
-  }
-
-  handleCancel(): void {
-    const req = this.host.selectedRequest();
-    if (req) this.finishRevoke(this.approvalService.requestRevoke(req.id, this.host.actionComment.trim()), 'Đã gửi yêu cầu hủy');
-  }
-
   handleProcessRevoke(approved: boolean): void {
     const req = this.host.selectedRequest();
     if (req) this.finishRevoke(
@@ -1014,41 +1124,22 @@ export class ApprovalDetailComponent {
     });
   }
 
-  openStepAction(mode: 'transfer' | 'add' | 'remove'): void {
-    this.host.stepActionMode.set(mode);
-    this.host.stepActionError.set(null);
-    this.host.stepActionTargetEmployeeId = null;
-    this.host.stepActionRemoveStepId = null;
-    this.host.stepActionComment = '';
-    if (mode !== 'remove' && this.host.approverCandidates().length === 0) {
-      this.approvalService.getApproverCandidates().subscribe({
-        next: (res) => {
-          if (res.success && res.data) this.host.approverCandidates.set(res.data);
-        },
-        error: (err) => this.host.stepActionError.set(err?.error?.message || 'Không tải được danh sách người duyệt.')
-      });
-    }
-  }
+  /** Nút phụ theo quyền của bước đang duyệt. */
+  readonly stepActions = computed(() => {
+    const o = this.stepOptions();
+    const list: { mode: StepActionMode; label: string; show: boolean }[] = [
+      { mode: 'transfer', label: 'Chuyển người khác duyệt', show: o?.allowTransfer !== false },
+      { mode: 'add', label: 'Thêm người duyệt', show: o?.allowAddApprover !== false },
+      { mode: 'return', label: 'Trả lại', show: o?.allowReturn !== false },
+      { mode: 'remove', label: 'Bỏ người duyệt đã thêm', show: this.canRemoveApprover() }
+    ];
+    return list.filter((a) => a.show);
+  });
 
-  handleReturnStep(): void {
-    const req = this.host.selectedRequest();
-    if (!req) return;
-    this.host.acting.set(true);
-    this.host.drawerError.set(null);
-    this.approvalService.returnStep(req.id, undefined, this.host.actionComment).subscribe({
-      next: (res) => {
-        this.host.acting.set(false);
-        if (res.success) {
-          this.host.selectedRequest.set(res.data);
-          this.toastService.show('Đã trả lại bước trước', res.message, 'info');
-          this.host.loadCenter();
-        }
-      },
-      error: (err) => {
-        this.host.acting.set(false);
-        this.host.drawerError.set(err?.error?.message || 'Không thể trả lại bước duyệt.');
-      }
-    });
+  openStepAction(mode: StepActionMode): void {
+    this.host.stepActionError.set(null);
+    this.host.stepActionMode.set(mode);
+    this.host.loadCandidates();
   }
 
   openMarkPaidModal(): void {
@@ -1057,44 +1148,39 @@ export class ApprovalDetailComponent {
     this.host.showMarkPaidModal.set(true);
   }
 
+  /** Đơn bị trả về thì gửi lại chính đơn đó; đơn bị từ chối thì tạo đơn mới với nội dung cũ. */
   resubmitSelected(): void {
     const req = this.host.selectedRequest();
-    if (!req) return;
-    this.host.openCreateDrawer(req.requestType);
-    this.host.form.title = req.title;
-    this.host.form.reason = req.reason ?? '';
-    this.host.form.totalAmount = req.totalAmount ?? 0;
-    this.host.form.attachments = [...(req.attachments ?? [])];
-    try {
-      const payload = JSON.parse(req.payloadJson) as Record<string, unknown>;
-      if (payload['leaveTypeId']) this.host.form.leaveTypeId = Number(payload['leaveTypeId']);
-      if (payload['startDate']) this.host.form.startDate = String(payload['startDate']);
-      if (payload['endDate']) this.host.form.endDate = String(payload['endDate']);
-      if (payload['session']) this.host.form.session = String(payload['session']);
-      if (payload['totalDays']) this.host.form.totalDays = Number(payload['totalDays']);
-      if (payload['workDate']) this.host.form.workDate = String(payload['workDate']);
-      if (payload['startTime']) this.host.form.startTime = String(payload['startTime']);
-      if (payload['endTime']) this.host.form.endTime = String(payload['endTime']);
-      if (payload['checkInTime']) this.host.form.startTime = String(payload['checkInTime']);
-      if (payload['checkOutTime']) this.host.form.endTime = String(payload['checkOutTime']);
-      if (payload['otHours']) this.host.form.otHours = Number(payload['otHours']);
-      if (payload['subType']) this.host.form.subType = String(payload['subType']);
-      if (payload['minutes']) this.host.form.minutes = Number(payload['minutes']);
-      if (this.host.myOpenAdvances().some((a) => a.id === payload['advanceRequestId'])) this.host.form.advanceRequestId = Number(payload['advanceRequestId']);
-      if (payload['expectedDate'] && String(payload['expectedDate']) >= this.host.form.expectedDate) this.host.form.expectedDate = String(payload['expectedDate']);
-      if (payload['destination']) this.host.form.destination = String(payload['destination']);
-      if (payload['vendorName']) this.host.form.vendorName = String(payload['vendorName']);
-      if (payload['invoiceNumber']) this.host.form.invoiceNumber = String(payload['invoiceNumber']);
-      if (payload['bankName']) this.host.form.bankName = String(payload['bankName']);
-      if (payload['bankAccountNo']) this.host.form.bankAccountNo = String(payload['bankAccountNo']);
-      if (payload['accountHolder']) this.host.form.accountHolder = String(payload['accountHolder']);
-      const items = this.parsedExpenseItems();
-      if (items.length > 0) {
-        this.host.form.items = items;
-        this.host.recalculateExpenseTotal();
-      }
-    } catch { /* ignore malformed payload */ }
-    this.host.refreshPreviewFlow();
+    if (req) this.reopenForm(req, { resubmitRequestId: req.status === 'Returned' ? req.id : null });
+  }
+
+  modifySelected(): void {
+    const req = this.host.selectedRequest();
+    if (req) this.reopenForm(req, { modifyOfRequestId: req.id });
+  }
+
+  private reopenForm(req: ApprovalRequestItem, link: Partial<ApprovalsComponent['form']>): void {
+    const p = JSON.parse(req.payloadJson) as Record<string, unknown>;
+    const text = (key: string) => (p[key] ? { [key]: String(p[key]) } : {});
+    const number = (key: string) => (p[key] ? { [key]: Number(p[key]) } : {});
+    const items = this.parsedExpenseItems();
+    this.host.openCreateDrawer(req.requestType, {
+      title: req.title,
+      reason: req.reason ?? '',
+      totalAmount: req.totalAmount ?? 0,
+      attachments: [...(req.attachments ?? [])],
+      ...Object.assign({}, ...['leaveTypeCode', 'startDate', 'endDate', 'session', 'workDate', 'startTime', 'endTime', 'subType', 'compensationType',
+        'destination', 'vendorName', 'invoiceNumber', 'dueDate', 'bankName', 'bankAccountNo', 'accountHolder', 'positionTitle',
+        'expectedOnboardDate', 'lastWorkingDate', 'handoverNote', 'leaveStartTime', 'leaveEndTime'].map(text)),
+      ...Object.assign({}, ...['leaveTypeId', 'totalDays', 'otHours', 'minutes', 'headcount'].map(number)),
+      ...(p['checkInTime'] ? { startTime: String(p['checkInTime']) } : {}),
+      ...(p['checkOutTime'] ? { endTime: String(p['checkOutTime']) } : {}),
+      ...(p['expectedDate'] && String(p['expectedDate']) >= new Date().toLocaleDateString('sv-SE') ? { expectedDate: String(p['expectedDate']) } : {}),
+      ...(this.host.myOpenAdvances().some((a) => a.id === p['advanceRequestId']) ? { advanceRequestId: Number(p['advanceRequestId']) } : {}),
+      extraFields: { ...((p['extraFields'] as Record<string, string>) ?? {}) },
+      ...(items.length > 0 ? { items } : {}),
+      ...link
+    });
   }
 
   exportSelectedPdf(): void {

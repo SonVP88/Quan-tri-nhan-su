@@ -71,6 +71,7 @@ builder.Services.AddScoped<ILlmRouterService, LlmRouterService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IDepartmentService, DepartmentService>();
+builder.Services.AddSingleton<IFaceRecognizer, FaceRecognizer>();
 builder.Services.AddScoped<IEmployeeService, EmployeeService>();
 builder.Services.AddScoped<IEmployeeSelfService, EmployeeSelfService>();
 builder.Services.AddScoped<IContractService, ContractService>();
@@ -137,6 +138,7 @@ builder.Services.AddSignalR()
 // JWT Authentication
 var jwtSection = builder.Configuration.GetSection(JwtSettings.SectionName);
 var secretKey = jwtSection["SecretKey"] ?? throw new InvalidOperationException("JwtSettings:SecretKey is missing.");
+FacePhotos.Configure(secretKey);
 
 builder.Services.AddAuthentication(options =>
 {
@@ -407,6 +409,17 @@ app.MapGet("/health", () => Results.Ok(new
     status = "Healthy",
     timestampUtc = DateTime.UtcNow
 })).AllowAnonymous();
+
+// Ảnh khuôn mặt nằm ngoài wwwroot; thẻ ảnh không gửi được mã đăng nhập nên kiểm tra chữ ký trong đường dẫn.
+FacePhotos.MoveOutOfWebRoot(app.Environment);
+app.MapGet("/uploads/{folder:regex(^(faces|attendance|signatures)$)}/{**file}", (HttpContext context) =>
+{
+    context.Response.Headers.CacheControl = "private, no-store";
+    if (!FacePhotos.IsAllowed(context.Request)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    return FacePhotos.FindFile(app.Environment, context.Request.Path) is { } path
+        ? Results.File(path, "image/jpeg")
+        : Results.NotFound();
+}).AllowAnonymous();
 
 app.MapControllers();
 app.MapHub<NotificationHub>("/hubs/notifications");

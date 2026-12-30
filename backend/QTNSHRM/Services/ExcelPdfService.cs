@@ -23,7 +23,7 @@ public interface IExcelPdfService
     Task<byte[]> ExportPayrollExcelAsync(int periodId, CancellationToken cancellationToken = default);
     Task<byte[]> ExportBankTransferExcelAsync(int periodId, CancellationToken cancellationToken = default);
     Task<byte[]> ExportPayslipPdfAsync(int payslipId, CancellationToken cancellationToken = default);
-    Task<byte[]> ExportApprovalPdfAsync(int approvalId, CancellationToken cancellationToken = default);
+    Task<byte[]> ExportApprovalPdfAsync(int approvalId, IReadOnlyList<string>? hiddenFields = null, CancellationToken cancellationToken = default);
     Task<byte[]> ExportHrAnalyticsExcelAsync(
         int? year, int? month, int? departmentId, DateOnly? fromDate, DateOnly? toDate, CancellationToken cancellationToken = default);
     Task<byte[]> ExportHrAnalyticsPdfAsync(
@@ -512,8 +512,22 @@ public class ExcelPdfService : IExcelPdfService
         return document.GeneratePdf();
     }
 
-    public async Task<byte[]> ExportApprovalPdfAsync(int approvalId, CancellationToken cancellationToken = default)
+    private static readonly Dictionary<string, string> ApprovalWords = new()
     {
+        ["Leave"] = "Xin nghỉ phép", ["OT"] = "Làm thêm giờ", ["LateEarly"] = "Đi muộn, về sớm", ["AttendanceFix"] = "Giải trình công",
+        ["FaceCheck"] = "Xác minh chấm công", ["WFH"] = "Làm từ xa", ["BusinessTrip"] = "Đi công tác", ["Payment"] = "Đề nghị thanh toán",
+        ["Reimbursement"] = "Hoàn ứng chi phí", ["CashAdvance"] = "Tạm ứng tiền mặt", ["Recruitment"] = "Đề xuất tuyển dụng",
+        ["Resignation"] = "Xin nghỉ việc", ["ProfileUpdate"] = "Cập nhật hồ sơ", ["Purchase"] = "Đề xuất mua sắm", ["General"] = "Đề xuất chung",
+        ["Pending"] = "Chờ duyệt", ["Waiting"] = "Chưa đến lượt", ["Approved"] = "Đã duyệt", ["Rejected"] = "Từ chối", ["Skipped"] = "Không cần duyệt",
+        ["Returned"] = "Trả lại để sửa", ["Withdrawn"] = "Đã thu hồi", ["Cancelled"] = "Đã hủy", ["Revoked"] = "Đã hủy", ["Replaced"] = "Đã thay bằng đơn mới",
+        ["Paid"] = "đã chi", ["Unpaid"] = "chờ chi", ["None"] = "không cần chi"
+    };
+
+    private static string Vi(string word) => ApprovalWords.GetValueOrDefault(word, word);
+
+    public async Task<byte[]> ExportApprovalPdfAsync(int approvalId, IReadOnlyList<string>? hiddenFields = null, CancellationToken cancellationToken = default)
+    {
+        var hidden = hiddenFields ?? Array.Empty<string>();
         var req = await _dbContext.ApprovalRequests
             .AsNoTracking()
             .Include(r => r.Requester).ThenInclude(e => e.Department)
@@ -547,10 +561,10 @@ public class ExcelPdfService : IExcelPdfService
                     col.Spacing(8);
                     col.Item().Text($"Tiêu đề: {req.Title}").Bold().FontSize(12);
                     col.Item().Text($"Người đề nghị: {req.Requester.FullName} ({req.Requester.EmployeeCode}) · Phòng ban: {req.Requester.Department.DepartmentName}");
-                    col.Item().Text($"Nhóm / Loại đơn: {req.Category} / {req.RequestType} · Trạng thái: {req.Status} · Ngày gửi: {req.SubmittedAt:dd/MM/yyyy HH:mm}");
-                    if (req.TotalAmount.HasValue && req.TotalAmount.Value > 0)
-                        col.Item().Text($"Tổng số tiền: {req.TotalAmount.Value:N0} VNĐ (Thanh toán: {req.PaymentStatus})").Bold().FontColor("#3370FF");
-                    if (!string.IsNullOrWhiteSpace(req.Reason))
+                    col.Item().Text($"Loại đơn: {Vi(req.RequestType)} · Trạng thái: {Vi(req.Status)} · Ngày gửi: {req.SubmittedAt.AddHours(7):dd/MM/yyyy HH:mm}");
+                    if (req.TotalAmount is > 0 && !hidden.Contains("totalAmount"))
+                        col.Item().Text($"Tổng số tiền: {req.TotalAmount.Value:N0} VNĐ (Thanh toán: {Vi(req.PaymentStatus)})").Bold().FontColor("#3370FF");
+                    if (!string.IsNullOrWhiteSpace(req.Reason) && !hidden.Contains("reason"))
                         col.Item().Text($"Lý do / Diễn giải: {req.Reason}");
 
                     col.Item().PaddingTop(8).Text("LỊCH SỬ XÁC NHẬN & CHỮ KÝ CÁC CẤP").Bold().FontSize(11);
@@ -578,9 +592,15 @@ public class ExcelPdfService : IExcelPdfService
                         {
                             table.Cell().BorderBottom(0.5f).BorderColor("#DEE0E3").Padding(5).Text($"#{s.StepOrder}");
                             table.Cell().BorderBottom(0.5f).BorderColor("#DEE0E3").Padding(5).Text(s.Approver.FullName);
-                            table.Cell().BorderBottom(0.5f).BorderColor("#DEE0E3").Padding(5).Text(s.StepRole ?? "");
-                            table.Cell().BorderBottom(0.5f).BorderColor("#DEE0E3").Padding(5).Text(s.Status);
-                            table.Cell().BorderBottom(0.5f).BorderColor("#DEE0E3").Padding(5).Text($"{s.Comment ?? "—"} ({(s.ActionAt.HasValue ? s.ActionAt.Value.ToString("dd/MM/yyyy HH:mm") : "Chờ xử lý")})");
+                            table.Cell().BorderBottom(0.5f).BorderColor("#DEE0E3").Padding(5).Text(ApprovalService.StepRoleLabel(s.StepRole));
+                            table.Cell().BorderBottom(0.5f).BorderColor("#DEE0E3").Padding(5).Text(Vi(s.Status));
+                            table.Cell().BorderBottom(0.5f).BorderColor("#DEE0E3").Padding(5).Column(note =>
+                            {
+                                if (!string.IsNullOrWhiteSpace(s.Comment)) note.Item().Text(s.Comment);
+                                if (s.ActionAt.HasValue) note.Item().Text(s.ActionAt.Value.AddHours(7).ToString("dd/MM/yyyy HH:mm")).FontColor("#646A73");
+                                if (s.SignatureUrl is not null && _env is not null && FacePhotos.FindFile(_env, s.SignatureUrl) is { } signature)
+                                    note.Item().Height(40).AlignLeft().Image(signature).FitArea();
+                            });
                         }
                     });
                 });

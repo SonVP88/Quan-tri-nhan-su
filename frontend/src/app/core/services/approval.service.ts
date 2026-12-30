@@ -1,12 +1,15 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../models/auth.model';
+import { ApprovalWorkflowRulesSettings } from './admin-settings.service';
 import {
   ApprovalCenterResponse,
   ApprovalDelegation,
+  ApprovalEventItem,
   ApprovalRequestItem,
+  ApprovalTemplateInfo,
   ApproverCandidateItem,
   AttachmentItem,
   NotificationItem,
@@ -18,8 +21,12 @@ export class ApprovalService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = environment.apiUrl;
 
+  /** Số đơn chờ tôi duyệt, hiện ở menu; cập nhật mỗi lần tải trung tâm phê duyệt. */
+  readonly pendingCount = signal(0);
+
   getCenter(): Observable<ApiResponse<ApprovalCenterResponse>> {
-    return this.http.get<ApiResponse<ApprovalCenterResponse>>(`${this.baseUrl}/approvals/center`);
+    return this.http.get<ApiResponse<ApprovalCenterResponse>>(`${this.baseUrl}/approvals/center`)
+      .pipe(tap((res) => { if (res.success) this.pendingCount.set(res.data.pendingApprovalCount); }));
   }
 
   createRequest(payload: Record<string, unknown>): Observable<ApiResponse<ApprovalRequestItem>> {
@@ -29,9 +36,15 @@ export class ApprovalService {
   approve(
     id: number,
     comment?: string,
-    approved?: { approvedCheckIn?: string; approvedCheckOut?: string; approvedMinutes?: number }
+    decision?: {
+      approvedCheckIn?: string;
+      approvedCheckOut?: string;
+      approvedMinutes?: number;
+      extraFields?: Record<string, string>;
+      signatureBase64?: string;
+    }
   ): Observable<ApiResponse<ApprovalRequestItem>> {
-    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/approve`, { comment, ...approved });
+    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/approve`, { comment, ...decision });
   }
 
   reject(id: number, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
@@ -67,6 +80,11 @@ export class ApprovalService {
   /** Chạy thử luồng với cấu hình chưa lưu (màn Cài đặt). */
   simulateFlow(payload: Record<string, unknown>): Observable<ApiResponse<PreviewApprovalFlowResponse>> {
     return this.http.post<ApiResponse<PreviewApprovalFlowResponse>>(`${this.baseUrl}/approvals/simulate-flow`, payload);
+  }
+
+  /** Luồng duyệt gốc của mọi mẫu đơn, dùng khi bấm về mặc định. */
+  getDefaultFlow(): Observable<ApiResponse<ApprovalWorkflowRulesSettings>> {
+    return this.http.get<ApiResponse<ApprovalWorkflowRulesSettings>>(`${this.baseUrl}/approvals/default-flow`);
   }
 
   markPaid(id: number, paymentProofUrl?: string, note?: string): Observable<ApiResponse<ApprovalRequestItem>> {
@@ -106,21 +124,38 @@ export class ApprovalService {
     return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/transfer`, { targetEmployeeId, comment });
   }
 
-  returnStep(id: number, targetStepOrder?: number, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
-    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/return`, { targetStepOrder, comment });
+  /** targetStepOrder 0 là trả về cho người gửi sửa. */
+  returnStep(id: number, targetStepOrder: number, comment: string, resumeHere: boolean): Observable<ApiResponse<ApprovalRequestItem>> {
+    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/return`, { targetStepOrder, comment, resumeHere });
   }
 
-  addApprover(id: number, targetEmployeeId: number, afterStepOrder?: number, stepRole?: string, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
+  addApprover(id: number, employeeIds: number[], position: 'Before' | 'With' | 'After', mode: 'All' | 'Any', comment: string): Observable<ApiResponse<ApprovalRequestItem>> {
     return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/add-approver`, {
-      targetEmployeeId,
-      afterStepOrder,
-      stepRole,
+      employeeIds,
+      position,
+      mode,
       comment
     });
   }
 
   removeApprover(id: number, stepId: number, comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
     return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/remove-approver`, { stepId, comment });
+  }
+
+  getTemplates(): Observable<ApiResponse<ApprovalTemplateInfo[]>> {
+    return this.http.get<ApiResponse<ApprovalTemplateInfo[]>>(`${this.baseUrl}/approvals/templates`);
+  }
+
+  getEvents(id: number): Observable<ApiResponse<ApprovalEventItem[]>> {
+    return this.http.get<ApiResponse<ApprovalEventItem[]>>(`${this.baseUrl}/approvals/${id}/events`);
+  }
+
+  addComment(id: number, content: string, mentionEmployeeIds: number[]): Observable<ApiResponse<ApprovalEventItem[]>> {
+    return this.http.post<ApiResponse<ApprovalEventItem[]>>(`${this.baseUrl}/approvals/${id}/comments`, { content, mentionEmployeeIds });
+  }
+
+  addCc(id: number, employeeIds: number[], comment?: string): Observable<ApiResponse<ApprovalRequestItem>> {
+    return this.http.post<ApiResponse<ApprovalRequestItem>>(`${this.baseUrl}/approvals/${id}/cc`, { employeeIds, comment });
   }
 
   getApproverCandidates(): Observable<ApiResponse<ApproverCandidateItem[]>> {

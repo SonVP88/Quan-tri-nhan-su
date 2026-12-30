@@ -40,7 +40,7 @@ import { ConfirmService } from '../../core/services/confirm.service';
   template: `
     <div class="space-y-5">
       <!-- Header -->
-      <lark-page-header heading="Quản lý kỳ lương" description="Lương và phúc lợi lập bảng → Giám đốc duyệt → Kế toán chi trả và phát hành phiếu lương">
+      <lark-page-header heading="Kỳ lương" description="Lương và phúc lợi lập bảng → Giám đốc duyệt → Kế toán chi trả và phát hành phiếu lương">
       @if (canManagePayroll()) {
         <lark-button variant="primary" (click)="openCreateModal()">
           <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>

@@ -440,7 +440,7 @@ public partial class AttendanceService
             employee.Id, today, request.IsWfh, cancellationToken, group,
             request.WifiBssid, request.Latitude, request.Longitude);
         var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(
-            employee, request.FaceDescriptor, request.PhotoBase64, "in", cancellationToken, group);
+            employee, request.FaceBox, request.PhotoBase64, "in", cancellationToken, group);
 
         var isWfh = request.IsWfh || hasRemoteApproval;
         string source = isWfh
@@ -530,7 +530,7 @@ public partial class AttendanceService
             empId, today, openPunch.IsWfh, cancellationToken, group,
             request.WifiBssid, request.Latitude, request.Longitude);
         var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(
-            employee, request.FaceDescriptor, request.PhotoBase64, "out", cancellationToken, group);
+            employee, request.FaceBox, request.PhotoBase64, "out", cancellationToken, group);
 
         openPunch.CheckOutTime = nowLocal;
         openPunch.CheckOutSource = openPunch.IsWfh

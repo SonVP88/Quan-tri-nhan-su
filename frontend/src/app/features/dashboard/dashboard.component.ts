@@ -29,8 +29,7 @@ import {
   Plus,
   Timer,
   Wallet,
-  Wifi,
-  X
+  Wifi
 } from 'lucide-angular';
 import { ThemeService } from '../../core/services/theme.service';
 import { applyChartTheme } from '../../shared/utils/chart-theme';
@@ -46,8 +45,10 @@ import { FaceVerificationService } from '../../core/services/face-verification.s
 import { FaceCapture, FaceCaptureComponent } from '../../shared/components/face-capture/face-capture.component';
 import { AdminSettingsService } from '../../core/services/admin-settings.service';
 import { AnnouncementService, CompanyAnnouncement } from '../../core/services/announcement.service';
+import { ConfirmService } from '../../core/services/confirm.service';
+import { requestStatusLabel, requestStatusVariant, requestTypeLabel } from '../approvals/approvals.shared';
 import { ToastService } from '../../core/services/toast.service';
-import { AttendanceLogItem, LeaveBalanceItem, LeaveTypeItem, NetworkCheckItem } from '../../core/models/attendance-leave.model';
+import { AttendanceLogItem, LeaveBalanceItem, NetworkCheckItem } from '../../core/models/attendance-leave.model';
 import { ApprovalRequestItem } from '../../core/models/approval.model';
 import { DashboardOverview, DashboardService } from '../../core/services/dashboard.service';
 import { HrAnalyticsDashboard } from '../../core/models/analytics.model';
@@ -119,6 +120,14 @@ Chart.register(...registerables);
         </div>
       }
 
+      <!-- Điện thoại: thẻ duyệt đơn nằm cuối trang nên báo ngay trên đầu -->
+      @if (pendingApprovals().length > 0) {
+        <a routerLink="/approvals" data-testid="pending-banner" class="lg:hidden flex items-center justify-between gap-3 px-4 py-3 rounded-[8px] bg-lark-warningBg text-[14px] text-lark-text">
+          <span>Có <strong>{{ pendingApprovals().length }} đơn</strong> chờ bạn duyệt</span>
+          <span class="shrink-0 font-medium text-lark-primary">Xem</span>
+        </a>
+      }
+
       <!-- 2. Bố cục lưới 2 cột (Trái 65% / Phải 35%) -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <!-- CỘT TRÁI (8/12 ~ 66%) -->
@@ -132,7 +141,7 @@ Chart.register(...registerables);
                 </div>
                 <div>
                   <div class="text-[12px] text-lark-muted flex items-center gap-2 flex-wrap">
-                    <span>Ca làm việc hôm nay: <span class="font-medium text-lark-text">Hành chính (08:30 - 17:30)</span></span>
+                    @if (shiftText()) { <span>Ca hôm nay: <span class="font-medium text-lark-text">{{ shiftText() }}</span></span> }
                     @if (networkStatus()) {
                       <span
                         class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[12px] font-medium"
@@ -150,7 +159,7 @@ Chart.register(...registerables);
                             ? ('Wi-Fi hợp lệ: ' + (networkStatus()!.wifiLabel || networkStatus()!.officeName || networkStatus()!.clientIp))
                             : networkStatus()!.hasApprovedRemoteToday
                               ? 'Làm từ xa / Công tác đã duyệt'
-                              : ('Ngoại mạng (' + networkStatus()!.clientIp + ')')
+                              : 'Ngoài mạng công ty'
                         }}
                       </span>
                     }
@@ -169,7 +178,7 @@ Chart.register(...registerables);
                     type="button"
                     [disabled]="submitting()"
                     (click)="handleCheckIn()"
-                    class="h-[40px] px-5 shrink-0 whitespace-nowrap rounded-full bg-lark-primary hover:bg-lark-hover disabled:opacity-50 text-white text-[14px] font-medium inline-flex items-center gap-2 transition-colors"
+                    class="h-[44px] sm:h-[40px] px-5 flex-1 sm:flex-none justify-center whitespace-nowrap rounded-full bg-lark-primary hover:bg-lark-hover disabled:opacity-50 text-white text-[14px] font-medium inline-flex items-center gap-2 transition-colors"
                   >
                     <lucide-icon [img]="LogInIcon" class="w-4 h-4"></lucide-icon>
                     {{ submitting() ? 'Đang xử lý...' : 'Chấm công vào' }}
@@ -179,7 +188,7 @@ Chart.register(...registerables);
                     type="button"
                     [disabled]="submitting()"
                     (click)="handleCheckOut()"
-                    class="h-[40px] px-5 shrink-0 whitespace-nowrap rounded-full bg-lark-warning hover:opacity-90 disabled:opacity-50 text-white text-[14px] font-medium inline-flex items-center gap-2 transition-colors"
+                    class="h-[44px] sm:h-[40px] px-5 flex-1 sm:flex-none justify-center whitespace-nowrap rounded-full bg-lark-warning hover:opacity-90 disabled:opacity-50 text-white text-[14px] font-medium inline-flex items-center gap-2 transition-colors"
                   >
                     <lucide-icon [img]="LogOutIcon" class="w-4 h-4"></lucide-icon>
                     {{ submitting() ? 'Đang xử lý...' : 'Chấm công ra' }}
@@ -317,35 +326,16 @@ Chart.register(...registerables);
                 description="Sử dụng các phím tắt ở trên để tạo đơn nghỉ phép, làm thêm giờ hoặc giải trình công."
               ></lark-empty-state>
             } @else {
-              <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
-                  <thead>
-                    <tr class="border-b border-lark-border bg-lark-canvas/60 text-[12px] font-semibold text-lark-muted uppercase">
-                      <th class="py-2.5 px-4">Mã đơn</th>
-                      <th class="py-2.5 px-4">Loại đơn</th>
-                      <th class="py-2.5 px-4">Thời gian gửi</th>
-                      <th class="py-2.5 px-4">Trạng thái</th>
-                      <th class="py-2.5 px-4 text-right">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-lark-border">
-                    @for (req of recentRequests(); track req.id) {
-                      <tr class="hover:bg-lark-rowHover transition-colors">
-                        <td class="py-2.5 px-4 font-medium text-lark-text">{{ req.requestCode }}</td>
-                        <td class="py-2.5 px-4 text-lark-subtext">{{ req.title }}</td>
-                        <td class="py-2.5 px-4 text-lark-muted">{{ req.submittedAt | date:'dd/MM HH:mm' }}</td>
-                        <td class="py-2.5 px-4">
-                          <lark-badge [variant]="statusVariant(req.status)">
-                            {{ statusLabel(req.status) }}
-                          </lark-badge>
-                        </td>
-                        <td class="py-2.5 px-4 text-right">
-                          <a routerLink="/approvals" class="text-[13px] text-lark-primary hover:underline font-medium">Xem</a>
-                        </td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
+              <div class="divide-y divide-lark-border">
+                @for (req of recentRequests(); track req.id) {
+                  <a routerLink="/approvals" [queryParams]="{ requestId: req.id }" data-testid="recent-request" class="px-5 py-3 flex items-center justify-between gap-3 hover:bg-lark-rowHover transition-colors">
+                    <span class="min-w-0">
+                      <span class="block text-[13px] font-medium text-lark-text truncate">{{ req.title }}</span>
+                      <span class="block text-[12px] text-lark-muted mt-0.5">{{ typeLabel(req.requestType) }} · gửi {{ req.submittedAt | date:'dd/MM HH:mm' }}</span>
+                    </span>
+                    <lark-badge class="shrink-0" [variant]="statusVariant(req.status)">{{ statusLabel(req.status) }}</lark-badge>
+                  </a>
+                }
               </div>
             }
           </div>
@@ -471,6 +461,9 @@ Chart.register(...registerables);
               }
             </div>
 
+            @if (pendingApprovals().length > 4) {
+              <a routerLink="/approvals" class="block px-5 py-2.5 border-b border-lark-border text-[13px] text-lark-primary hover:underline">Xem tất cả {{ pendingApprovals().length }} đơn</a>
+            }
             <div class="divide-y divide-lark-border">
               @if (pendingApprovals().length === 0) {
                 <div class="p-6 text-center text-[13px] text-lark-muted">
@@ -479,29 +472,28 @@ Chart.register(...registerables);
               } @else {
                 @for (item of pendingApprovals().slice(0, 4); track item.id) {
                   <div class="p-4 space-y-2.5">
-                    <div>
-                      <div class="text-[13px] font-medium text-lark-text">{{ item.title }}</div>
+                    <a routerLink="/approvals" [queryParams]="{ requestId: item.id }" class="block group">
+                      <div class="text-[13px] font-medium text-lark-text group-hover:text-lark-primary">{{ item.title }}</div>
                       <div class="text-[12px] text-lark-subtext mt-0.5">
                         {{ item.requesterName }} · {{ item.departmentName }}
                       </div>
-                    </div>
+                    </a>
                     <div class="flex items-center gap-2">
                       <button
                         type="button"
-                        (click)="quickApprove(item.id)"
-                        class="flex-1 h-[30px] rounded-[6px] bg-lark-primary hover:bg-lark-hover text-white text-[12px] font-medium inline-flex items-center justify-center gap-1"
+                        (click)="quickApprove(item)"
+                        class="flex-1 h-[34px] rounded-[6px] bg-lark-primary hover:bg-lark-hover text-white text-[12px] font-medium inline-flex items-center justify-center gap-1"
                       >
                         <lucide-icon [img]="CheckIcon" class="w-3.5 h-3.5"></lucide-icon>
                         Duyệt
                       </button>
-                      <button
-                        type="button"
-                        (click)="quickReject(item.id)"
-                        class="flex-1 h-[30px] rounded-[6px] border border-lark-danger text-lark-danger hover:bg-lark-dangerBg/50 text-[12px] font-medium inline-flex items-center justify-center gap-1"
+                      <a
+                        routerLink="/approvals"
+                        [queryParams]="{ requestId: item.id }"
+                        class="flex-1 h-[34px] rounded-[6px] border border-lark-border text-lark-text hover:bg-lark-rowHover text-[12px] font-medium inline-flex items-center justify-center"
                       >
-                        <lucide-icon [img]="XIcon" class="w-3.5 h-3.5"></lucide-icon>
-                        Từ chối
-                      </button>
+                        Xem đơn
+                      </a>
                     </div>
                   </div>
                 }
@@ -529,91 +521,6 @@ Chart.register(...registerables);
         </div>
       }
 
-      <!-- Drawer tạo đơn nhanh từ Quick Actions -->
-      <lark-drawer
-        [open]="drawerOpen()"
-        [title]="drawerTitle()"
-        subtitle="Gửi yêu cầu phê duyệt"
-        size="520px"
-        (closed)="drawerOpen.set(false)"
-      >
-        <div class="space-y-4 text-[13px]">
-          @if (drawerError()) {
-            <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">{{ drawerError() }}</div>
-          }
-
-          <div>
-            <label class="block font-medium mb-1">Tiêu đề đơn *</label>
-            <input [(ngModel)]="quickForm.title" placeholder="Nhập tiêu đề..." class="w-full px-3 border border-lark-border" />
-          </div>
-
-          @if (quickForm.requestType === 'Leave') {
-            <div class="grid grid-cols-2 gap-3">
-              <div class="col-span-2">
-                <label class="block font-medium mb-1">Loại phép *</label>
-                <select [(ngModel)]="quickForm.leaveTypeId" class="w-full px-3 border border-lark-border">
-                  @for (lt of leaveTypes(); track lt.id) {
-                    <option [ngValue]="lt.id">{{ lt.leaveTypeName }}</option>
-                  }
-                </select>
-              </div>
-              <div>
-                <label class="block font-medium mb-1">Từ ngày *</label>
-                <input type="date" [(ngModel)]="quickForm.startDate" class="w-full px-3 border border-lark-border" />
-              </div>
-              <div>
-                <label class="block font-medium mb-1">Đến ngày *</label>
-                <input type="date" [(ngModel)]="quickForm.endDate" class="w-full px-3 border border-lark-border" />
-              </div>
-              <div class="col-span-2">
-                <label class="block font-medium mb-1">Số ngày nghỉ *</label>
-                <input type="number" [(ngModel)]="quickForm.totalDays" step="0.5" min="0.5" class="w-full px-3 border border-lark-border" />
-              </div>
-            </div>
-          }
-
-          @if (quickForm.requestType === 'OT') {
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block font-medium mb-1">Ngày tăng ca *</label>
-                <input type="date" [(ngModel)]="quickForm.workDate" class="w-full px-3 border border-lark-border" />
-              </div>
-              <div>
-                <label class="block font-medium mb-1">Số giờ làm thêm *</label>
-                <input type="number" [(ngModel)]="quickForm.otHours" step="0.5" min="0.5" class="w-full px-3 border border-lark-border" />
-              </div>
-            </div>
-          }
-
-          @if (quickForm.requestType === 'AttendanceFix') {
-            <div class="grid grid-cols-3 gap-3">
-              <div>
-                <label class="block font-medium mb-1">Ngày *</label>
-                <input type="date" [(ngModel)]="quickForm.workDate" class="w-full px-3 border border-lark-border" />
-              </div>
-              <div>
-                <label class="block font-medium mb-1">Giờ vào *</label>
-                <input type="time" [(ngModel)]="quickForm.startTime" class="w-full px-3 border border-lark-border" />
-              </div>
-              <div>
-                <label class="block font-medium mb-1">Giờ ra *</label>
-                <input type="time" [(ngModel)]="quickForm.endTime" class="w-full px-3 border border-lark-border" />
-              </div>
-            </div>
-          }
-
-          <div>
-            <label class="block font-medium mb-1">Lý do</label>
-            <textarea [(ngModel)]="quickForm.reason" rows="3" class="w-full p-3 border border-lark-border rounded-[6px]"></textarea>
-          </div>
-        </div>
-
-        <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
-          <lark-button variant="secondary" (click)="drawerOpen.set(false)">Hủy</lark-button>
-          <lark-button variant="primary" [loading]="drawerSaving()" (click)="submitQuickRequest()">Gửi phê duyệt</lark-button>
-        </div>
-      </lark-drawer>
-
       <!-- Webcam Face Verification Modal -->
       <lark-modal
         [open]="showFaceModal()"
@@ -628,7 +535,7 @@ Chart.register(...registerables);
                 IP: <strong>{{ networkStatus()!.clientIp }}</strong>
               </span>
               <lark-badge [variant]="networkStatus()!.isOfficeWifi || networkStatus()!.hasApprovedRemoteToday || isWfh ? 'success' : 'warning'">
-                {{ networkStatus()!.isOfficeWifi ? 'Wi-Fi Văn phòng hợp lệ' : (isWfh || networkStatus()!.hasApprovedRemoteToday ? 'Làm từ xa / Công tác' : 'Ngoại mạng') }}
+                {{ networkStatus()!.isOfficeWifi ? 'Wi-Fi Văn phòng hợp lệ' : (isWfh || networkStatus()!.hasApprovedRemoteToday ? 'Làm từ xa / Công tác' : 'Ngoài mạng công ty') }}
               </lark-badge>
             </div>
           }
@@ -639,6 +546,10 @@ Chart.register(...registerables);
               [error]="faceModalError()"
               (retry)="faceModalError.set(null)"
               (captured)="submitFace($event)"
+              [managerOnly]="facePending()"
+              [offerManager]="faceMismatches() >= 3"
+              [asking]="askingManager()"
+              (managerPhoto)="askManager($event)"
             ></app-face-capture>
           }
         </div>
@@ -749,6 +660,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private readonly faces = inject(FaceVerificationService);
   private readonly announcementService = inject(AnnouncementService);
   private readonly toastService = inject(ToastService);
+  private readonly confirmService = inject(ConfirmService);
   private readonly router = inject(Router);
 
   @ViewChild('deptChartCanvas') deptChartCanvas?: ElementRef<HTMLCanvasElement>;
@@ -766,7 +678,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly FileCheckIcon = FileCheck2;
   readonly WalletIcon = Wallet;
   readonly CheckIcon = Check;
-  readonly XIcon = X;
   readonly WifiIcon = Wifi;
 
   readonly user = this.authService.currentUser;
@@ -785,12 +696,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly recentRequests = signal<ApprovalRequestItem[]>([]);
   readonly pendingApprovals = signal<ApprovalRequestItem[]>([]);
   readonly leaveBalances = signal<LeaveBalanceItem[]>([]);
-  readonly leaveTypes = signal<LeaveTypeItem[]>([]);
   readonly overview = signal<DashboardOverview | null>(null);
-
-  readonly drawerOpen = signal(false);
-  readonly drawerSaving = signal(false);
-  readonly drawerError = signal<string | null>(null);
 
   readonly isHrOrAdmin = computed(() => this.authService.hasPermission('employees.manage'));
   readonly canViewAnalytics = computed(() => this.authService.hasPermission('analytics.view'));
@@ -804,28 +710,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
     return Math.min(100, Math.round(((b.usedDays + b.pendingDays) / b.totalDays) * 100));
   });
 
-  drawerTitle(): string {
-    switch (this.quickForm.requestType) {
-      case 'OT': return 'Đăng ký làm thêm giờ';
-      case 'AttendanceFix': return 'Giải trình quên chấm công';
-      default: return 'Tạo đơn xin nghỉ phép';
-    }
-  }
-
   isWfh = false;
-  quickForm = {
-    requestType: 'Leave',
-    title: '',
-    reason: '',
-    leaveTypeId: 1,
-    startDate: new Date().toISOString().slice(0, 10),
-    endDate: new Date().toISOString().slice(0, 10),
-    totalDays: 1,
-    workDate: new Date().toISOString().slice(0, 10),
-    startTime: '08:30',
-    endTime: '17:30',
-    otHours: 2
-  };
 
   private timerId?: ReturnType<typeof setInterval>;
   private charts: Chart[] = [];
@@ -997,69 +882,23 @@ export class DashboardComponent implements OnInit, OnDestroy {
     });
   }
 
+  /** Dùng chung biểu mẫu ở Trung tâm phê duyệt để luôn thấy ai duyệt và các ô bắt buộc. */
   openQuickRequest(type: 'Leave' | 'OT' | 'AttendanceFix'): void {
-    this.drawerError.set(null);
-    this.quickForm.requestType = type;
-    this.quickForm.title = '';
-    this.quickForm.reason = '';
-    this.drawerOpen.set(true);
-
-    if (type === 'Leave' && this.leaveTypes().length === 0) {
-      this.attendanceService.getLeaveTypes().subscribe((r) => {
-        if (r.success && r.data.length > 0) {
-          this.leaveTypes.set(r.data);
-          this.quickForm.leaveTypeId = r.data[0].id;
-        }
-      });
-    }
+    this.router.navigate(['/approvals'], { queryParams: { create: type } });
   }
 
-  submitQuickRequest(): void {
-    if (!this.quickForm.title.trim()) {
-      this.drawerError.set('Vui lòng nhập tiêu đề đơn.');
-      return;
-    }
-    this.drawerSaving.set(true);
-    this.drawerError.set(null);
-
-    this.approvalService.createRequest({ ...this.quickForm }).subscribe({
-      next: (res) => {
-        this.drawerSaving.set(false);
-        if (res.success) {
-          this.drawerOpen.set(false);
-          this.toastService.show('Đã gửi đơn', res.message, 'success');
-          this.loadApprovalCenter();
-          this.loadLeaveBalance();
-        }
-      },
-      error: (err) => {
-        this.drawerSaving.set(false);
-        this.drawerError.set(err?.error?.message || 'Không thể gửi đơn.');
-      }
-    });
-  }
-
-  quickApprove(id: number): void {
-    this.approvalService.approve(id, 'Duyệt nhanh từ trang chủ').subscribe({
+  async quickApprove(item: ApprovalRequestItem): Promise<void> {
+    const ok = await this.confirmService.ask({ title: 'Phê duyệt đơn', message: `Đồng ý "${item.title}" của ${item.requesterName}?`, confirmLabel: 'Phê duyệt' });
+    if (!ok) return;
+    this.approvalService.approve(item.id, '').subscribe({
       next: (res) => {
         if (res.success) {
           this.toastService.show('Đã phê duyệt', res.message, 'success');
           this.loadApprovalCenter();
         }
       },
-      error: (err) => this.toastService.show('Lỗi', err?.error?.message || 'Không thể duyệt.', 'danger')
-    });
-  }
-
-  quickReject(id: number): void {
-    this.approvalService.reject(id, 'Từ chối từ trang chủ').subscribe({
-      next: (res) => {
-        if (res.success) {
-          this.toastService.show('Đã từ chối', res.message, 'warning');
-          this.loadApprovalCenter();
-        }
-      },
-      error: (err) => this.toastService.show('Lỗi', err?.error?.message || 'Không thể từ chối.', 'danger')
+      // Bước cần chữ ký, ý kiến hoặc sửa nội dung thì mở đơn để làm tiếp
+      error: () => this.router.navigate(['/approvals'], { queryParams: { requestId: item.id } })
     });
   }
 
@@ -1089,7 +928,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
     }
 
     if (net.requireFaceMatch) {
-      if (!net.hasRegisteredFace) {
+      if (!net.hasRegisteredFace && !net.facePendingReview) {
         this.toastService.show(
           'Chưa đăng ký khuôn mặt',
           'Bạn cần đăng ký khuôn mặt trước khi chấm công. Đang chuyển đến trang cấu hình khuôn mặt...',
@@ -1121,6 +960,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   openFaceModal(mode: 'in' | 'out'): void {
     this.faceMode.set(mode);
     this.faceModalError.set(null);
+    this.faceMismatches.set(0);
     this.showFaceModal.set(true);
   }
 
@@ -1129,8 +969,39 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   submitFace(face: FaceCapture): void {
-    if (this.faceMode() === 'in') this.submitCheckIn(face.photoBase64, face.descriptors[0]);
-    else this.submitCheckOut(face.photoBase64, face.descriptors[0]);
+    if (this.faceMode() === 'in') this.submitCheckIn(face.photoBase64, face.box);
+    else this.submitCheckOut(face.photoBase64, face.box);
+  }
+
+  /** Số lần máy chủ báo khuôn mặt không khớp; đủ ba lần thì cho gửi quản lý xác minh. */
+  readonly faceMismatches = signal(0);
+  readonly askingManager = signal(false);
+  readonly facePending = computed(() => !this.networkStatus()?.hasRegisteredFace && !!this.networkStatus()?.facePendingReview);
+
+  askManager(photoBase64: string): void {
+    const mode = this.faceMode();
+    this.askingManager.set(true);
+    this.approvalService.createRequest({
+      requestType: 'FaceCheck',
+      title: `Xác minh chấm công ${mode === 'in' ? 'vào' : 'ra'}`,
+      reason: this.facePending() ? 'Ảnh khuôn mặt gốc đang chờ Nhân sự duyệt.' : 'Máy không nhận ra khuôn mặt.',
+      subType: mode,
+      photoBase64
+    }).subscribe({
+      next: () => {
+        this.askingManager.set(false);
+        this.closeFaceModal();
+        this.toastService.show('Đã gửi quản lý xác minh', 'Giờ chấm công được tính sau khi quản lý đồng ý.', 'success');
+      },
+      error: (err) => {
+        this.askingManager.set(false);
+        this.faceModalError.set(err?.error?.message || 'Không thể gửi quản lý xác minh.');
+      }
+    });
+  }
+
+  private countMismatch(message: string): void {
+    if (message.includes('khuôn mặt')) this.faceMismatches.update((n) => n + 1);
   }
 
   openCreateAnnouncement(): void {
@@ -1175,7 +1046,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
     });
   }
 
-  private submitCheckIn(photoBase64?: string, faceDescriptor?: number[]): void {
+  private submitCheckIn(photoBase64?: string, faceBox?: number[]): void {
     this.submitting.set(true);
     this.getCoordinates().then((coords) => {
       this.attendanceService.checkIn({
@@ -1183,7 +1054,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
         latitude: coords?.latitude,
         longitude: coords?.longitude,
         photoBase64,
-        faceDescriptor
+        faceBox
       }).subscribe({
         next: (res) => {
           this.submitting.set(false);
@@ -1198,6 +1069,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
           this.submitting.set(false);
           const msg = err?.error?.message || 'Không thể chấm công.';
           if (this.redirectToFaceRegistrationIfNeeded(msg)) return;
+          this.countMismatch(msg);
           this.faceModalError.set(msg);
           this.toastService.show('Lỗi chấm công vào', msg, 'danger');
         }
@@ -1205,14 +1077,14 @@ export class DashboardComponent implements OnInit, OnDestroy {
     });
   }
 
-  private submitCheckOut(photoBase64?: string, faceDescriptor?: number[]): void {
+  private submitCheckOut(photoBase64?: string, faceBox?: number[]): void {
     this.submitting.set(true);
     this.getCoordinates().then((coords) => {
       this.attendanceService.checkOut({
         latitude: coords?.latitude,
         longitude: coords?.longitude,
         photoBase64,
-        faceDescriptor
+        faceBox
       }).subscribe({
         next: (res) => {
           this.submitting.set(false);
@@ -1226,6 +1098,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
           this.submitting.set(false);
           const msg = err?.error?.message || 'Không thể chấm ra.';
           if (this.redirectToFaceRegistrationIfNeeded(msg)) return;
+          this.countMismatch(msg);
           this.faceModalError.set(msg);
           this.toastService.show('Lỗi chấm công ra', msg, 'danger');
         }
@@ -1233,24 +1106,16 @@ export class DashboardComponent implements OnInit, OnDestroy {
     });
   }
 
-  statusVariant(status: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
-    switch (status) {
-      case 'Approved': return 'success';
-      case 'Pending': return 'warning';
-      case 'Rejected': return 'danger';
-      default: return 'neutral';
-    }
-  }
+  readonly statusVariant = requestStatusVariant;
+  readonly statusLabel = requestStatusLabel;
+  readonly typeLabel = requestTypeLabel;
 
-  statusLabel(status: string): string {
-    switch (status) {
-      case 'Approved': return 'Đã duyệt';
-      case 'Pending': return 'Chờ duyệt';
-      case 'Rejected': return 'Từ chối';
-      case 'Cancelled':
-      case 'Revoked': return 'Đã hủy';
-      default: return status;
-    }
+  /** Tên ca kèm giờ; tên đã có giờ thì không lặp lại. */
+  shiftText(): string {
+    const n = this.networkStatus();
+    if (!n?.shiftName) return '';
+    const hours = n.shiftStart && n.shiftEnd ? ` (${n.shiftStart.slice(0, 5)} - ${n.shiftEnd.slice(0, 5)})` : '';
+    return n.shiftName.replace(/\s*\([^)]*\)\s*$/, '') + hours;
   }
 
   private renderCharts(data: HrAnalyticsDashboard): void {

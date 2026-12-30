@@ -53,7 +53,7 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
     ChatTaskDrawerComponent
   ],
   template: `
-    <div class="h-[calc(100dvh-80px)] sm:h-[calc(100dvh-96px)] bg-white border border-[#DEE0E3] rounded-[8px] overflow-hidden flex min-h-0">
+    <div class="h-[calc(100dvh-80px-var(--bottom-nav))] sm:h-[calc(100dvh-96px-var(--bottom-nav))] bg-white border border-[#DEE0E3] rounded-[8px] overflow-hidden flex min-h-0">
       <!-- ================================================================= -->
       <app-chat-room-list [host]="this" />
       <!-- ================================================================= -->
@@ -104,8 +104,8 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
                   type="text"
                   [(ngModel)]="msgSearchQuery"
                   (keyup.enter)="searchInRoom()"
-                  placeholder="Tìm tin nhắn..."
-                  class="w-24 2xl:w-40 bg-transparent text-[12px] focus:outline-none"
+                  placeholder="Tìm tin nhắn"
+                  class="w-28 2xl:w-40 bg-transparent text-[12px] focus:outline-none"
                 />
                 @if (msgSearchResults().length > 0) {
                   <button type="button" (click)="msgSearchResults.set([]); msgSearchQuery = ''" class="text-[12px] text-lark-muted hover:text-lark-danger">×</button>
@@ -188,6 +188,13 @@ import { AdminSettingsService } from '../../core/services/admin-settings.service
           >
             @if (loadingMore()) {
               <div class="text-center text-[12px] text-lark-muted py-1">Đang tải tin nhắn cũ...</div>
+            }
+
+            @if (!hasChatted()) {
+              <div class="h-full flex flex-col items-center justify-center text-center gap-2 text-lark-subtext">
+                <lucide-icon [img]="ChatIcon" class="w-7 h-7 text-lark-primary"></lucide-icon>
+                <p class="text-[13px]">Chưa có tin nhắn nào. Hãy gửi lời chào đầu tiên.</p>
+              </div>
             }
 
             @for (m of messages(); track m.id) {
@@ -508,6 +515,7 @@ export class MessagesComponent implements OnInit, OnDestroy {
   readonly CheckSquareIcon = CheckSquare;
   readonly selectedRoomId = signal<number | null>(null);
   readonly messages = signal<ChatMessage[]>([]);
+  readonly hasChatted = computed(() => this.messages().some((m) => m.messageType !== 'System'));
   readonly loadingMore = signal(false);
   readonly hasMore = signal(true);
   readonly showRightPanel = signal(true);

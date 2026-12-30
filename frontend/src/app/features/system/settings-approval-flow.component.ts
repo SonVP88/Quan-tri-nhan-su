@@ -1,28 +1,33 @@
 import { CommonModule } from '@angular/common';
-import { Component, Input, signal, ViewChild } from '@angular/core';
+import { Component, computed, inject, Input, OnInit, signal, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { AlertTriangle, LucideAngularModule, Trash2 } from 'lucide-angular';
+import { AlertTriangle, LucideAngularModule } from 'lucide-angular';
 import {
   ApprovalAutoTriggerRule,
   ApprovalFormFieldRule,
-  ApprovalTemplateRuleItem,
-  FinanceTierRule
+  ApprovalNodeRule,
+  ApprovalTemplateRuleItem
 } from '../../core/services/admin-settings.service';
 import { LarkTab, LarkTabsComponent } from '../../shared/lark-ui';
 import { FlowSimulatorComponent } from './flow-simulator.component';
+import { ApprovalService } from '../../core/services/approval.service';
+import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
+import { CoreHrService } from '../../core/services/core-hr.service';
+import { PickerOption } from '../../shared/components/employee-picker/employee-picker.component';
+import { requestTypeLabel } from '../approvals/approvals.shared';
+import { Choice, FlowLookups, isFinance } from './flow-config';
+import { FlowOptionsComponent } from './flow-options.component';
 import { FlowStepsEditorComponent } from './flow-steps-editor.component';
 import type { SystemSettingsComponent } from './system-settings.component';
 
 type Section = 'flow' | 'rules';
-type Panel = 'flow' | 'fields';
-
-const money = (value: number) => `${value.toLocaleString('vi-VN')} ₫`;
+type Panel = 'flow' | 'fields' | 'options';
 
 /** Cài đặt: luồng phê duyệt. Phần dùng chung với các phần khác nằm ở màn cha (`host`). */
 @Component({
   selector: 'app-settings-approval-flow',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, LarkTabsComponent, FlowStepsEditorComponent, FlowSimulatorComponent],
+  imports: [CommonModule, FormsModule, LucideAngularModule, LarkTabsComponent, FlowStepsEditorComponent, FlowOptionsComponent, FlowSimulatorComponent],
   host: { class: 'contents' },
   template: `
     @if (host.activeTab() === 'approval') {
@@ -72,11 +77,11 @@ const money = (value: number) => `${value.toLocaleString('vi-VN')} ₫`;
                   <h3 class="text-[16px] font-semibold text-lark-text">{{ label(activeTpl.requestType) }}</h3>
                   <div class="flex items-center gap-4">
                     @if (canReset(activeTpl)) {
-                      <button type="button" (click)="reset(activeTpl)" class="text-lark-primary font-medium hover:underline">Về luồng mặc định</button>
+                      <button type="button" (click)="reset(activeTpl)" class="text-lark-primary font-medium hover:underline whitespace-nowrap">Về luồng mặc định</button>
                     }
                     <label class="inline-flex items-center gap-2 cursor-pointer">
                       <input type="checkbox" [(ngModel)]="activeTpl.isEnabled" (change)="changed()" data-testid="template-enabled" class="rounded border-lark-border text-lark-primary" />
-                      Cho phép nhân viên tạo đơn này
+                      Cho phép tạo đơn này
                     </label>
                   </div>
                 </div>
@@ -86,58 +91,13 @@ const money = (value: number) => `${value.toLocaleString('vi-VN')} ₫`;
                 @if (panel() === 'flow') {
                   <div class="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_380px] gap-5 items-start">
                     <div class="space-y-4 min-w-0">
-                      @switch (activeTpl.requestType) {
-                        @case ('Leave') {
-                          <p class="px-3 py-2.5 rounded-[6px] bg-lark-canvas text-lark-text leading-[32px]">
-                            Nghỉ từ <input type="number" min="0" step="1" [(ngModel)]="host.approval.leaveManagerMaxDays" (input)="changed()" aria-label="Số ngày nghỉ chỉ cần bước đầu duyệt" data-testid="leave-threshold" class="w-16 px-2 mx-1 border border-lark-border text-center" /> ngày trở xuống chỉ cần <strong>bước 1</strong> duyệt, Nhân sự nhận bản sao. Nghỉ lâu hơn thì đi đủ các bước.
-                          </p>
-                        }
-                        @case ('OT') {
-                          <p class="px-3 py-2.5 rounded-[6px] bg-lark-canvas text-lark-text leading-[32px]">
-                            Làm thêm từ <input type="number" min="0" step="0.5" [(ngModel)]="host.approval.otManagerMaxHours" (input)="changed()" aria-label="Số giờ làm thêm chỉ cần bước đầu duyệt" class="w-16 px-2 mx-1 border border-lark-border text-center" /> giờ trở xuống chỉ cần <strong>bước 1</strong> duyệt. Nhiều hơn thì đi đủ các bước.
-                          </p>
-                        }
-                        @case ('BusinessTrip') {
-                          <p class="px-3 py-2.5 rounded-[6px] bg-lark-canvas text-lark-text leading-[32px]">
-                            Bước <strong>Giám đốc</strong> chỉ cần khi đi trên <input type="number" min="0" step="1" [(ngModel)]="host.approval.businessTripDaysThreshold" (input)="changed()" aria-label="Số ngày công tác cần Giám đốc duyệt" class="w-16 px-2 mx-1 border border-lark-border text-center" /> ngày hoặc chi phí trên <input type="text" inputmode="numeric" [value]="formatMoney(host.approval.businessTripAmountThreshold)" (change)="setTripAmount($event)" aria-label="Chi phí công tác cần Giám đốc duyệt" class="w-32 px-2 mx-1 border border-lark-border text-right" /> ₫.
-                          </p>
-                        }
-                      }
-
                       @if (activeTpl.requestType === 'ProfileUpdate') {
                         <p class="px-3 py-2.5 rounded-[6px] bg-lark-canvas text-lark-text">Đơn cập nhật hồ sơ luôn do <strong>Nhân sự</strong> duyệt, vì chỉ Nhân sự được sửa hồ sơ nhân viên.</p>
-                      } @else if (isFinance(activeTpl.requestType)) {
-                        <div>
-                          <div class="flex flex-wrap items-center gap-1.5">
-                            @for (tier of tiers(); track tier; let i = $index) {
-                              <button type="button" (click)="tierIndex.set(i)" data-testid="tier-tab"
-                                class="h-8 px-3 rounded-[6px] border font-medium"
-                                [class]="tierIndex() === i ? 'border-lark-primary bg-lark-light text-lark-primary' : 'border-lark-border text-lark-subtext hover:bg-lark-rowHover'">
-                                {{ tierLabel(i) }}
-                              </button>
-                            }
-                            <button type="button" (click)="addTier()" class="h-8 px-2.5 rounded-[6px] text-lark-primary font-medium hover:bg-lark-light">+ Thêm mốc tiền</button>
-                          </div>
-                          <p class="text-[12px] text-lark-subtext mt-2">Các mốc tiền dùng chung cho đơn Thanh toán, Hoàn ứng, Tạm ứng và Mua sắm.</p>
-                        </div>
-                        @if (tiers()[tierIndex()]; as tier) {
-                          <div class="flex flex-wrap items-end gap-3">
-                            <label class="block">
-                              <span class="block text-[12px] text-lark-subtext mb-1">Áp dụng đến số tiền (để trống là không giới hạn)</span>
-                              <span class="flex items-center gap-2">
-                                <input type="text" inputmode="numeric" [value]="formatMoney(tier.maxAmount)" (change)="setTierAmount(tier, $event)" placeholder="Không giới hạn" data-testid="tier-amount" class="w-44 px-3 border border-lark-border text-right" /> ₫
-                              </span>
-                            </label>
-                            @if (tiers().length > 1) {
-                              <button type="button" (click)="removeTier(tier)" class="h-9 px-2.5 rounded-[6px] text-lark-danger hover:bg-lark-dangerBg inline-flex items-center gap-1.5">
-                                <lucide-icon [img]="TrashIcon" class="w-4 h-4"></lucide-icon> Xóa mốc này
-                              </button>
-                            }
-                          </div>
-                          <app-flow-steps-editor [steps]="tier.roles" (stepsChange)="tier.roles = $event; changed()"></app-flow-steps-editor>
-                        }
                       } @else {
-                        <app-flow-steps-editor [steps]="activeTpl.steps || []" [noteFor]="noteFor" (stepsChange)="activeTpl.steps = $event; changed()"></app-flow-steps-editor>
+                        <app-flow-steps-editor [nodes]="activeTpl.nodes ?? []" [requestType]="activeTpl.requestType" [formFields]="activeTpl.formFields ?? []" [lookups]="lookups()" (nodesChange)="activeTpl.nodes = $event; changed()"></app-flow-steps-editor>
+                        @if (sameFlowTypes().length > 0) {
+                          <button type="button" (click)="copyToFinance(activeTpl)" data-testid="copy-finance" class="text-lark-primary font-medium hover:underline text-left">Dùng luồng này cho cả {{ sameFlowTypes().join(', ') }}</button>
+                        }
                       }
 
                       @for (warning of warnings(); track warning) {
@@ -162,9 +122,11 @@ const money = (value: number) => `${value.toLocaleString('vi-VN')} ₫`;
                     <section class="p-4 rounded-[8px] bg-lark-canvas/60 border border-lark-border" data-testid="simulator">
                       <h4 class="text-[14px] font-semibold text-lark-text">Chạy thử</h4>
                       <p class="text-[12px] text-lark-subtext mt-0.5 mb-3">Xem đơn sẽ tới tay ai theo cấu hình đang sửa, kể cả khi chưa lưu.</p>
-                      <app-flow-simulator [rules]="host.approval" [requestType]="activeTpl.requestType"></app-flow-simulator>
+                      <app-flow-simulator [rules]="host.approval" [requestType]="activeTpl.requestType" [leaveTypes]="lookups().leaveTypes"></app-flow-simulator>
                     </section>
                   </div>
+                } @else if (panel() === 'options') {
+                  <app-flow-options [tpl]="activeTpl" [lookups]="lookups()" (changed)="changed()"></app-flow-options>
                 } @else {
               <div class="space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -247,12 +209,16 @@ const money = (value: number) => `${value.toLocaleString('vi-VN')} ₫`;
                 </span>
                 <input type="checkbox" [(ngModel)]="host.approval.allowDelegation" (change)="host.markDirty()" class="rounded border-lark-border text-lark-primary shrink-0" />
               </label>
-              <label class="p-4 flex items-center justify-between gap-3 cursor-pointer">
+              <label class="p-4 flex flex-wrap items-center justify-between gap-3">
                 <span class="max-w-md">
-                  <span class="block font-semibold text-lark-text">Gộp hai bước liền nhau của cùng một người</span>
-                  <span class="block text-[12px] text-lark-subtext mt-0.5">Người vừa là quản lý trực tiếp vừa là Nhân sự chỉ phải duyệt một lần.</span>
+                  <span class="block font-semibold text-lark-text">Một người có mặt ở nhiều bước</span>
+                  <span class="block text-[12px] text-lark-subtext mt-0.5">Ví dụ người vừa là quản lý trực tiếp vừa là Nhân sự. Đơn bị trả lại hoặc bị sửa nội dung thì họ vẫn phải duyệt lại.</span>
                 </span>
-                <input type="checkbox" [(ngModel)]="host.approval.autoMergeDuplicateApprover" (change)="host.markDirty()" class="rounded border-lark-border text-lark-primary shrink-0" />
+                <select [(ngModel)]="host.approval.dedupMode" (ngModelChange)="host.markDirty()" data-testid="dedup-mode" class="w-full sm:w-[330px] h-[36px] px-3 border border-lark-border rounded-[6px]">
+                  <option value="First">Duyệt một lần, các bước sau tự qua</option>
+                  <option value="Consecutive">Chỉ tự qua khi hai bước liền nhau</option>
+                  <option value="None">Bước nào cũng phải duyệt</option>
+                </select>
               </label>
             </div>
           <div class="p-5 rounded-[8px] border border-lark-border space-y-3">
@@ -315,11 +281,10 @@ const money = (value: number) => `${value.toLocaleString('vi-VN')} ₫`;
     }
   `
 })
-export class SettingsApprovalFlowComponent {
+export class SettingsApprovalFlowComponent implements OnInit {
   @Input({ required: true }) host!: SystemSettingsComponent;
   @ViewChild(FlowSimulatorComponent) private simulator?: FlowSimulatorComponent;
 
-  readonly TrashIcon = Trash2;
   readonly AlertIcon = AlertTriangle;
 
   readonly sections: LarkTab<Section>[] = [
@@ -328,10 +293,11 @@ export class SettingsApprovalFlowComponent {
   ];
   readonly panels: LarkTab<Panel>[] = [
     { key: 'flow', label: 'Luồng duyệt' },
-    { key: 'fields', label: 'Trường bổ sung' }
+    { key: 'fields', label: 'Trường bổ sung' },
+    { key: 'options', label: 'Quyền gửi, hủy và sửa' }
   ];
   readonly groups = [
-    { label: 'Nghỉ và chấm công', types: ['Leave', 'OT', 'LateEarly', 'AttendanceFix', 'WFH', 'BusinessTrip'] },
+    { label: 'Nghỉ và chấm công', types: ['Leave', 'OT', 'LateEarly', 'AttendanceFix', 'FaceCheck', 'WFH', 'BusinessTrip'] },
     { label: 'Tài chính', types: ['Payment', 'Reimbursement', 'CashAdvance', 'Purchase'] },
     { label: 'Nhân sự', types: ['Recruitment', 'Resignation', 'ProfileUpdate'] },
     { label: 'Khác', types: ['General'] }
@@ -345,28 +311,35 @@ export class SettingsApprovalFlowComponent {
 
   readonly section = signal<Section>('flow');
   readonly panel = signal<Panel>('flow');
-  readonly tierIndex = signal(0);
 
-  private readonly labels: Record<string, string> = {
-    Leave: 'Xin nghỉ phép',
-    OT: 'Làm thêm giờ',
-    LateEarly: 'Đi muộn, về sớm',
-    AttendanceFix: 'Giải trình công',
-    WFH: 'Làm từ xa',
-    BusinessTrip: 'Đi công tác',
-    Payment: 'Đề nghị thanh toán',
-    Reimbursement: 'Hoàn ứng chi phí',
-    CashAdvance: 'Tạm ứng tiền mặt',
-    Recruitment: 'Đề xuất tuyển dụng',
-    Resignation: 'Xin nghỉ việc',
-    ProfileUpdate: 'Cập nhật hồ sơ',
-    Purchase: 'Đề xuất mua sắm',
-    General: 'Đề xuất chung'
+  private readonly approvals = inject(ApprovalService);
+  private readonly leave = inject(AttendanceLeaveService);
+  private readonly coreHr = inject(CoreHrService);
+  private readonly people = signal<PickerOption[]>([]);
+  private readonly departments = signal<Choice[]>([]);
+  private readonly leaveTypes = signal<Choice[]>([]);
+  private readonly defaults = signal<ApprovalTemplateRuleItem[]>([]);
+  readonly lookups = computed<FlowLookups>(() => ({
+    people: this.people(),
+    departments: this.departments(),
+    leaveTypes: this.leaveTypes(),
+    roles: this.host.roles().filter((r) => r.isActive).map((r) => ({ value: r.roleCode, label: this.roleNames[r.roleCode] ?? r.roleName }))
+  }));
+  private readonly roleNames: Record<string, string> = {
+    SuperAdmin: 'Quản trị viên cao nhất', Director: 'Giám đốc', HR: 'Nhân sự', CB: 'Lương & Phúc lợi', Accountant: 'Kế toán',
+    ITAdmin: 'Quản trị hệ thống', Manager: 'Quản lý', Leader: 'Trưởng nhóm', Employee: 'Nhân viên'
   };
 
-  label(type: string): string {
-    return this.labels[type] ?? type;
+  ngOnInit(): void {
+    if (this.host.roles().length === 0) this.host.loadRoles();
+    this.approvals.getApproverCandidates().subscribe((res) =>
+      this.people.set((res.data ?? []).map((c) => ({ id: c.employeeId, label: c.fullName, sub: c.departmentName }))));
+    this.coreHr.getDepartments().subscribe((res) => this.departments.set((res.data ?? []).map((d) => ({ value: String(d.id), label: d.departmentName }))));
+    this.leave.getAvailableLeaveTypes().subscribe((res) => this.leaveTypes.set((res.data?.leaveTypes ?? []).map((t) => ({ value: t.code, label: t.nameVi }))));
+    this.approvals.getDefaultFlow().subscribe((res) => this.defaults.set(res.data?.templates ?? []));
   }
+
+  readonly label = requestTypeLabel;
 
   template(type: string): ApprovalTemplateRuleItem | undefined {
     return this.host.approval.templates.find((t) => t.requestType === type);
@@ -378,15 +351,34 @@ export class SettingsApprovalFlowComponent {
 
   select(type: string): void {
     this.host.selectedTemplateType.set(type);
-    this.tierIndex.set(0);
   }
 
-  isFinance(type: string): boolean {
-    return ['Payment', 'Reimbursement', 'CashAdvance', 'Purchase'].includes(type);
+  /** Các đơn tài chính khác, để chép một luồng cho cả nhóm thay vì sửa từng đơn. */
+  sameFlowTypes(): string[] {
+    const tpl = this.current();
+    if (!tpl || !isFinance(tpl.requestType)) return [];
+    const mine = JSON.stringify(tpl.nodes);
+    return this.host.approval.templates
+      .filter((t) => isFinance(t.requestType) && t !== tpl && JSON.stringify(t.nodes) !== mine)
+      .map((t) => this.label(t.requestType).toLowerCase());
+  }
+
+  copyToFinance(tpl: ApprovalTemplateRuleItem): void {
+    // Trường bổ sung của mỗi mẫu đơn khác nhau nên không chép phần nhắc tới chúng
+    const own = (key: string) => key.startsWith('extra:');
+    const clean = (nodes: ApprovalNodeRule[]) => nodes.map((n) => ({
+      ...n,
+      conditions: n.conditions.filter((g) => !g.some((c) => own(c.field))),
+      hiddenFields: n.hiddenFields.filter((k) => !own(k)),
+      editableFields: []
+    }));
+    for (const t of this.host.approval.templates)
+      if (isFinance(t.requestType) && t !== tpl) t.nodes = clean(structuredClone(tpl.nodes ?? []));
+    this.changed();
   }
 
   stepCount(tpl: ApprovalTemplateRuleItem): string {
-    return this.isFinance(tpl.requestType) ? `${this.host.approval.financeTiers.length} mốc` : `${tpl.steps?.length || 1} bước`;
+    return `${tpl.nodes?.length || 1} bước`;
   }
 
   /** Cấu hình đổi thì đánh dấu chưa lưu và chạy thử lại ngay. */
@@ -395,101 +387,31 @@ export class SettingsApprovalFlowComponent {
     this.simulator?.run();
   }
 
-  readonly noteFor = (step: string, index: number): string => {
-    const rules = this.host.approval;
-    switch (this.current()?.requestType) {
-      case 'Leave': return index > 0 ? `Chỉ khi nghỉ trên ${rules.leaveManagerMaxDays} ngày` : '';
-      case 'OT': return index > 0 ? `Chỉ khi làm thêm trên ${rules.otManagerMaxHours} giờ` : '';
-      case 'BusinessTrip':
-        return step === 'SuperAdmin' || step === 'Director'
-          ? `Chỉ khi trên ${rules.businessTripDaysThreshold} ngày hoặc trên ${money(rules.businessTripAmountThreshold)}` : '';
-      default: return '';
-    }
-  };
+  private defaultOf(tpl: ApprovalTemplateRuleItem): ApprovalTemplateRuleItem | undefined {
+    return this.defaults().find((t) => t.requestType === tpl.requestType);
+  }
 
   canReset(tpl: ApprovalTemplateRuleItem): boolean {
-    const def = this.host.defaultTemplateSteps[tpl.requestType];
-    return !!def && !this.isFinance(tpl.requestType) && tpl.requestType !== 'ProfileUpdate'
-      && (JSON.stringify(tpl.steps) !== JSON.stringify(def.steps) || [...(tpl.autoCcRoles ?? [])].sort().join() !== [...def.autoCcRoles].sort().join());
+    const def = this.defaultOf(tpl);
+    return !!def && tpl.requestType !== 'ProfileUpdate'
+      && (JSON.stringify(tpl.nodes) !== JSON.stringify(def.nodes) || [...(tpl.autoCcRoles ?? [])].sort().join() !== [...(def.autoCcRoles ?? [])].sort().join());
   }
 
   reset(tpl: ApprovalTemplateRuleItem): void {
-    const def = this.host.defaultTemplateSteps[tpl.requestType];
-    tpl.steps = [...def.steps];
-    tpl.autoCcRoles = [...def.autoCcRoles];
+    const def = structuredClone(this.defaultOf(tpl)!);
+    tpl.nodes = def.nodes;
+    tpl.autoCcRoles = def.autoCcRoles;
     this.changed();
   }
 
   warnings(): string[] {
-    const tpl = this.current();
-    if (!tpl) return [];
+    const nodes = this.current()?.nodes ?? [];
     const out: string[] = [];
-    if (this.isFinance(tpl.requestType)) {
-      const amounts = this.host.approval.financeTiers.map((t) => t.maxAmount ?? null);
-      if (new Set(amounts).size !== amounts.length) out.push('Có hai mốc tiền trùng nhau. Hãy sửa số tiền trước khi lưu.');
-      if (!amounts.includes(null)) out.push(`Đơn trên ${money(Math.max(...amounts.map((a) => a ?? 0)))} chưa có mốc riêng. Hãy để trống số tiền ở mốc cao nhất.`);
-    } else if (tpl.requestType === 'BusinessTrip' && (tpl.steps?.length ?? 0) > 1 && !tpl.steps?.some((s) => s === 'SuperAdmin' || s === 'Director')) {
-      out.push('Luồng này không có bước Giám đốc riêng nên ngưỡng số ngày và chi phí không có tác dụng.');
-    }
+    const empty = nodes.findIndex((n) => n.approvers.length === 0);
+    if (empty >= 0) out.push(`Bước ${empty + 1} chưa có người duyệt. Hãy chọn trước khi lưu.`);
+    if (nodes.some((n) => n.conditions.some((g) => g.some((c) => !c.value)))) out.push('Có điều kiện chưa nhập giá trị. Hãy nhập đủ trước khi lưu.');
+    if (nodes.length > 0 && nodes.every((n) => n.conditions.length > 0)) out.push('Bước nào cũng có điều kiện. Đơn không khớp điều kiện nào sẽ chuyển cho quản trị viên duyệt.');
     return out;
-  }
-
-  // Mốc tiền
-  tiers(): FinanceTierRule[] {
-    return this.host.approval.financeTiers;
-  }
-
-  private sortTiers(selected?: FinanceTierRule): void {
-    const tiers = [...this.host.approval.financeTiers].sort((a, b) => (a.maxAmount ?? Infinity) - (b.maxAmount ?? Infinity));
-    this.host.approval.financeTiers = tiers;
-    this.tierIndex.set(Math.max(0, selected ? tiers.indexOf(selected) : 0));
-    this.changed();
-  }
-
-  tierLabel(i: number): string {
-    const tiers = this.tiers();
-    const from = i > 0 ? tiers[i - 1].maxAmount : null;
-    const to = tiers[i].maxAmount;
-    if (to == null) return from == null ? 'Mọi số tiền' : `Trên ${this.shortMoney(from)}`;
-    return from == null ? `Đến ${this.shortMoney(to)}` : `Trên ${this.shortMoney(from)} đến ${this.shortMoney(to)}`;
-  }
-
-  private shortMoney(value: number): string {
-    return value >= 1e6 && value % 1e5 === 0 ? `${(value / 1e6).toLocaleString('vi-VN')} triệu` : money(value);
-  }
-
-  formatMoney(value: number | null | undefined): string {
-    return value == null ? '' : value.toLocaleString('vi-VN');
-  }
-
-  private readMoney(event: Event): number | null {
-    const input = event.target as HTMLInputElement;
-    const digits = input.value.replace(/\D/g, '');
-    const value = digits ? Number(digits) : null;
-    input.value = this.formatMoney(value);
-    return value;
-  }
-
-  setTierAmount(tier: FinanceTierRule, event: Event): void {
-    tier.maxAmount = this.readMoney(event);
-    this.sortTiers(tier);
-  }
-
-  setTripAmount(event: Event): void {
-    this.host.approval.businessTripAmountThreshold = this.readMoney(event) ?? 0;
-    this.changed();
-  }
-
-  addTier(): void {
-    const highest = Math.max(0, ...this.tiers().map((t) => t.maxAmount ?? 0));
-    const tier: FinanceTierRule = { maxAmount: highest ? highest * 2 : 5_000_000, roles: ['DirectManager', 'CB'] };
-    this.host.approval.financeTiers = [...this.tiers(), tier];
-    this.sortTiers(tier);
-  }
-
-  removeTier(tier: FinanceTierRule): void {
-    this.host.approval.financeTiers = this.tiers().filter((t) => t !== tier);
-    this.sortTiers();
   }
 
   addAutoTrigger(): void {
@@ -526,6 +448,22 @@ export class SettingsApprovalFlowComponent {
     return words ? `${words.join('_')}_${index + 1}` : '';
   }
 
+  /** Bước duyệt đang nhắc tới trường thì đổi theo mã mới của trường. */
+  private renameField(from: string, to: string): void {
+    const tpl = this.current();
+    if (tpl?.nodes && from) tpl.nodes = JSON.parse(JSON.stringify(tpl.nodes).replaceAll(`"extra:${from}"`, `"extra:${to}"`));
+  }
+
+  private forgetField(field: string): void {
+    const tpl = this.current();
+    for (const n of tpl?.nodes ?? []) {
+      n.conditions = n.conditions.map((g) => g.filter((c) => c.field !== field)).filter((g) => g.length > 0);
+      n.hiddenFields = n.hiddenFields.filter((k) => k !== field);
+      n.editableFields = n.editableFields.filter((k) => k !== field);
+    }
+    if (tpl?.ccHiddenFields) tpl.ccHiddenFields = tpl.ccHiddenFields.filter((k) => k !== field);
+  }
+
   addFormField(tpl: { formFields?: ApprovalFormFieldRule[] }): void {
     tpl.formFields = [
       ...(tpl.formFields || []),
@@ -535,7 +473,9 @@ export class SettingsApprovalFlowComponent {
   }
 
   removeFormField(tpl: { formFields?: ApprovalFormFieldRule[] }, index: number): void {
+    const key = tpl.formFields?.[index]?.key;
     tpl.formFields = (tpl.formFields || []).filter((_, i) => i !== index);
+    if (key) this.forgetField(`extra:${key}`);
     this.host.markDirty();
   }
 
@@ -550,7 +490,10 @@ export class SettingsApprovalFlowComponent {
     const field = fields[index];
     fields[index] = { ...field, [prop]: value };
     // Mã trường do hệ thống dùng: sinh từ tên khi mới tạo, trường đã có thì giữ mã cũ để không mất dữ liệu đơn trước
-    if (prop === 'label' && field.key === this.fieldKey(field.label, index)) fields[index].key = this.fieldKey(value, index);
+    if (prop === 'label' && field.key === this.fieldKey(field.label, index)) {
+      fields[index].key = this.fieldKey(value, index);
+      this.renameField(field.key, fields[index].key);
+    }
     tpl.formFields = fields;
     this.host.markDirty();
   }

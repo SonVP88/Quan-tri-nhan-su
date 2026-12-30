@@ -45,7 +45,6 @@ import type { SystemSettingsComponent } from './system-settings.component';
                     <thead class="bg-lark-canvas/60 text-lark-subtext text-[12px]">
                       <tr class="border-b border-lark-border">
                         <th class="py-2.5 px-3">{{ 'LEAVE_TYPES.COL_NAME' | translate }}</th>
-                        <th class="py-2.5 px-3">{{ 'LEAVE_TYPES.COL_CODE' | translate }}</th>
                         <th class="py-2.5 px-3">{{ 'LEAVE_TYPES.COL_MIN_UNIT' | translate }}</th>
                         <th class="py-2.5 px-3">{{ 'LEAVE_TYPES.COL_COUNT_METHOD' | translate }}</th>
                         <th class="py-2.5 px-3">{{ 'LEAVE_TYPES.COL_SCOPE' | translate }}</th>
@@ -59,10 +58,9 @@ import type { SystemSettingsComponent } from './system-settings.component';
                       @for (lt of host.adminLeaveTypes(); track lt.id) {
                         <tr class="hover:bg-lark-canvas/40" [class.opacity-50]="!lt.isActive">
                           <td class="card-title py-2.5 px-3">
-                            <div class="font-medium text-lark-text">{{ lt.nameVi }}</div>
+                            <div class="font-medium text-lark-text lg:min-w-[150px]">{{ lt.nameVi }}</div>
                             @if (languageService.currentLang() === 'en') { <div class="text-[12px] text-lark-muted">{{ lt.nameEn }}</div> }
                           </td>
-                          <td [attr.data-label]="'LEAVE_TYPES.COL_CODE' | translate" class="py-2.5 px-3 font-mono text-[12px] text-lark-primary">{{ lt.code }}</td>
                           <td [attr.data-label]="'LEAVE_TYPES.COL_MIN_UNIT' | translate" class="py-2.5 px-3">{{ minUnitLabel(lt.minUnit) | translate }}</td>
                           <td [attr.data-label]="'LEAVE_TYPES.COL_COUNT_METHOD' | translate" class="py-2.5 px-3 text-[12px]">
                             {{ (lt.countMethod === 'CalendarDays' ? 'LEAVE_TYPES.COUNT_CALENDAR' : 'LEAVE_TYPES.COUNT_WORKING') | translate }}
@@ -109,7 +107,7 @@ import type { SystemSettingsComponent } from './system-settings.component';
                             <button
                               type="button"
                               (click)="openLeaveTypeDrawer(lt)"
-                              class="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-lark-border text-[12px] text-lark-primary hover:bg-lark-light"
+                              class="inline-flex items-center gap-1 px-2.5 py-1 whitespace-nowrap rounded border border-lark-border text-[12px] text-lark-primary hover:bg-lark-light"
                             >
                               <lucide-icon [img]="EditIcon" class="w-3.5 h-3.5"></lucide-icon>
                               {{ 'COMMON.EDIT' | translate }}

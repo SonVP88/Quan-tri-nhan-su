@@ -37,7 +37,7 @@ interface WorkShiftItem {
   imports: [LarkTabsComponent, LarkPageHeaderComponent, SortHeaderComponent, LeaveRolloverComponent, StatusTranslatePipe, VnDatePipe, CommonModule, FormsModule, LucideAngularModule, LarkButtonComponent, LarkBadgeComponent, LarkDrawerComponent, LarkModalComponent],
   template: `
     <div class="space-y-5">
-      <lark-page-header heading="Ca làm việc và quỹ phép" description="Thiết lập ca, văn phòng, nhóm chấm công và quỹ phép của cả công ty"></lark-page-header>
+      <lark-page-header [heading]="canManage() ? 'Ca làm việc và quỹ phép' : 'Ca làm và ngày lễ'" [description]="canManage() ? 'Thiết lập ca, văn phòng, nhóm chấm công và quỹ phép của cả công ty' : 'Xem ca làm, quỹ phép, chính sách phép và lịch nghỉ lễ của công ty'"></lark-page-header>
 
       <div class="bg-lark-surface border border-lark-border rounded-[8px] overflow-hidden">
         <div class="px-5 pt-3 md:pt-0 border-b border-lark-border flex flex-col-reverse md:flex-row gap-y-1 md:items-center justify-between gap-x-4">
@@ -151,7 +151,7 @@ interface WorkShiftItem {
           <div class="px-5 pt-5">
             <div class="p-3 rounded-[6px] bg-lark-canvas border border-lark-border text-[13px] text-lark-subtext">
               Xác thực khuôn mặt được bật/tắt duy nhất tại
-              <strong>Cài đặt &amp; Phân quyền → Chấm công, Lễ &amp; Wi-Fi</strong> và áp dụng cho toàn công ty.
+              <strong>Cài đặt hệ thống → Chấm công, Lễ &amp; Wi-Fi</strong> và áp dụng cho toàn công ty.
             </div>
           </div>
           <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">

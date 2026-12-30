@@ -3,6 +3,8 @@ import { Injectable } from '@angular/core';
 export interface FaceDetectionResult {
   descriptor: number[];
   photoBase64: string;
+  /** Khung khuôn mặt trong ảnh (x, y, rộng, cao) để máy chủ cắt đúng chỗ rồi tự so mặt. */
+  box: number[];
 }
 
 interface Point {
@@ -200,7 +202,8 @@ export class FaceVerificationService {
       .withFaceLandmarks()
       .withFaceDescriptors());
     if (faces.length !== 1) return null;
-    return { descriptor: Array.from(faces[0].descriptor), photoBase64: frame.toDataURL('image/jpeg', 0.85) };
+    const { x, y, width, height } = faces[0].landmarks.align(null, { useDlibAlignment: true });
+    return { descriptor: Array.from(faces[0].descriptor), photoBase64: frame.toDataURL('image/jpeg', 0.9), box: [x, y, width, height] };
   }
 
   /** Độ nét: phương sai của biên cạnh sau khi đưa khuôn mặt về cùng cỡ và cùng độ tương phản. */

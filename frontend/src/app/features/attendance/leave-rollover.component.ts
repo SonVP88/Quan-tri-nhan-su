@@ -45,7 +45,7 @@ import { LarkButtonComponent, LarkDrawerComponent } from '../../shared/lark-ui';
               }
             </li>
             <li>Mở quỹ {{ p.toYear }} cho mọi loại phép. Định mức phép năm có cộng thâm niên.</li>
-            <li>Các mức này sửa ở Cài đặt &amp; Phân quyền → Chấm công, Lễ &amp; Wi-Fi.</li>
+            <li>Các mức này sửa ở Cài đặt hệ thống → Chấm công, Lễ &amp; Wi-Fi.</li>
           </ul>
           <div class="overflow-x-auto border border-lark-border rounded-[8px]">
             <table class="w-full text-left">

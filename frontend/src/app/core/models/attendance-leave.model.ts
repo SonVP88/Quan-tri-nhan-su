@@ -137,6 +137,10 @@ export interface NetworkCheckItem {
   requireFaceMatch: boolean;
   faceMatchThreshold: number;
   hasRegisteredFace: boolean;
+  facePendingReview?: boolean;
+  shiftName?: string | null;
+  shiftStart?: string | null;
+  shiftEnd?: string | null;
 }
 
 export interface AttendanceGroupShiftItem {

@@ -43,7 +43,7 @@ public record ExpenseLineItemDto(
 );
 
 public record CreateApprovalRequestDto(
-    string RequestType, // Leave, OT, LateEarly, AttendanceFix, BusinessTrip, WFH, Payment, Reimbursement, CashAdvance, Recruitment, Resignation, Purchase, General
+    string RequestType, // Leave, OT, LateEarly, AttendanceFix, FaceCheck, BusinessTrip, WFH, Payment, Reimbursement, CashAdvance, Recruitment, Resignation, Purchase, General
     string Title,
     string? Reason,
     // Leave / BusinessTrip / WFH fields
@@ -86,7 +86,15 @@ public record CreateApprovalRequestDto(
     TimeOnly? LeaveEndTime = null,
     bool? ConfirmProfilePayload = null,
     /// <summary>Đơn hoàn ứng: khoản tạm ứng được quyết toán.</summary>
-    int? AdvanceRequestId = null
+    int? AdvanceRequestId = null,
+    /// <summary>Đơn xác minh chấm công: ảnh chụp lúc máy không nhận ra khuôn mặt.</summary>
+    string? PhotoBase64 = null,
+    /// <summary>Gửi lại chính đơn đã bị trả về để sửa.</summary>
+    int? ResubmitRequestId = null,
+    /// <summary>Sửa một đơn đã duyệt: đơn mới duyệt xong sẽ thay đơn này.</summary>
+    int? ModifyOfRequestId = null,
+    /// <summary>Người duyệt do người gửi chọn, theo mã bước.</summary>
+    Dictionary<string, List<int>>? ChosenApprovers = null
 );
 
 public record PreviewApprovalFlowRequest(
@@ -96,7 +104,10 @@ public record PreviewApprovalFlowRequest(
     DateOnly? EndDate = null,
     string? Session = "FullDay",
     decimal? OtHours = null,
-    int? OptionalSecondApproverId = null
+    int? OptionalSecondApproverId = null,
+    string? LeaveTypeCode = null,
+    Dictionary<string, string?>? ExtraFields = null,
+    Dictionary<string, List<int>>? ChosenApprovers = null
 );
 
 public record PreviewApprovalStepDto(
@@ -104,7 +115,8 @@ public record PreviewApprovalStepDto(
     int ApproverId,
     string ApproverName,
     string? AvatarUrl,
-    string StepRole
+    string StepRole,
+    string Mode = "All"
 );
 
 public record PreviewApprovalFlowResponse(
@@ -112,7 +124,8 @@ public record PreviewApprovalFlowResponse(
     IReadOnlyList<PreviewApprovalStepDto> Steps,
     IReadOnlyList<CcUserDto> CcUsers,
     /// <summary>Vì sao đơn đi theo luồng này: ngưỡng nào được áp dụng, bước nào được bỏ qua hoặc gộp.</summary>
-    IReadOnlyList<string>? Notes = null
+    IReadOnlyList<string>? Notes = null,
+    IReadOnlyList<ApproverChoiceDto>? Choices = null
 );
 
 /// <summary>Chạy thử luồng duyệt cho một nhân viên, với cấu hình đang sửa mà chưa lưu.</summary>
@@ -122,7 +135,9 @@ public record SimulateApprovalFlowRequest(
     decimal? TotalAmount = null,
     decimal? Days = null,
     decimal? OtHours = null,
-    ApprovalWorkflowRulesSettings? Rules = null
+    ApprovalWorkflowRulesSettings? Rules = null,
+    string? LeaveTypeCode = null,
+    Dictionary<string, string?>? ExtraFields = null
 );
 
 public record MarkPaidRequest(string? PaymentProofUrl, string? Note);
@@ -144,9 +159,10 @@ public record FinanceSummaryResponse(
     IReadOnlyList<FinanceSummaryItemDto> ByType
 );
 
-public record CcUserDto(int UserId, string FullName, string RoleCode);
+public record CcUserDto(int UserId, string FullName, string RoleCode, int? EmployeeId = null);
 
-public record ApprovalActionRequest(string? Comment, string? ApprovedCheckIn = null, string? ApprovedCheckOut = null, int? ApprovedMinutes = null);
+public record ApprovalActionRequest(string? Comment, string? ApprovedCheckIn = null, string? ApprovedCheckOut = null, int? ApprovedMinutes = null,
+    Dictionary<string, string?>? ExtraFields = null, string? SignatureBase64 = null);
 
 /// <summary>Giờ vào/ra do người duyệt chốt cho đơn sửa công (HH:mm). Để trống nghĩa là giữ mức đang có trên đơn.</summary>
 public record ApprovedAttendanceTimes(string? CheckIn, string? CheckOut, int? Minutes = null);
@@ -172,12 +188,14 @@ public record ProcessRevokeDto(bool Approved, string? Note = null);
 
 public record TransferApprovalStepRequest(int TargetEmployeeId, string? Comment = null);
 
-public record ReturnApprovalStepRequest(int? TargetStepOrder = null, string? Comment = null);
+/// <summary>TargetStepOrder: 0 là trả về người gửi. ResumeHere: bước được trả duyệt xong thì quay thẳng về bước hiện tại.</summary>
+public record ReturnApprovalStepRequest(int? TargetStepOrder = null, string? Comment = null, bool ResumeHere = false);
 
+/// <summary>Position: Before (duyệt trước tôi), With (cùng duyệt với tôi), After (duyệt sau tôi, bước của tôi được duyệt luôn).</summary>
 public record AddApprovalApproverRequest(
-    int TargetEmployeeId,
-    int? AfterStepOrder = null,
-    string? StepRole = null,
+    IReadOnlyList<int> EmployeeIds,
+    string Position = "After",
+    string Mode = "All",
     string? Comment = null);
 
 public record RemoveApprovalApproverRequest(int StepId, string? Comment = null);
@@ -198,7 +216,12 @@ public record ApprovalStepDto(
     string Status,
     string? Comment,
     DateTime? ActionAt,
-    string? ApproverAvatarUrl = null
+    string? ApproverAvatarUrl = null,
+    string Mode = "All",
+    ApprovalStepOptions? Options = null,
+    bool IsAdded = false,
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(Common.SignedPhotoUrlConverter))] string? SignatureUrl = null,
+    DateTime? RevokeAgreedAt = null
 );
 
 public record ApprovalRequestDto(
@@ -232,7 +255,11 @@ public record ApprovalRequestDto(
     DateTime? RevokeRequestedAt = null,
     string? RevokeProcessorNote = null,
     string? RequesterAvatarUrl = null,
-    AdvanceSettlementDto? Advance = null
+    AdvanceSettlementDto? Advance = null,
+    int? ModifyOfRequestId = null,
+    ApprovalRequestActionsDto? Actions = null,
+    /// <summary>Các ô đã ẩn với người đang xem theo cấu hình của bước duyệt.</summary>
+    IReadOnlyList<string>? HiddenFields = null
 );
 
 public record ApprovalCenterResponse(
@@ -243,7 +270,8 @@ public record ApprovalCenterResponse(
     IReadOnlyList<ApprovalRequestDto> WaitingPayment,
     IReadOnlyList<ApprovalRequestDto> PendingRevokes,
     /// <summary>Tạm ứng đã chi mà chưa tất toán: của mình, hoặc của cả công ty với người chi tiền.</summary>
-    IReadOnlyList<ApprovalRequestDto> OpenAdvances
+    IReadOnlyList<ApprovalRequestDto> OpenAdvances,
+    IReadOnlyList<ApprovalRequestDto> CcToMe
 );
 
 public record NotificationDto(

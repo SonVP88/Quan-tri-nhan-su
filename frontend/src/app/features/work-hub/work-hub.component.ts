@@ -53,7 +53,7 @@ import { LarkPageHeaderComponent, LarkStatComponent, LarkFiltersComponent } from
     <div class="space-y-4">
       <app-work-tabs />
       <!-- Header -->
-      <lark-page-header heading="Quản lý công việc" description="Công việc, việc con, dự án và giai đoạn (không gồm đơn làm thêm giờ)">
+      <lark-page-header heading="Công việc" description="Công việc, việc con, dự án và giai đoạn (không gồm đơn làm thêm giờ)">
       @if (activeView() === 'projects' && canManage()) {
         <lark-button variant="primary" (click)="openCreateProject()">
           <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
@@ -73,7 +73,7 @@ import { LarkPageHeaderComponent, LarkStatComponent, LarkFiltersComponent } from
           type="button"
           (click)="activeView.set('kanban')"
           [class]="activeView() === 'kanban' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+          class="shrink-0 inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
         >
           <lucide-icon [img]="KanbanIcon" class="w-3.5 h-3.5"></lucide-icon>
           Bảng
@@ -82,7 +82,7 @@ import { LarkPageHeaderComponent, LarkStatComponent, LarkFiltersComponent } from
           type="button"
           (click)="activeView.set('list')"
           [class]="activeView() === 'list' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+          class="shrink-0 inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
         >
           <lucide-icon [img]="ListIcon" class="w-3.5 h-3.5"></lucide-icon>
           Danh sách
@@ -91,7 +91,7 @@ import { LarkPageHeaderComponent, LarkStatComponent, LarkFiltersComponent } from
           type="button"
           (click)="activeView.set('projects')"
           [class]="activeView() === 'projects' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+          class="shrink-0 inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
         >
           <lucide-icon [img]="FolderIcon" class="w-3.5 h-3.5"></lucide-icon>
           Dự án ({{ projects().length }})
@@ -100,7 +100,7 @@ import { LarkPageHeaderComponent, LarkStatComponent, LarkFiltersComponent } from
           type="button"
           (click)="activeView.set('calendar')"
           [class]="activeView() === 'calendar' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+          class="shrink-0 inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
         >
           Lịch
         </button>
@@ -108,7 +108,7 @@ import { LarkPageHeaderComponent, LarkStatComponent, LarkFiltersComponent } from
           type="button"
           (click)="activeView.set('gantt')"
           [class]="activeView() === 'gantt' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+          class="shrink-0 inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
         >
           Tiến độ
         </button>
@@ -116,7 +116,7 @@ import { LarkPageHeaderComponent, LarkStatComponent, LarkFiltersComponent } from
           type="button"
           (click)="switchToDashboard()"
           [class]="activeView() === 'dashboard' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+          class="shrink-0 inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
         >
           Tổng quan
         </button>
@@ -124,7 +124,7 @@ import { LarkPageHeaderComponent, LarkStatComponent, LarkFiltersComponent } from
           type="button"
           (click)="switchToAutomations()"
           [class]="activeView() === 'automations' ? 'bg-lark-light text-lark-primary font-medium' : 'text-lark-subtext hover:text-lark-text'"
-          class="inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
+          class="shrink-0 inline-flex items-center gap-1.5 px-3 h-[30px] rounded-[5px] text-[13px] transition-colors"
         >
           Tự động hóa
         </button>

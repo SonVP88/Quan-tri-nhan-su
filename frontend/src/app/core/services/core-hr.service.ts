@@ -12,6 +12,7 @@ import {
   EmployeeAssetItem,
   EmployeeListItem,
   FaceRegistrationStatus,
+  FaceReviewItem,
   PagedResult,
   PositionLookup,
   RoleLookup,
@@ -98,11 +99,17 @@ export class CoreHrService {
     return this.http.delete<ApiResponse<unknown>>(`${this.baseUrl}/employees/${id}`);
   }
 
-  registerFace(id: number, photoBase64: string, faceDescriptors: number[][]): Observable<ApiResponse<Employee360>> {
-    return this.http.post<ApiResponse<Employee360>>(`${this.baseUrl}/employees/${id}/register-face`, {
-      photoBase64,
-      faceDescriptors
-    });
+  /** Thứ tự ảnh: nhìn thẳng, quay trái, quay phải. */
+  registerFace(id: number, shots: { photoBase64: string; box: number[] }[]): Observable<ApiResponse<Employee360>> {
+    return this.http.post<ApiResponse<Employee360>>(`${this.baseUrl}/employees/${id}/register-face`, { shots });
+  }
+
+  getFaceReviews(): Observable<ApiResponse<FaceReviewItem[]>> {
+    return this.http.get<ApiResponse<FaceReviewItem[]>>(`${this.baseUrl}/employees/face-reviews`);
+  }
+
+  reviewFace(item: FaceReviewItem, approve: boolean, note?: string): Observable<ApiResponse<unknown>> {
+    return this.http.post<ApiResponse<unknown>>(`${this.baseUrl}/employees/${item.employeeId}/face-review`, { approve, photoUrl: item.photoUrl, note });
   }
 
   updateChecklist(id: number, onboardingChecklistJson: string): Observable<ApiResponse<Employee360>> {

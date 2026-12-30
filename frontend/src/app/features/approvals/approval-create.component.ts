@@ -1,3 +1,4 @@
+import { PeopleSelectComponent } from '../../shared/components/people-select/people-select.component';
 import { ApprovalFlowComponent } from '../../shared/components/approval-flow/approval-flow.component';
 import { CommonModule } from '@angular/common';
 import { Component, computed, inject, signal, Input } from '@angular/core';
@@ -29,12 +30,13 @@ import {
 } from 'lucide-angular';
 import { ApprovalService } from '../../core/services/approval.service';
 import { ApprovalFormFieldRule } from '../../core/services/admin-settings.service';
+import { AuthService } from '../../core/services/auth.service';
 import { ToastService } from '../../core/services/toast.service';
 import { LarkButtonComponent, LarkDrawerComponent, LarkModalComponent } from '../../shared/lark-ui';
 import { StatusTranslatePipe } from '../../shared/pipes/status-translate.pipe';
 import { ApprovalRequestItem, ExpenseLineItem } from '../../core/models/approval.model';
 import type { ApprovalsComponent } from './approvals.component';
-import { ApprovalTemplate } from './approvals.shared';
+import { ApprovalTemplate, REQUEST_TYPE_LABELS } from './approvals.shared';
 
 /** Phê duyệt: chọn mẫu đơn và biểu mẫu tạo đơn. Phần dùng chung với các phần khác nằm ở màn cha (`host`). */
 @Component({
@@ -42,6 +44,7 @@ import { ApprovalTemplate } from './approvals.shared';
   standalone: true,
   imports: [
     ApprovalFlowComponent,
+    PeopleSelectComponent,
     StatusTranslatePipe,
     CommonModule,
     FormsModule,
@@ -110,15 +113,12 @@ import { ApprovalTemplate } from './approvals.shared';
     <!-- Dynamic Form Drawer (640px for Finance/Purchase/BusinessTrip, 520px otherwise) -->
     <lark-drawer
       [open]="host.showCreateDrawer()"
-      [title]="'Tạo đơn: ' + host.typeLabel(host.form.requestType)"
-      subtitle="Điền thông tin chi tiết để gửi phê duyệt"
+      [title]="(host.form.modifyOfRequestId ? 'Sửa đơn đã duyệt: ' : host.form.resubmitRequestId ? 'Sửa và gửi lại: ' : 'Tạo đơn: ') + host.typeLabel(host.form.requestType)"
+      [subtitle]="host.form.modifyOfRequestId ? 'Đơn sửa được duyệt lại từ đầu; duyệt xong sẽ thay đơn cũ. Mỗi đơn chỉ sửa được một lần.' : 'Điền thông tin chi tiết để gửi phê duyệt'"
       [size]="isWideDrawer() ? '640px' : '520px'"
       (closed)="host.showCreateDrawer.set(false)"
     >
       <div class="space-y-4 text-[13px]">
-        @if (host.modalError()) {
-          <div class="p-3 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">{{ host.modalError() }}</div>
-        }
 
         @if (host.form.requestType === 'Leave' && annualBalance()) {
           <div class="p-3 rounded-[6px] bg-lark-infoBg text-lark-primary flex items-center gap-2 text-[13px]">
@@ -153,6 +153,7 @@ import { ApprovalTemplate } from './approvals.shared';
                 <select
                   [(ngModel)]="host.form.leaveTypeCode"
                   (ngModelChange)="onAvailableLeaveTypeChange($event)"
+                  [disabled]="!!host.form.modifyOfRequestId"
                   class="w-full px-3 border border-lark-border bg-white rounded-[6px] h-[36px]"
                 >
                   @for (lt of host.availableLeaveTypes(); track lt.code) {
@@ -554,7 +555,7 @@ import { ApprovalTemplate } from './approvals.shared';
         }
 
         <div>
-          <label class="block font-medium mb-1">Lý do / Ghi chú chi tiết</label>
+          <label class="block font-medium mb-1">Lý do</label>
           <textarea [(ngModel)]="host.form.reason" rows="2" placeholder="Nhập lý do chi tiết..." class="w-full p-2.5 border border-lark-border rounded-[6px]"></textarea>
         </div>
 
@@ -632,7 +633,7 @@ import { ApprovalTemplate } from './approvals.shared';
         <!-- Drag & Drop Attachments -->
         <div class="space-y-2">
           <div class="flex items-center justify-between gap-2">
-            <label class="block font-medium">Đính kèm chứng từ / Hóa đơn (PDF, Ảnh, Excel, Word ≤ 10MB)</label>
+            <label class="block font-medium">Tệp đính kèm (PDF, ảnh, Excel, Word, tối đa 10 MB)</label>
             @if (host.form.requestType === 'Leave' && host.calculatedLeaveDuration()?.requireDocument) {
               <span class="text-[12px] font-semibold text-lark-danger">
                 * {{ 'SMART_LEAVE.DOC_REQUIRED_BADGE' | translate }}
@@ -671,6 +672,12 @@ import { ApprovalTemplate } from './approvals.shared';
             Đơn này sẽ được duyệt như sau
           </div>
           @if (host.previewFlow(); as flow) {
+            @for (choice of flow.choices ?? []; track choice.nodeId) {
+              <div data-testid="approver-choice" class="space-y-1.5 pb-1">
+                <span class="block text-[13px] font-medium text-lark-text">Chọn người duyệt cho bước {{ choice.stepNumber }} *</span>
+                <app-people-select [options]="approverOptions()" [ngModel]="host.form.chosenApprovers[choice.nodeId]" (ngModelChange)="chooseApprovers(choice.nodeId, $event)" />
+              </div>
+            }
             <app-approval-flow class="pt-1" requesterName="Bạn" [steps]="flow.steps" [ccNames]="ccNames(flow.ccUsers)" [notes]="flow.notes" data-testid="create-flow"></app-approval-flow>
           } @else {
             <div class="text-[12px] text-lark-muted">Đang tính toán luồng duyệt...</div>
@@ -678,9 +685,13 @@ import { ApprovalTemplate } from './approvals.shared';
         </div>
       </div>
 
-      <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
+      <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex flex-wrap items-center justify-end gap-2">
+        @if (host.modalError()) {
+          <div role="alert" class="basis-full p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger text-[13px]">{{ host.modalError() }}</div>
+        }
+        @if (missing(); as text) { <span data-testid="missing" class="basis-full sm:basis-0 sm:flex-1 text-[12px] text-lark-subtext">{{ text }}</span> }
         <lark-button variant="secondary" (click)="host.showCreateDrawer.set(false)">Hủy</lark-button>
-        <lark-button variant="primary" [loading]="saving()" [disabled]="saving() || !canSubmitRequest()" (click)="submitRequest()">
+        <lark-button variant="primary" [loading]="saving()" [disabled]="saving() || !!missing()" (click)="submitRequest()">
           <lucide-icon [img]="SendIcon" class="w-4 h-4"></lucide-icon>
           Gửi phê duyệt
         </lark-button>
@@ -696,6 +707,7 @@ export class ApprovalCreateComponent {
   }
 
   private readonly approvalService = inject(ApprovalService);
+  private readonly auth = inject(AuthService);
   private readonly toastService = inject(ToastService);
   private readonly translate = inject(TranslateService);
   readonly PlusIcon = Plus;
@@ -708,19 +720,19 @@ export class ApprovalCreateComponent {
   readonly XIcon = X;
 
   readonly templates: ApprovalTemplate[] = [
-    { type: 'Leave', category: 'Attendance', title: 'Xin nghỉ phép', desc: 'Nghỉ phép năm, nghỉ ốm, nghỉ không lương', icon: CalendarPlus, iconBg: 'bg-blue-50', iconColor: 'text-blue-600' },
-    { type: 'OT', category: 'Attendance', title: 'Đăng ký tăng ca', desc: 'Đăng ký làm thêm giờ ngày thường/cuối tuần', icon: Timer, iconBg: 'bg-indigo-50', iconColor: 'text-indigo-600' },
-    { type: 'LateEarly', category: 'Attendance', title: 'Đi muộn / Về sớm', desc: 'Xin phép đến muộn hoặc về sớm trong ngày', icon: Clock, iconBg: 'bg-amber-50', iconColor: 'text-amber-600' },
-    { type: 'AttendanceFix', category: 'Attendance', title: 'Giải trình chấm công', desc: 'Bổ sung hoặc xin sửa giờ vào/ra khi quên chấm công, đi muộn', icon: FileCheck2, iconBg: 'bg-sky-50', iconColor: 'text-sky-600' },
-    { type: 'WFH', category: 'Attendance', title: 'Làm việc từ xa', desc: 'Đăng ký làm việc tại nhà theo ngày', icon: Home, iconBg: 'bg-teal-50', iconColor: 'text-teal-600' },
-    { type: 'BusinessTrip', category: 'Attendance', title: 'Đăng ký công tác', desc: 'Lịch trình công tác & dự trù kinh phí', icon: Plane, iconBg: 'bg-cyan-50', iconColor: 'text-cyan-600' },
-    { type: 'Payment', category: 'Finance', title: 'Đề nghị thanh toán', desc: 'Thanh toán hóa đơn nhà cung cấp / đối tác', icon: CreditCard, iconBg: 'bg-emerald-50', iconColor: 'text-emerald-600' },
-    { type: 'Reimbursement', category: 'Finance', title: 'Đề nghị hoàn ứng', desc: 'Hoàn ứng chi phí công tác, tiếp khách theo bảng kê', icon: Receipt, iconBg: 'bg-green-50', iconColor: 'text-green-600' },
-    { type: 'CashAdvance', category: 'Finance', title: 'Đề nghị tạm ứng', desc: 'Tạm ứng tiền triển khai công việc / sự kiện', icon: Banknote, iconBg: 'bg-lime-50', iconColor: 'text-lime-700' },
-    { type: 'Recruitment', category: 'HR', title: 'Đề xuất tuyển dụng', desc: 'Đề nghị mở vị trí tuyển dụng nhân sự mới', icon: UserPlus, iconBg: 'bg-purple-50', iconColor: 'text-purple-600' },
-    { type: 'Resignation', category: 'HR', title: 'Đơn xin nghỉ việc', desc: 'Thông báo nghỉ việc & bàn giao công việc', icon: UserMinus, iconBg: 'bg-rose-50', iconColor: 'text-rose-600' },
-    { type: 'Purchase', category: 'Admin', title: 'Đề xuất mua sắm', desc: 'Mua sắm thiết bị IT, văn phòng phẩm', icon: ShoppingCart, iconBg: 'bg-orange-50', iconColor: 'text-orange-600' },
-    { type: 'General', category: 'Admin', title: 'Phê duyệt chung', desc: 'Các đề xuất hành chính / phê duyệt khác', icon: Briefcase, iconBg: 'bg-slate-100', iconColor: 'text-slate-600' }
+    { type: 'Leave', category: 'Attendance', title: REQUEST_TYPE_LABELS['Leave'], desc: 'Nghỉ phép năm, nghỉ ốm, nghỉ không lương', icon: CalendarPlus, iconBg: 'bg-blue-50', iconColor: 'text-blue-600' },
+    { type: 'OT', category: 'Attendance', title: REQUEST_TYPE_LABELS['OT'], desc: 'Đăng ký làm thêm giờ ngày thường/cuối tuần', icon: Timer, iconBg: 'bg-indigo-50', iconColor: 'text-indigo-600' },
+    { type: 'LateEarly', category: 'Attendance', title: REQUEST_TYPE_LABELS['LateEarly'], desc: 'Xin phép đến muộn hoặc về sớm trong ngày', icon: Clock, iconBg: 'bg-amber-50', iconColor: 'text-amber-600' },
+    { type: 'AttendanceFix', category: 'Attendance', title: REQUEST_TYPE_LABELS['AttendanceFix'], desc: 'Bổ sung hoặc xin sửa giờ vào/ra khi quên chấm công, đi muộn', icon: FileCheck2, iconBg: 'bg-sky-50', iconColor: 'text-sky-600' },
+    { type: 'WFH', category: 'Attendance', title: REQUEST_TYPE_LABELS['WFH'], desc: 'Đăng ký làm việc tại nhà theo ngày', icon: Home, iconBg: 'bg-teal-50', iconColor: 'text-teal-600' },
+    { type: 'BusinessTrip', category: 'Attendance', title: REQUEST_TYPE_LABELS['BusinessTrip'], desc: 'Lịch trình công tác & dự trù kinh phí', icon: Plane, iconBg: 'bg-cyan-50', iconColor: 'text-cyan-600' },
+    { type: 'Payment', category: 'Finance', title: REQUEST_TYPE_LABELS['Payment'], desc: 'Thanh toán hóa đơn nhà cung cấp / đối tác', icon: CreditCard, iconBg: 'bg-emerald-50', iconColor: 'text-emerald-600' },
+    { type: 'Reimbursement', category: 'Finance', title: REQUEST_TYPE_LABELS['Reimbursement'], desc: 'Hoàn ứng chi phí công tác, tiếp khách theo bảng kê', icon: Receipt, iconBg: 'bg-green-50', iconColor: 'text-green-600' },
+    { type: 'CashAdvance', category: 'Finance', title: REQUEST_TYPE_LABELS['CashAdvance'], desc: 'Tạm ứng tiền triển khai công việc / sự kiện', icon: Banknote, iconBg: 'bg-lime-50', iconColor: 'text-lime-700' },
+    { type: 'Recruitment', category: 'HR', title: REQUEST_TYPE_LABELS['Recruitment'], desc: 'Đề nghị mở vị trí tuyển dụng nhân sự mới', icon: UserPlus, iconBg: 'bg-purple-50', iconColor: 'text-purple-600' },
+    { type: 'Resignation', category: 'HR', title: REQUEST_TYPE_LABELS['Resignation'], desc: 'Thông báo nghỉ việc & bàn giao công việc', icon: UserMinus, iconBg: 'bg-rose-50', iconColor: 'text-rose-600' },
+    { type: 'Purchase', category: 'Admin', title: REQUEST_TYPE_LABELS['Purchase'], desc: 'Mua sắm thiết bị IT, văn phòng phẩm', icon: ShoppingCart, iconBg: 'bg-orange-50', iconColor: 'text-orange-600' },
+    { type: 'General', category: 'Admin', title: REQUEST_TYPE_LABELS['General'], desc: 'Các đề xuất hành chính / phê duyệt khác', icon: Briefcase, iconBg: 'bg-slate-100', iconColor: 'text-slate-600' }
   ];
   readonly saving = signal(false);
   readonly uploading = signal(false);
@@ -735,7 +747,7 @@ export class ApprovalCreateComponent {
 
   readonly filteredTemplateGroups = computed(() => {
     const q = this.host.templateSearch.trim().toLowerCase();
-    const disabled = this.host.disabledTemplateTypes();
+    const allowed = new Set(this.host.templates().filter((t) => t.canSubmit).map((t) => t.requestType));
     const groups: { category: string; label: string; items: ApprovalTemplate[] }[] = [
       { category: 'Attendance', label: 'Chấm công & Nghỉ phép', items: [] },
       { category: 'Finance', label: 'Tài chính & Thanh toán', items: [] },
@@ -743,7 +755,7 @@ export class ApprovalCreateComponent {
       { category: 'Admin', label: 'Hành chính & Mua sắm', items: [] }
     ];
     for (const tpl of this.templates) {
-      if (disabled.has(tpl.type)) continue;
+      if (!allowed.has(tpl.type)) continue;
       if (q && !tpl.title.toLowerCase().includes(q) && !tpl.desc.toLowerCase().includes(q)) continue;
       groups.find((g) => g.category === tpl.category)?.items.push(tpl);
     }
@@ -755,12 +767,13 @@ export class ApprovalCreateComponent {
   );
 
   getCustomFormFields(): ApprovalFormFieldRule[] {
-    return this.host.approvalTemplateRules()
+    return this.host.templates()
       .find((tpl) => tpl.requestType === this.host.form.requestType)?.formFields ?? [];
   }
 
   setExtraField(key: string, value: string): void {
-    this.host.form.extraFields = { ...this.host.form.extraFields, [key]: value };
+    this.host.form.extraFields = { ...this.host.form.extraFields, [key]: value === null || value === undefined ? '' : String(value) };
+    this.host.refreshPreviewFlow();
   }
 
   formatShortDate(isoDate: string): string {
@@ -827,32 +840,40 @@ export class ApprovalCreateComponent {
     this.host.form.items = [...this.host.form.items, { description: '', quantity: 1, unitPrice: 0, amount: 0 }];
   }
 
-  canSubmitRequest(): boolean {
-    if (this.host.form.requestType === 'Leave') {
+  readonly approverOptions = computed(() => {
+    const me = this.auth.currentUser()?.employeeId;
+    return this.host.candidateOptions().filter((o) => o.id !== me);
+  });
+
+  chooseApprovers(nodeId: string, ids: number[]): void {
+    this.host.form.chosenApprovers = { ...this.host.form.chosenApprovers, [nodeId]: ids };
+    this.host.refreshPreviewFlow();
+  }
+
+  /** Điều còn thiếu để gửi được đơn, hiện ngay cạnh nút gửi; trống là gửi được. */
+  missing(): string {
+    const f = this.host.form;
+    if (!f.title.trim()) return 'Hãy nhập tiêu đề đơn.';
+    if (f.requestType === 'Leave') {
       const ctx = this.host.attendanceLeaveContext();
-      if (ctx && (ctx.blockReason || ctx.allowedSessions.length === 0)) {
-        return false;
-      }
-      const dur = this.host.calculatedLeaveDuration();
-      if (dur?.requireDocument && this.host.form.attachments.length === 0) {
-        return false;
-      }
+      if (!f.modifyOfRequestId && ctx && (ctx.blockReason || ctx.allowedSessions.length === 0)) return 'Ngày này không xin nghỉ được, hãy chọn ngày khác.';
+      if (f.totalDays <= 0) return 'Khoảng thời gian này không có ngày làm việc nào.';
       const slt = this.selectedAvailableLeaveType();
-      if (slt?.deductsLeaveBalance && slt.availableDays !== null && slt.availableDays !== undefined && this.host.form.totalDays > slt.availableDays) {
-        return false;
-      }
-      if (this.host.form.totalDays <= 0) return false;
+      if (!f.modifyOfRequestId && slt?.deductsLeaveBalance && slt.availableDays !== null && slt.availableDays !== undefined && f.totalDays > slt.availableDays)
+        return `Chỉ còn ${slt.availableDays} ngày phép.`;
+      if (this.host.calculatedLeaveDuration()?.requireDocument && f.attachments.length === 0) return 'Loại nghỉ này cần đính kèm giấy tờ.';
     }
-    if (this.host.form.requestType === 'Payment' || this.host.form.requestType === 'CashAdvance') {
-      if (!(this.host.form.totalAmount > 0)) return false;
-      if (this.host.form.requestType === 'CashAdvance' && !(this.host.form.expectedDate >= this.todayText)) return false;
+    if ((f.requestType === 'Payment' || f.requestType === 'CashAdvance') && !(f.totalAmount > 0)) return 'Hãy nhập số tiền.';
+    if (f.requestType === 'CashAdvance' && !(f.expectedDate >= this.todayText)) return 'Hãy chọn hạn hoàn ứng từ hôm nay trở đi.';
+    if (f.requestType === 'Reimbursement') {
+      const hasItem = f.items.some((i) => Number(i.amount) > 0);
+      if (!hasItem && !f.advanceRequestId) return 'Hãy nhập ít nhất một khoản chi.';
+      if (hasItem && f.attachments.length === 0) return 'Hãy đính kèm chứng từ chi phí.';
     }
-    if (this.host.form.requestType === 'Reimbursement') {
-      const hasValidItem = this.host.form.items.some((i) => Number(i.amount) > 0);
-      if (!hasValidItem && this.host.form.advanceRequestId) return true;
-      if (!hasValidItem || this.host.form.attachments.length === 0) return false;
-    }
-    return true;
+    const field = this.getCustomFormFields().find((x) => x.required && !f.extraFields[x.key]);
+    if (field) return `Hãy nhập "${field.label}".`;
+    const choice = (this.host.previewFlow()?.choices ?? []).find((c) => !f.chosenApprovers[c.nodeId]?.length);
+    return choice ? `Hãy chọn người duyệt cho bước ${choice.stepNumber}.` : '';
   }
 
   removeExpenseRow(index: number): void {

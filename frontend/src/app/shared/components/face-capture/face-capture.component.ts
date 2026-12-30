@@ -7,10 +7,14 @@ type Step = 'align' | 'left' | 'right' | 'eyes' | 'mouth' | 'hold' | 'done';
 type Action = 'left' | 'right' | 'mouth';
 const ACTIONS: Action[] = ['left', 'right', 'mouth'];
 
-export interface FaceCapture {
+export interface FaceShot {
   photoBase64: string;
-  /** Góc nhìn thẳng trước; khi đăng ký có thêm quay trái và quay phải. */
-  descriptors: number[][];
+  box: number[];
+}
+
+export interface FaceCapture extends FaceShot {
+  /** Khi đăng ký: ảnh quay trái và quay phải. */
+  turned: FaceShot[];
 }
 
 function cameraMessage(error: unknown): string {
@@ -44,6 +48,8 @@ const EYES_OPEN = 0.8;
 /** Khi chấm công: thời gian để làm động tác, và số lần sai liên tiếp thì dừng. */
 const ACTION_MS = 6000;
 const MAX_FAILS = 3;
+/** Quét lâu mà chưa được thì mời gửi quản lý, để người đang băng mặt hoặc máy ảnh kém không bị kẹt. */
+const STUCK_MS = 30000;
 
 /**
  * Khung máy ảnh dùng chung cho đăng ký khuôn mặt và chấm công, tự chụp khi đủ điều kiện.
@@ -106,8 +112,14 @@ const MAX_FAILS = 3;
           <lark-button variant="secondary" (click)="restart()">Chụp lại</lark-button>
           <lark-button variant="primary" (click)="send()">Lưu ảnh này</lark-button>
         </div>
-      } @else if (step() !== 'done' && !cameraError()) {
+      } @else if (step() !== 'done' && !cameraError() && !managerOnly) {
         <p class="text-center text-[12px] text-lark-subtext">Ảnh tự chụp, không cần bấm nút.</p>
+      }
+      @if (canAskManager()) {
+        <div data-testid="face-ask-manager" class="p-3 rounded-[8px] bg-lark-canvas text-center space-y-2">
+          <p class="text-lark-subtext">Ảnh và giờ hiện tại được gửi cho quản lý. Công chỉ được tính sau khi quản lý xác minh.</p>
+          <lark-button variant="secondary" [loading]="asking" [disabled]="asking" (click)="askManager()">Chụp và gửi quản lý xác minh</lark-button>
+        </div>
       }
       @if (mode === 'register') {
         <ol class="flex flex-wrap justify-center gap-2 text-[12px]">
@@ -129,7 +141,14 @@ export class FaceCaptureComponent implements OnInit, AfterViewInit, OnDestroy {
   @Input() challenge = true;
   /** Lỗi từ máy chủ sau khi gửi ảnh. */
   @Input() error: string | null = null;
+  /** Chưa so mặt được (ảnh gốc chờ duyệt): chỉ mở máy ảnh để chụp gửi quản lý. */
+  @Input() managerOnly = false;
+  /** Máy chủ đã từ chối nhiều lần: hiện nút gửi quản lý. */
+  @Input() offerManager = false;
+  /** Đang gửi ảnh cho quản lý. */
+  @Input() asking = false;
   @Output() captured = new EventEmitter<FaceCapture>();
+  @Output() managerPhoto = new EventEmitter<string>();
   @Output() retry = new EventEmitter<void>();
 
   @ViewChild('video') private videoRef!: ElementRef<HTMLVideoElement>;
@@ -160,6 +179,7 @@ export class FaceCaptureComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly hint = computed(() => {
     if (this.cameraError()) return '';
     if (this.needsTap()) return 'Chạm vào khung hình để bật máy ảnh.';
+    if (this.managerOnly && this.cameraReady()) return 'Nhìn thẳng vào máy ảnh rồi bấm gửi.';
     if (this.loading()) return this.cameraReady() ? 'Đang chuẩn bị nhận diện khuôn mặt…' : 'Đang mở máy ảnh…';
     switch (this.step()) {
       case 'align': return 'Nhìn thẳng, để lộ rõ cả khuôn mặt.';
@@ -172,6 +192,22 @@ export class FaceCaptureComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   });
 
+  private readonly stuck = signal(false);
+  private stuckTimer = 0;
+
+  canAskManager(): boolean {
+    return this.mode === 'verify' && this.cameraReady() && (this.managerOnly || this.offerManager || this.stuck());
+  }
+
+  askManager(): void {
+    if (this.asking) return;
+    this.run++;
+    const frame = this.faces.snapshot(this.videoRef.nativeElement);
+    const photo = frame.toDataURL('image/jpeg', 0.9);
+    frame.width = frame.height = 0;
+    this.managerPhoto.emit(photo);
+  }
+
   private stream: MediaStream | null = null;
   private fullscreenCount = 0;
   /** Đổi giá trị để dừng vòng quét cũ khi chụp lại hoặc đóng khung. */
@@ -182,7 +218,7 @@ export class FaceCaptureComponent implements OnInit, AfterViewInit, OnDestroy {
   private stepStartedAt = 0;
   /** Mắt và miệng lúc nhìn thẳng bình thường. */
   private rest: FaceMeasure | null = null;
-  private turned: number[][] = [];
+  private turned: FaceShot[] = [];
   private shots: number[][] = [];
 
   ngOnInit(): void {
@@ -212,6 +248,7 @@ export class FaceCaptureComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.run = -1;
+    clearTimeout(this.stuckTimer);
     this.stopCamera();
   }
 
@@ -273,7 +310,7 @@ export class FaceCaptureComponent implements OnInit, AfterViewInit, OnDestroy {
     this.fails = Math.min(this.fails, 1);
     this.goTo('align');
     // Tải bộ nhận diện cùng lúc với mở máy ảnh cho nhanh; lỗi tải được báo ở bước chờ bên dưới.
-    this.faces.ensureModelsLoaded().catch(() => undefined);
+    if (!this.managerOnly) this.faces.ensureModelsLoaded().catch(() => undefined);
     try {
       if (!navigator.mediaDevices) {
         this.cameraError.set('Trình duyệt này không mở được máy ảnh. Hãy vào bằng địa chỉ https và mở bằng Chrome hoặc Safari.');
@@ -294,7 +331,13 @@ export class FaceCaptureComponent implements OnInit, AfterViewInit, OnDestroy {
         });
       }
       await this.resume();
-      if (run === this.run) this.cameraReady.set(true);
+      if (run !== this.run) return;
+      this.cameraReady.set(true);
+      if (this.managerOnly) {
+        this.loading.set(false);
+        return;
+      }
+      this.stuckTimer ||= window.setTimeout(() => this.stuck.set(true), STUCK_MS);
     } catch (e) {
       if (run === this.run) this.cameraError.set(cameraMessage(e));
       return;
@@ -365,7 +408,7 @@ export class FaceCaptureComponent implements OnInit, AfterViewInit, OnDestroy {
         if (!(await this.isUncovered(frame, face, run, MAX_INSTABILITY_TURNED))) return;
         const angle = await this.faces.extract(frame);
         if (run !== this.run || !angle) return;
-        this.turned.push(angle.descriptor);
+        this.turned.push({ photoBase64: angle.photoBase64, box: angle.box });
         this.next();
         return;
       }
@@ -408,10 +451,8 @@ export class FaceCaptureComponent implements OnInit, AfterViewInit, OnDestroy {
         // Khi chấm công, ảnh trước động tác đã là một ảnh nên chỉ cần thêm một ảnh sau động tác.
         const count = this.mode === 'verify' ? 2 : SHOTS;
         if (this.shots.length < count) return;
-        const front = result.descriptor.map((_, i) => this.shots.reduce((sum, s) => sum + s[i], 0) / count);
-        const descriptors = [front, ...this.turned];
+        const capture = { photoBase64: result.photoBase64, box: result.box, turned: this.turned };
         this.goTo('done');
-        const capture = { photoBase64: result.photoBase64, descriptors };
         if (this.mode === 'register') {
           this.review.set(capture);
           this.showWhole();
@@ -438,6 +479,7 @@ export class FaceCaptureComponent implements OnInit, AfterViewInit, OnDestroy {
   private failAction(reason: string): void {
     if (++this.fails >= MAX_FAILS) {
       this.run++;
+      this.stuck.set(true);
       this.cameraError.set('Chưa xác nhận được người thật trước máy ảnh. Ảnh chụp và video không dùng được để chấm công.');
       return;
     }

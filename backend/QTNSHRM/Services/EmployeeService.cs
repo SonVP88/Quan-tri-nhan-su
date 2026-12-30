@@ -28,10 +28,13 @@ public interface IEmployeeService
     Task<Employee360Dto> CreateAsync(CreateEmployeeRequest request, CancellationToken cancellationToken = default);
     Task<Employee360Dto> UpdateAsync(int id, UpdateEmployeeRequest request, CancellationToken cancellationToken = default);
     Task DeleteAsync(int id, CancellationToken cancellationToken = default);
+    /// <summary>Nhân viên tự chụp thì ảnh phải chờ Nhân sự duyệt; Nhân sự chụp cho người khác thì dùng được ngay.</summary>
     Task<Employee360Dto> RegisterFaceAsync(int id, RegisterFaceRequest request, CancellationToken cancellationToken = default);
     /// <summary>Đổi ảnh đại diện; không có tệp thì gỡ ảnh. Trả về đường dẫn ảnh mới.</summary>
     Task<string?> SetAvatarAsync(int id, IFormFile? file, CancellationToken cancellationToken = default);
     Task<FaceRegistrationStatusDto> GetMyFaceStatusAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<FaceReviewItemDto>> GetFaceReviewsAsync(CancellationToken cancellationToken = default);
+    Task ReviewFaceAsync(int id, ReviewFaceRequest request, CancellationToken cancellationToken = default);
     Task<Employee360Dto> UpdateChecklistAsync(int id, UpdateChecklistRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<EmployeeAssetDto>> GetAssetsAsync(int employeeId, CancellationToken cancellationToken = default);
     Task<EmployeeAssetDto> CreateAssetAsync(int employeeId, UpsertEmployeeAssetRequest request, CancellationToken cancellationToken = default);
@@ -48,6 +51,7 @@ public class EmployeeService : IEmployeeService
     private readonly ISystemSettingService? _settingService;
     private readonly IChatService? _chatService;
     private readonly IOnboardingOkrService? _onboarding;
+    private readonly IFaceRecognizer? _faces;
 
     public EmployeeService(
         QTNSHRMDbContext dbContext,
@@ -56,7 +60,8 @@ public class EmployeeService : IEmployeeService
         IEmailService? emailService = null,
         ISystemSettingService? settingService = null,
         IChatService? chatService = null,
-        IOnboardingOkrService? onboarding = null)
+        IOnboardingOkrService? onboarding = null,
+        IFaceRecognizer? faces = null)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
@@ -65,6 +70,7 @@ public class EmployeeService : IEmployeeService
         _settingService = settingService;
         _chatService = chatService;
         _onboarding = onboarding;
+        _faces = faces;
     }
 
     public async Task<PagedResult<EmployeeListDto>> GetPagedAsync(
@@ -264,6 +270,7 @@ public class EmployeeService : IEmployeeService
             employee.OnboardingChecklistJson,
             employee.FacePhotoUrl,
             FaceTemplates.IsRegistered(employee.FaceDescriptorJson),
+            employee.FacePendingDescriptorJson is not null,
             hideSensitive ? null : employee.TaxCode,
             employee.SocialInsuranceNo,
             employee.DependentCount,
@@ -743,9 +750,11 @@ public class EmployeeService : IEmployeeService
         if (!isPrivileged && _currentUser.EmployeeId != id)
             throw new ForbiddenException("Bạn chỉ có thể đăng ký khuôn mặt cho chính mình.");
 
-        var angles = request.FaceDescriptors;
-        if (angles is null || angles.Length < FaceTemplates.RequiredAngles || !angles.All(FaceTemplates.IsValid) || string.IsNullOrWhiteSpace(request.PhotoBase64))
+        if (request.Shots is not { Length: FaceTemplates.RequiredAngles })
             throw new AppException("Cần chụp đủ các góc nhìn thẳng, quay trái và quay phải. Vui lòng chụp lại.");
+        var faces = _faces ?? throw new InvalidOperationException("Chưa cấu hình bộ nhận diện khuôn mặt.");
+        var photos = request.Shots.Select(s => FacePhotos.Decode(s.PhotoBase64)).ToArray();
+        var angles = photos.Select((photo, i) => faces.Describe(photo, request.Shots[i].Box)).ToArray();
         if (angles.Skip(1).Any(a => FaceTemplates.Distance(angles[0], a) > FaceTemplates.SamePersonDistance))
             throw new AppException("Các góc chụp không khớp là cùng một người. Vui lòng chụp lại.");
 
@@ -763,23 +772,88 @@ public class EmployeeService : IEmployeeService
                 ? $"Khuôn mặt này trùng với {duplicate.FullName} ({duplicate.EmployeeCode})."
                 : "Khuôn mặt này trùng với một nhân viên khác. Vui lòng liên hệ bộ phận Nhân sự.");
 
-        if (_env is not null)
-        {
-            var raw = request.PhotoBase64.Contains(',') ? request.PhotoBase64.Split(',')[1] : request.PhotoBase64;
-            var bytes = Convert.FromBase64String(raw);
-            var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
-            var dir = Path.Combine(webRoot, "uploads", "faces");
-            Directory.CreateDirectory(dir);
-            var fileName = $"face_{id}_{DateTime.UtcNow:yyyyMMddHHmmss}.jpg";
-            await File.WriteAllBytesAsync(Path.Combine(dir, fileName), bytes, cancellationToken);
-            employee.FacePhotoUrl = $"/uploads/faces/{fileName}";
-        }
-
-        employee.FaceDescriptorJson = JsonSerializer.Serialize(angles);
+        employee.FacePendingPhotoUrl = _env is null
+            ? $"/uploads/faces/{Guid.NewGuid():N}.jpg"
+            : await FacePhotos.SaveAsync(photos[0], _env, "faces", $"face_{id}", cancellationToken);
+        employee.FacePendingDescriptorJson = JsonSerializer.Serialize(angles);
+        employee.FaceReviewNote = null;
         employee.UpdatedAt = DateTime.UtcNow;
+        if (isPrivileged && _currentUser.EmployeeId != id) UsePendingFace(employee);
+        else await NotifyFaceReviewersAsync(employee, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return await GetByIdAsync(id, cancellationToken);
+    }
+
+    private static void UsePendingFace(Employee employee)
+    {
+        employee.FacePhotoUrl = employee.FacePendingPhotoUrl;
+        employee.FaceDescriptorJson = employee.FacePendingDescriptorJson;
+        employee.FacePendingPhotoUrl = null;
+        employee.FacePendingDescriptorJson = null;
+    }
+
+    private async Task NotifyFaceReviewersAsync(Employee employee, CancellationToken cancellationToken)
+    {
+        // Không ai được duyệt ảnh của chính mình, nên nếu chỉ có một người làm Nhân sự thì báo cho quản trị viên.
+        var others = _dbContext.Users.AsNoTracking().Where(u => u.IsActive && u.EmployeeId != employee.Id);
+        var userIds = await others.InRole("HR").Select(u => u.Id).ToListAsync(cancellationToken);
+        if (userIds.Count == 0) userIds = await others.InRole(UserAccessResolver.SuperAdmin).Select(u => u.Id).ToListAsync(cancellationToken);
+        foreach (var userId in userIds)
+            AddFaceNotification(userId, employee.Id, "Ảnh khuôn mặt chờ duyệt",
+                $"{employee.FullName} ({employee.EmployeeCode}) vừa gửi ảnh khuôn mặt chấm công.", "/hr/documents");
+    }
+
+    private void AddFaceNotification(int userId, int employeeId, string title, string message, string url) =>
+        _dbContext.Notifications.Add(new Notification
+        {
+            UserId = userId,
+            Title = title,
+            Message = message,
+            Type = "FaceReview",
+            ReferenceId = employeeId,
+            ActionUrl = url,
+            CreatedAt = DateTime.UtcNow
+        });
+
+    public async Task<IReadOnlyList<FaceReviewItemDto>> GetFaceReviewsAsync(CancellationToken cancellationToken = default) =>
+        await _dbContext.Employees.AsNoTracking()
+            .Where(e => e.FacePendingDescriptorJson != null && e.FacePendingPhotoUrl != null && e.Id != _currentUser.EmployeeId)
+            .OrderBy(e => e.UpdatedAt)
+            .Select(e => new FaceReviewItemDto(
+                e.Id, e.EmployeeCode, e.FullName, e.Department.DepartmentName, e.AvatarUrl, e.FacePendingPhotoUrl!, e.FacePhotoUrl))
+            .ToListAsync(cancellationToken);
+
+    public async Task ReviewFaceAsync(int id, ReviewFaceRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!_currentUser.IsHr()) throw new ForbiddenException("Chỉ Nhân sự được duyệt ảnh khuôn mặt.");
+        if (_currentUser.EmployeeId == id) throw new ForbiddenException("Bạn không thể tự duyệt ảnh khuôn mặt của mình.");
+        var note = request.Note?.Trim();
+        if (!request.Approve && string.IsNullOrEmpty(note))
+            throw new BusinessValidationException("note", "Vui lòng nhập lý do từ chối để nhân viên biết cách chụp lại.");
+        if (note?.Length > 300) throw new BusinessValidationException("note", "Lý do tối đa 300 ký tự.");
+
+        var employee = await _dbContext.Employees.FirstOrDefaultAsync(e => e.Id == id, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy nhân viên mã {id}.");
+        if (employee.FacePendingPhotoUrl is null || request.PhotoUrl.Split('?')[0] != employee.FacePendingPhotoUrl)
+            throw new AppException("Ảnh này đã được xử lý hoặc nhân viên vừa gửi ảnh khác. Vui lòng làm mới danh sách.");
+
+        if (request.Approve) UsePendingFace(employee);
+        else
+        {
+            employee.FacePendingPhotoUrl = null;
+            employee.FacePendingDescriptorJson = null;
+        }
+        employee.FaceReviewNote = request.Approve ? null : note;
+        employee.UpdatedAt = DateTime.UtcNow;
+
+        var userId = await _dbContext.Users.Where(u => u.EmployeeId == id).Select(u => u.Id).FirstOrDefaultAsync(cancellationToken);
+        if (userId > 0)
+            AddFaceNotification(userId, id,
+                request.Approve ? "Ảnh khuôn mặt đã được duyệt" : "Ảnh khuôn mặt bị từ chối",
+                request.Approve ? "Bạn có thể dùng khuôn mặt để chấm công." : $"Lý do: {note}. Vui lòng chụp lại.",
+                "/profile#face-registration");
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<string?> SetAvatarAsync(int id, IFormFile? file, CancellationToken cancellationToken = default)
@@ -807,13 +881,15 @@ public class EmployeeService : IEmployeeService
         var employee = await _dbContext.Employees
             .AsNoTracking()
             .Where(e => e.Id == empId)
-            .Select(e => new { e.FaceDescriptorJson, e.FacePhotoUrl })
+            .Select(e => new { e.FaceDescriptorJson, e.FacePhotoUrl, e.FacePendingPhotoUrl, e.FaceReviewNote })
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy hồ sơ nhân viên.");
 
         return new FaceRegistrationStatusDto(
             FaceTemplates.IsRegistered(employee.FaceDescriptorJson),
-            employee.FacePhotoUrl);
+            employee.FacePhotoUrl,
+            employee.FacePendingPhotoUrl,
+            employee.FaceReviewNote);
     }
 
     public async Task<Employee360Dto> UpdateChecklistAsync(int id, UpdateChecklistRequest request, CancellationToken cancellationToken = default)

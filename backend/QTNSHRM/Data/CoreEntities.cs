@@ -103,6 +103,11 @@ public class Employee
     public string? OnboardingChecklistJson { get; set; }
     public string? FacePhotoUrl { get; set; }
     public string? FaceDescriptorJson { get; set; }
+    /// <summary>Ảnh gốc mới gửi, chưa được Nhân sự duyệt nên chưa dùng để chấm công.</summary>
+    public string? FacePendingPhotoUrl { get; set; }
+    public string? FacePendingDescriptorJson { get; set; }
+    /// <summary>Lý do Nhân sự từ chối ảnh gốc gần nhất.</summary>
+    public string? FaceReviewNote { get; set; }
     public string? TaxCode { get; set; }
     public string? SocialInsuranceNo { get; set; }
     public int DependentCount { get; set; } = 0;

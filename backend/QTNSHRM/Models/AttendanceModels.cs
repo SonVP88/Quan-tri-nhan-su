@@ -9,7 +9,8 @@ public record CheckInRequest(
     double? Longitude = null,
     string? Notes = null,
     string? PhotoBase64 = null,
-    double[]? FaceDescriptor = null,
+    /// <summary>Khung khuôn mặt trong ảnh: x, y, rộng, cao. Máy chủ tự so mặt từ ảnh, không nhận điểm từ máy khách.</summary>
+    double[]? FaceBox = null,
     int? ShiftId = null,
     string? WifiBssid = null
 );
@@ -19,7 +20,8 @@ public record CheckOutRequest(
     double? Longitude = null,
     string? Notes = null,
     string? PhotoBase64 = null,
-    double[]? FaceDescriptor = null,
+    /// <summary>Khung khuôn mặt trong ảnh: x, y, rộng, cao. Máy chủ tự so mặt từ ảnh, không nhận điểm từ máy khách.</summary>
+    double[]? FaceBox = null,
     string? WifiBssid = null
 );
 
@@ -35,8 +37,8 @@ public record AttendanceLogDto(
     [property: JsonConverter(typeof(NullableLocalDateTimeJsonConverter))] DateTime? CheckOutTime,
     string? CheckInSource,
     string? CheckOutSource,
-    string? CheckInPhotoUrl,
-    string? CheckOutPhotoUrl,
+    [property: JsonConverter(typeof(SignedPhotoUrlConverter))] string? CheckInPhotoUrl,
+    [property: JsonConverter(typeof(SignedPhotoUrlConverter))] string? CheckOutPhotoUrl,
     decimal? FaceMatchScore,
     string? CheckInIp,
     int? OfficeLocationId,
@@ -99,8 +101,8 @@ public record AttendanceDayCellDto(
     int LateMinutes,
     [property: JsonConverter(typeof(NullableLocalDateTimeJsonConverter))] DateTime? CheckInTime,
     [property: JsonConverter(typeof(NullableLocalDateTimeJsonConverter))] DateTime? CheckOutTime,
-    string? CheckInPhotoUrl = null,
-    string? CheckOutPhotoUrl = null,
+    [property: JsonConverter(typeof(SignedPhotoUrlConverter))] string? CheckInPhotoUrl = null,
+    [property: JsonConverter(typeof(SignedPhotoUrlConverter))] string? CheckOutPhotoUrl = null,
     decimal? FaceMatchScore = null,
     string? CheckInIp = null,
     string? WifiLabel = null,
@@ -113,8 +115,8 @@ public record AttendancePunchDto(
     [property: JsonConverter(typeof(NullableLocalDateTimeJsonConverter))] DateTime? CheckOutTime,
     string? CheckInSource,
     string? CheckOutSource,
-    string? CheckInPhotoUrl,
-    string? CheckOutPhotoUrl,
+    [property: JsonConverter(typeof(SignedPhotoUrlConverter))] string? CheckInPhotoUrl,
+    [property: JsonConverter(typeof(SignedPhotoUrlConverter))] string? CheckOutPhotoUrl,
     decimal? FaceMatchScore,
     string? CheckInIp,
     string? OfficeName
@@ -171,7 +173,11 @@ public record NetworkCheckDto(
     string? WifiLabel,
     bool RequireFaceMatch,
     decimal FaceMatchThreshold,
-    bool HasRegisteredFace
+    bool HasRegisteredFace,
+    bool FacePendingReview = false,
+    string? ShiftName = null,
+    TimeOnly? ShiftStart = null,
+    TimeOnly? ShiftEnd = null
 );
 
 public record EmployeeAttendanceSummaryDto(

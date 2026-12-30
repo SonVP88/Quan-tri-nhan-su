@@ -30,6 +30,7 @@ public class QTNSHRMDbContext : DbContext
     public DbSet<LeaveBalance> LeaveBalances => Set<LeaveBalance>();
     public DbSet<ApprovalRequest> ApprovalRequests => Set<ApprovalRequest>();
     public DbSet<ApprovalStep> ApprovalSteps => Set<ApprovalStep>();
+    public DbSet<ApprovalEvent> ApprovalEvents => Set<ApprovalEvent>();
     public DbSet<ApprovalDelegation> ApprovalDelegations => Set<ApprovalDelegation>();
     public DbSet<PayrollPeriod> PayrollPeriods => Set<PayrollPeriod>();
     public DbSet<Payslip> Payslips => Set<Payslip>();
@@ -160,6 +161,8 @@ public class QTNSHRMDbContext : DbContext
             e.Property(x => x.IdentityNumber).HasMaxLength(30);
             e.Property(x => x.IdentityIssuePlace).HasMaxLength(200);
             e.Property(x => x.FacePhotoUrl).HasMaxLength(500);
+            e.Property(x => x.FacePendingPhotoUrl).HasMaxLength(500);
+            e.Property(x => x.FaceReviewNote).HasMaxLength(500);
             e.Property(x => x.TaxCode).HasMaxLength(30);
             e.Property(x => x.SocialInsuranceNo).HasMaxLength(30);
             e.Property(x => x.Address).HasMaxLength(300);
@@ -423,8 +426,11 @@ public class QTNSHRMDbContext : DbContext
         {
             e.ToTable("ApprovalSteps");
             e.HasKey(x => x.Id);
-            e.HasIndex(x => new { x.ApprovalRequestId, x.StepOrder }).IsUnique();
+            // Một bước có thể có nhiều người duyệt nên không đặt duy nhất
+            e.HasIndex(x => new { x.ApprovalRequestId, x.StepOrder });
             e.Property(x => x.StepRole).HasMaxLength(50);
+            e.Property(x => x.Mode).HasMaxLength(20).HasDefaultValue("All").IsRequired();
+            e.Property(x => x.SignatureUrl).HasMaxLength(300);
             e.Property(x => x.Status).HasMaxLength(30).IsRequired();
             e.Property(x => x.Comment).HasMaxLength(500);
 
@@ -436,6 +442,23 @@ public class QTNSHRMDbContext : DbContext
             e.HasOne(x => x.Approver)
                 .WithMany(x => x.ApprovalSteps)
                 .HasForeignKey(x => x.ApproverId)
+                .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<ApprovalEvent>(e =>
+        {
+            e.ToTable("ApprovalEvents");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.ApprovalRequestId);
+            e.Property(x => x.Kind).HasMaxLength(30).IsRequired();
+            e.Property(x => x.Content).HasMaxLength(2000);
+            e.HasOne(x => x.ApprovalRequest)
+                .WithMany(x => x.Events)
+                .HasForeignKey(x => x.ApprovalRequestId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Employee)
+                .WithMany()
+                .HasForeignKey(x => x.EmployeeId)
                 .OnDelete(DeleteBehavior.NoAction);
         });
 

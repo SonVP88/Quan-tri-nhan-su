@@ -56,7 +56,7 @@ import { ViewState } from '../../shared/utils/view-state';
   template: `
     <div class="space-y-4">
       <!-- Header -->
-      <lark-page-header heading="Quản lý hợp đồng lao động" description="Theo dõi hợp đồng, nhắc sắp hết hạn và lưu tệp PDF">
+      <lark-page-header heading="Hợp đồng lao động" description="Theo dõi hợp đồng, nhắc sắp hết hạn và lưu tệp PDF">
       @if (canManage()) {
         <lark-button variant="primary" (click)="openCreateDrawer()">
           <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
@@ -76,7 +76,7 @@ import { ViewState } from '../../shared/utils/view-state';
               type="text"
               [ngModel]="search()"
               (ngModelChange)="setSearch($event)"
-              placeholder="Tìm số hợp đồng, tên, mã NV..."
+              placeholder="Số hợp đồng, tên, mã NV"
               class="lark-search-input flex-1 min-w-0 !h-full !border-0 !bg-transparent !p-0 text-[13px] text-lark-text placeholder:text-lark-muted focus:outline-none"
             />
             @if (search()) {
@@ -138,7 +138,7 @@ import { ViewState } from '../../shared/utils/view-state';
                   <th appSort="endDate" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Thời hạn</th>
                   <th appSort="baseSalary" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4 text-right">Lương cơ bản</th>
                   <th appSort="status" [sort]="sort()" (sortChange)="setSort($event)" class="py-3 px-4">Trạng thái</th>
-                  <th class="py-3 px-4 text-right">Tệp PDF</th>
+                  <th class="py-3 px-4 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-lark-border">
@@ -171,7 +171,7 @@ import { ViewState } from '../../shared/utils/view-state';
                         {{ (c.status === 'Expired' && c.hasSuccessor ? 'Renewed' : c.status) | statusTranslate:'CONTRACT_STATUS' }}
                       </lark-badge>
                     </td>
-                    <td data-label="Tệp PDF" class="py-2.5 px-4 text-right">
+                    <td data-label="Thao tác" class="py-2.5 px-4 text-right">
                       <div class="inline-flex items-center gap-2">
                         @if (c.fileUrl) {
                           <button
@@ -234,10 +234,12 @@ import { ViewState } from '../../shared/utils/view-state';
             <div>
               <label class="block font-medium mb-1">Số hợp đồng *</label>
               <input formControlName="contractNumber" placeholder="HDLD-2026-011" class="w-full px-3 border border-lark-border" />
+              <app-field-error [control]="createForm.controls.contractNumber" />
             </div>
             <div>
               <label class="block font-medium mb-1">Nhân viên *</label>
               <app-employee-picker formControlName="employeeId" />
+              <app-field-error [control]="createForm.controls.employeeId" />
             </div>
             <div>
               <label class="block font-medium mb-1">Loại hợp đồng *</label>
@@ -250,6 +252,7 @@ import { ViewState } from '../../shared/utils/view-state';
             <div>
               <label class="block font-medium mb-1">Lương cơ bản (VNĐ) *</label>
               <input formControlName="baseSalary" type="number" class="w-full px-3 border border-lark-border" />
+              @if (createForm.controls.baseSalary.value) { <p class="mt-1 text-[12px] text-lark-muted">{{ createForm.controls.baseSalary.value | number:'1.0-0' }} đồng</p> }
             </div>
             <div>
               <label class="block font-medium mb-1">Ngày bắt đầu *</label>
@@ -265,7 +268,7 @@ import { ViewState } from '../../shared/utils/view-state';
 
         <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
           <lark-button variant="secondary" (click)="showCreateDrawer.set(false)">Hủy</lark-button>
-          <lark-button variant="primary" [loading]="saving()" [disabled]="createForm.invalid" (click)="submitCreate()">Lưu hợp đồng</lark-button>
+          <lark-button variant="primary" [loading]="saving()" (click)="submitCreate()">Lưu hợp đồng</lark-button>
         </div>
       </lark-drawer>
 
@@ -527,7 +530,11 @@ export class ContractsComponent implements OnInit {
   }
 
   submitCreate(): void {
-    if (this.createForm.invalid) return;
+    if (this.createForm.invalid) {
+      this.createForm.markAllAsTouched();
+      this.drawerError.set('Còn ô chưa điền đúng. Hãy điền các ô có dấu *.');
+      return;
+    }
     this.saving.set(true);
     this.drawerError.set(null);
 

@@ -155,7 +155,7 @@ interface ChecklistRow {
                     <div><div class="text-lark-muted text-[12px]">Số CCCD/CMND</div><div class="font-medium mt-0.5">{{ employee()!.identityNumber || employee()!.identityCardNumber || '—' }}</div></div>
                     <div><div class="text-lark-muted text-[12px]">Ngày cấp / Nơi cấp</div><div class="font-medium mt-0.5">{{ (employee()!.identityIssueDate || '—') | vnDate }} · {{ employee()!.identityIssuePlace || '—' }}</div></div>
                     <div><div class="text-lark-muted text-[12px]">Người phụ thuộc</div><div class="font-medium mt-0.5">{{ employee()!.dependentCount }} người</div></div>
-                    <div><div class="text-lark-muted text-[12px]">Khuôn mặt chấm công</div><div class="font-medium mt-0.5">{{ employee()!.hasRegisteredFace ? 'Đã đăng ký' : 'Chưa đăng ký' }}</div></div>
+                    <div><div class="text-lark-muted text-[12px]">Khuôn mặt chấm công</div><div class="font-medium mt-0.5">{{ employee()!.hasPendingFace ? 'Chờ Nhân sự duyệt ảnh' : employee()!.hasRegisteredFace ? 'Đã đăng ký' : 'Chưa đăng ký' }}</div></div>
                   </div>
                 </div>
 
@@ -681,6 +681,7 @@ interface ChecklistRow {
             <div class="sm:col-span-2">
               <label class="block font-medium mb-1">Lương cơ bản (VNĐ)</label>
               <input type="number" [(ngModel)]="editForm.baseSalary" class="w-full px-3 border border-lark-border" />
+              @if (editForm.baseSalary) { <p class="mt-1 text-[12px] text-lark-muted">{{ editForm.baseSalary | number:'1.0-0' }} đồng</p> }
             </div>
             <div>
               <label class="block font-medium mb-1">Hình thức lương</label>
@@ -1053,7 +1054,7 @@ export class EmployeeDetailComponent implements OnInit {
   saveEmployeeFace(face: FaceCapture): void {
     const empId = this.employee()?.id;
     if (!empId) return;
-    this.coreHrService.registerFace(empId, face.photoBase64, face.descriptors).subscribe({
+    this.coreHrService.registerFace(empId, [face, ...face.turned].map(({ photoBase64, box }) => ({ photoBase64, box }))).subscribe({
       next: (res) => {
         if (res.success) {
           this.employee.set(res.data);

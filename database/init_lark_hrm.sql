@@ -527,7 +527,7 @@ CREATE TABLE dbo.ApprovalRequests (
     CONSTRAINT FK_ApprovalRequests_PaidBy FOREIGN KEY (PaidBy) REFERENCES dbo.Users(Id) ON DELETE NO ACTION,
     CONSTRAINT CK_ApprovalRequests_PayloadJson CHECK (ISJSON(PayloadJson) = 1),
     CONSTRAINT CK_ApprovalRequests_Category CHECK (Category IN (N'Attendance', N'Finance', N'HR', N'Admin')),
-    CONSTRAINT CK_ApprovalRequests_Status CHECK (Status IN (N'Pending', N'Approved', N'Rejected', N'Withdrawn', N'Cancelled', N'Revoked')),
+    CONSTRAINT CK_ApprovalRequests_Status CHECK (Status IN (N'Pending', N'Returned', N'Approved', N'Rejected', N'Withdrawn', N'Cancelled', N'Revoked', N'Replaced')),
     CONSTRAINT CK_ApprovalRequests_PaymentStatus CHECK (PaymentStatus IN (N'None', N'Unpaid', N'Paid'))
 );
 GO

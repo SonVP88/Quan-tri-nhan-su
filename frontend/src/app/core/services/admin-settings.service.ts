@@ -46,12 +46,52 @@ export interface AttendanceRulesSettings {
   holidays: HolidayRuleItem[];
 }
 
+/** Một bước trên luồng duyệt. Cách ghi người duyệt xem flow-config.ts. */
+export interface ApprovalNodeRule {
+  id: string;
+  approvers: string[];
+  mode: 'All' | 'Any' | 'Sequential';
+  /** Các nhóm nối bằng "hoặc", trong một nhóm nối bằng "và". Trống là luôn cần bước này. */
+  conditions: ApprovalConditionRule[][];
+  whenEmpty: string;
+  whenRequester: 'Skip' | 'DirectManager' | 'DepartmentHead';
+  allowTransfer: boolean;
+  allowAddApprover: boolean;
+  allowReturn: boolean;
+  requireComment: boolean;
+  requireSignature: boolean;
+  hiddenFields: string[];
+  editableFields: string[];
+}
+
+export interface ApprovalConditionRule {
+  field: string;
+  op: string;
+  value: string;
+}
+
+/** Ai được gửi mẫu đơn; cả ba danh sách trống là mọi nhân viên. */
+export interface ApprovalSubmitScope {
+  departmentIds: number[];
+  roleCodes: string[];
+  employeeIds: number[];
+}
+
 export interface ApprovalTemplateRuleItem {
   requestType: string;
   isEnabled: boolean;
   steps?: string[];
   autoCcRoles?: string[];
   formFields?: ApprovalFormFieldRule[];
+  nodes?: ApprovalNodeRule[] | null;
+  submitScope?: ApprovalSubmitScope | null;
+  ccHiddenFields?: string[] | null;
+  allowWithdraw?: boolean;
+  allowRevoke?: boolean;
+  /** Số ngày sau khi duyệt còn được xin hủy hoặc sửa; 0 là không giới hạn. */
+  revokeWithinDays?: number;
+  allowModify?: boolean;
+  modifyWithinDays?: number;
 }
 
 export interface ApprovalFormFieldRule {
@@ -77,6 +117,7 @@ export interface ApprovalWorkflowRulesSettings {
   financeTiers: FinanceTierRule[];
   allowDelegation: boolean;
   autoMergeDuplicateApprover: boolean;
+  dedupMode?: 'First' | 'Consecutive' | 'None' | null;
   autoTriggers?: ApprovalAutoTriggerRule[];
 }
 

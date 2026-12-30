@@ -60,7 +60,7 @@ public class AdminSettingsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _settingService.UpdateAsync(key, value, _currentUser.UserId, cancellationToken);
-        return Ok(ApiResponse<SystemSettingItemDto>.Ok(updated, $"Đã cập nhật cấu hình '{key}' thành công."));
+        return Ok(ApiResponse<SystemSettingItemDto>.Ok(updated, "Đã lưu cài đặt."));
     }
 
     [HttpPost("test-smtp")]

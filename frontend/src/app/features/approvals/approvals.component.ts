@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
@@ -12,6 +12,7 @@ import {
 import {
   ApprovalCenterResponse,
   ApprovalRequestItem,
+  ApprovalTemplateInfo,
   ApproverCandidateItem,
   AttachmentItem,
   ExpenseLineItem,
@@ -25,7 +26,6 @@ import {
   LeaveTypeItem
 } from '../../core/models/attendance-leave.model';
 import { ApprovalService } from '../../core/services/approval.service';
-import { AdminSettingsService, ApprovalTemplateRuleItem } from '../../core/services/admin-settings.service';
 import { AuthService } from '../../core/services/auth.service';
 import { AttendanceLeaveService } from '../../core/services/attendance-leave.service';
 import { ApprovalProgressComponent } from '../../shared/components/approval-flow/approval-flow.component';
@@ -33,7 +33,8 @@ import { LarkAvatarComponent, LarkBadgeComponent, LarkButtonComponent, LarkEmpty
 import { ApprovalCreateComponent } from './approval-create.component';
 import { ApprovalDetailComponent } from './approval-detail.component';
 import { ApprovalDialogsComponent } from './approval-dialogs.component';
-import { ApprovalTab, CategoryFilter, advanceLabel, settlementOf } from './approvals.shared';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ApprovalTab, CategoryFilter, StepActionMode, advanceLabel, settlementOf, requestStatusLabel, requestStatusVariant, requestTypeLabel } from './approvals.shared';
 
 @Component({
   selector: 'app-approvals',
@@ -85,14 +86,14 @@ import { ApprovalTab, CategoryFilter, advanceLabel, settlementOf } from './appro
               <lucide-icon [img]="SearchIcon" class="w-4 h-4 text-lark-muted shrink-0"></lucide-icon>
               <input
                 type="text"
-                [(ngModel)]="searchText"
+                [ngModel]="searchText()" (ngModelChange)="searchText.set($event); selectedBatchIds.set([])"
                 placeholder="Tìm mã đơn, tiêu đề, người gửi..."
                 class="lark-search-input flex-1 min-w-0 !h-full !border-0 !bg-transparent !p-0 text-[13px] text-lark-text placeholder:text-lark-muted focus:outline-none"
               />
-              @if (searchText) {
+              @if (searchText()) {
                 <button
                   type="button"
-                  (click)="searchText = ''"
+                  (click)="searchText.set('')"
                   class="text-lark-muted hover:text-lark-text shrink-0 p-0.5 rounded"
                   aria-label="Xóa tìm kiếm"
                 >
@@ -100,12 +101,12 @@ import { ApprovalTab, CategoryFilter, advanceLabel, settlementOf } from './appro
                 </button>
               }
             </div>
-            <div class="flex items-center gap-1.5 flex-wrap">
+            <div class="flex items-center gap-1.5 overflow-x-auto custom-scrollbar">
               @for (chip of categoryChips; track chip.key) {
                 <button
                   type="button"
-                  (click)="categoryFilter.set(chip.key)"
-                  class="px-2.5 py-1 rounded-full text-[12px] font-medium transition-colors"
+                  (click)="categoryFilter.set(chip.key); selectedBatchIds.set([])"
+                  class="px-2.5 py-1 rounded-full text-[12px] font-medium transition-colors whitespace-nowrap shrink-0"
                   [ngClass]="
                     categoryFilter() === chip.key
                       ? 'bg-lark-primary text-white'
@@ -224,11 +225,11 @@ import { ApprovalTab, CategoryFilter, advanceLabel, settlementOf } from './appro
 })
 export class ApprovalsComponent implements OnInit {
   private readonly approvalService = inject(ApprovalService);
-  private readonly adminSettingsService = inject(AdminSettingsService);
   private readonly leaveService = inject(AttendanceLeaveService);
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly translate = inject(TranslateService);
 
   readonly PlusIcon = Plus;
@@ -251,7 +252,6 @@ export class ApprovalsComponent implements OnInit {
   readonly acting = signal(false);
   readonly showTemplateGallery = signal(false);
   readonly showCreateDrawer = signal(false);
-  readonly showRejectConfirm = signal(false);
   readonly showMarkPaidModal = signal(false);
   readonly modalError = signal<string | null>(null);
   readonly drawerError = signal<string | null>(null);
@@ -267,7 +267,7 @@ export class ApprovalsComponent implements OnInit {
   readonly markPaidProofUrl = signal<string | null>(null);
   readonly lightboxUrl = signal<string | null>(null);
   readonly lightboxTitle = signal<string>('');
-  readonly stepActionMode = signal<'transfer' | 'add' | 'remove' | null>(null);
+  readonly stepActionMode = signal<StepActionMode | null>(null);
   readonly approverCandidates = signal<ApproverCandidateItem[]>([]);
   readonly stepActionError = signal<string | null>(null);
   readonly showHandoverModal = signal(false);
@@ -282,13 +282,10 @@ export class ApprovalsComponent implements OnInit {
     || this.authService.hasPermission('employees.manage')
     || this.authService.hasPermission('system.roles_manage'));
 
-  searchText = '';
+  readonly searchText = signal('');
   templateSearch = '';
   actionComment = '';
   markPaidNote = '';
-  stepActionTargetEmployeeId: number | null = null;
-  stepActionRemoveStepId: number | null = null;
-  stepActionComment = '';
   handoverFromEmployeeId: number | null = null;
   handoverToEmployeeId: number | null = null;
 
@@ -326,6 +323,10 @@ export class ApprovalsComponent implements OnInit {
     lastWorkingDate: string;
     handoverNote: string;
     advanceRequestId: number | null;
+    /** Gửi lại đơn bị trả về hoặc sửa đơn đã duyệt; cả hai trống là đơn mới. */
+    resubmitRequestId: number | null;
+    modifyOfRequestId: number | null;
+    chosenApprovers: Record<string, number[]>;
     items: ExpenseLineItem[];
     attachments: AttachmentItem[];
     extraFields: Record<string, string>;
@@ -333,8 +334,8 @@ export class ApprovalsComponent implements OnInit {
 
   readonly isFinancePayer = computed(() => this.authService.hasPermission('payroll.pay'));
 
-  readonly disabledTemplateTypes = signal<Set<string>>(new Set());
-  readonly approvalTemplateRules = signal<ApprovalTemplateRuleItem[]>([]);
+  /** Mẫu đơn người đang đăng nhập được gửi và các trường bổ sung của từng mẫu. */
+  readonly templates = signal<ApprovalTemplateInfo[]>([]);
 
   readonly filteredList = computed(() => {
     const c = this.center();
@@ -349,6 +350,8 @@ export class ApprovalsComponent implements OnInit {
             ? (c.pendingRevokes ?? [])
           : this.activeTab() === 'advance'
             ? (c.openAdvances ?? [])
+          : this.activeTab() === 'cc'
+            ? (c.ccToMe ?? [])
           : c.processedByMe;
 
     const cf = this.categoryFilter();
@@ -356,7 +359,7 @@ export class ApprovalsComponent implements OnInit {
       list = list.filter((x) => x.category === cf);
     }
 
-    const q = this.searchText.trim().toLowerCase();
+    const q = this.searchText().trim().toLowerCase();
     if (q) {
       list = list.filter((x) =>
         x.requestCode.toLowerCase().includes(q) ||
@@ -368,24 +371,25 @@ export class ApprovalsComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadCenter();
-    // Mở sẵn biểu mẫu khi đến từ nút tạo đơn ở màn khác.
-    const create = this.route.snapshot.queryParamMap.get('create');
-    if (create) {
-      this.openCreateDrawer(create);
+    // Mở sẵn biểu mẫu khi đến từ nút tạo đơn ở màn khác; `menu` là mở danh sách mẫu đơn.
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const create = params.get('create');
+      if (!create) return;
+      if (create === 'menu') this.openTemplateGallery();
+      else this.openCreateDrawer(create);
       this.router.navigate([], { queryParams: { create: null }, queryParamsHandling: 'merge', replaceUrl: true });
-    }
-    this.adminSettingsService.getPublicSettings().subscribe({
-      next: (res) => {
-        if (res.success && res.data?.approvalTemplates) {
-          const disabled = new Set(res.data.approvalTemplates.filter((t) => !t.isEnabled).map((t) => t.requestType));
-          this.disabledTemplateTypes.set(disabled);
-          this.approvalTemplateRules.set(res.data.approvalTemplates);
-        }
-      }
     });
+    this.approvalService.getTemplates().subscribe((res) => this.templates.set(res.data ?? []));
   }
 
-  private createDefaultForm() {
+  /** Ngày làm việc kế tiếp (thứ 2 đến thứ 6), vì phần lớn đơn nghỉ là xin trước. */
+  private nextWorkday(): string {
+    const d = new Date();
+    do d.setDate(d.getDate() + 1); while (d.getDay() === 0 || d.getDay() === 6);
+    return d.toLocaleDateString('sv-SE');
+  }
+
+  private createDefaultForm(): ApprovalsComponent['form'] {
     const today = new Date().toISOString().slice(0, 10);
     return {
       requestType: 'Leave',
@@ -421,6 +425,9 @@ export class ApprovalsComponent implements OnInit {
       lastWorkingDate: today,
       handoverNote: '',
       advanceRequestId: null,
+      resubmitRequestId: null,
+      modifyOfRequestId: null,
+      chosenApprovers: {},
       items: [{ description: '', quantity: 1, unitPrice: 0, amount: 0 }],
       attachments: [],
       extraFields: {}
@@ -438,6 +445,7 @@ export class ApprovalsComponent implements OnInit {
       ...(revokes || this.activeTab() === 'revoke' ? [{ key: 'revoke' as const, label: 'Xin hủy', count: revokes, countTone: 'warning' as const }] : []),
       { key: 'my', label: 'Tôi gửi đi' },
       { key: 'processed', label: 'Đã xử lý' },
+      { key: 'cc', label: 'Bản sao' },
       ...(advances.length || this.activeTab() === 'advance'
         ? [{ key: 'advance' as const, label: 'Tạm ứng', count: advances.length || undefined, countTone: overdue ? 'danger' as const : 'warning' as const }] : []),
       ...(this.isFinancePayer() ? [{ key: 'waitingPayment' as const, label: 'Chờ chi', count: waiting, countTone: 'warning' as const }] : [])
@@ -446,17 +454,21 @@ export class ApprovalsComponent implements OnInit {
 
   switchTab(tab: ApprovalTab): void {
     this.activeTab.set(tab);
+    this.selectedBatchIds.set([]);
     this.selectedRequest.set(this.filteredList()[0] ?? null);
   }
 
   loadCenter(): void {
-    this.loading.set(true);
+    // Làm mới sau một thao tác thì giữ danh sách đang xem, không nháy khung chờ
+    const first = !this.center();
+    this.loading.set(first);
     this.approvalService.getCenter().subscribe({
       next: (res) => {
         this.loading.set(false);
         if (res.success) {
           this.center.set(res.data);
-          const qReqId = Number(this.route.snapshot.queryParamMap.get('requestId'));
+          if (first && res.data.pendingApprovalCount === 0) this.activeTab.set(res.data.pendingRevokes?.length ? 'revoke' : 'my');
+          const qReqId = first ? Number(this.route.snapshot.queryParamMap.get('requestId')) : 0;
           if (qReqId) {
             const pending = res.data.pendingMyApproval.find((x) => x.id === qReqId);
             const my = res.data.myRequests.find((x) => x.id === qReqId);
@@ -472,8 +484,18 @@ export class ApprovalsComponent implements OnInit {
               this.selectRequest(res.data.openAdvances.find((x) => x.id === qReqId)!);
             }
             else if (waiting) { this.activeTab.set('waitingPayment'); this.selectRequest(waiting); }
-          } else if (!this.selectedRequest()) {
-            this.selectedRequest.set(this.filteredList()[0] ?? null);
+            else {
+              const cc = (res.data.ccToMe ?? []).find((x) => x.id === qReqId);
+              if (cc) { this.activeTab.set('cc'); this.selectRequest(cc); }
+            }
+          } else {
+            // Đơn đang xem lấy bản mới để nút bấm khớp với trạng thái vừa đổi
+            const id = this.selectedRequest()?.id;
+            const c = res.data;
+            const fresh = [c.pendingMyApproval, c.myRequests, c.pendingRevokes, c.processedByMe, c.waitingPayment, c.openAdvances, c.ccToMe]
+              .flatMap((list) => list ?? []).find((x) => x.id === id);
+            if (fresh) this.selectedRequest.set(fresh);
+            else if (!id) this.selectedRequest.set(this.filteredList()[0] ?? null);
           }
         }
       },
@@ -493,16 +515,25 @@ export class ApprovalsComponent implements OnInit {
     this.showTemplateGallery.set(true);
   }
 
-  openCreateDrawer(type: string): void {
+  /** `prefill` là nội dung của đơn cũ khi gửi lại hoặc sửa đơn. */
+  openCreateDrawer(type: string, prefill?: Partial<ApprovalsComponent['form']>): void {
     this.showTemplateGallery.set(false);
     this.modalError.set(null);
     this.form = this.createDefaultForm();
     this.form.requestType = type;
+    this.previewFlow.set(null);
     if (type === 'CashAdvance') {
       const due = new Date();
       due.setDate(due.getDate() + 7);
       this.form.expectedDate = due.toLocaleDateString('sv-SE');
     }
+    // Đơn chấm công, nghỉ phép: loại đơn và ngày đã đủ nghĩa nên đặt sẵn tiêu đề, người gửi vẫn sửa được
+    if (['Leave', 'OT', 'LateEarly', 'AttendanceFix', 'WFH'].includes(type)) {
+      this.form.title = `${requestTypeLabel(type)} - ${this.authService.currentUser()?.fullName ?? ''}`.replace(/ - $/, '');
+    }
+    if (type === 'Leave') this.form.startDate = this.form.endDate = this.nextWorkday();
+    Object.assign(this.form, prefill);
+    this.selectedLeaveTypeCode.set(this.form.leaveTypeCode);
     this.showCreateDrawer.set(true);
 
     if (type === 'Leave') {
@@ -510,7 +541,7 @@ export class ApprovalsComponent implements OnInit {
         this.leaveService.getLeaveTypes().subscribe((r) => {
           if (r.success && r.data.length > 0) {
             this.leaveTypes.set(r.data);
-            this.form.leaveTypeId = r.data[0].id;
+            if (!prefill) this.form.leaveTypeId = r.data[0].id;
           }
         });
       }
@@ -635,11 +666,16 @@ export class ApprovalsComponent implements OnInit {
       startDate: this.form.startDate || null,
       endDate: this.form.endDate || null,
       session: this.form.session,
-      otHours: this.form.otHours || null
+      otHours: this.form.otHours || null,
+      leaveTypeCode: this.form.requestType === 'Leave' ? this.form.leaveTypeCode : null,
+      extraFields: this.form.extraFields,
+      chosenApprovers: this.form.chosenApprovers
     }).subscribe({
       next: (res) => {
         // Gõ nhanh thì câu trả lời cũ có thể về sau câu mới
-        if (res.success && requestNo === this.previewRequestNo) this.previewFlow.set(res.data);
+        if (!res.success || requestNo !== this.previewRequestNo) return;
+        this.previewFlow.set(res.data);
+        if (res.data.choices?.length) this.loadCandidates();
       },
       error: () => this.previewFlow.set(null)
     });
@@ -685,19 +721,27 @@ export class ApprovalsComponent implements OnInit {
     return Date.now() - new Date(req.submittedAt).getTime() > 24 * 60 * 60 * 1000;
   }
 
+  loadCandidates(): void {
+    if (this.approverCandidates().length > 0) return;
+    this.approvalService.getApproverCandidates().subscribe({
+      next: (res) => this.approverCandidates.set(res.data ?? []),
+      error: (err) => {
+        const message = err?.error?.message || 'Không tải được danh sách nhân viên.';
+        this.handoverError.set(message);
+        this.stepActionError.set(message);
+      }
+    });
+  }
+
+  readonly candidateOptions = computed(() =>
+    this.approverCandidates().map((c) => ({ id: c.employeeId, label: c.fullName, sub: c.departmentName })));
+
   openHandoverModal(): void {
     this.showHandoverModal.set(true);
     this.handoverError.set(null);
     this.handoverFromEmployeeId = null;
     this.handoverToEmployeeId = null;
-    if (this.approverCandidates().length === 0) {
-      this.approvalService.getApproverCandidates().subscribe({
-        next: (res) => {
-          if (res.success && res.data) this.approverCandidates.set(res.data);
-        },
-        error: (err) => this.handoverError.set(err?.error?.message || 'Không tải được danh sách nhân viên.')
-      });
-    }
+    this.loadCandidates();
   }
 
   formatFileSize(bytes: number): string {
@@ -707,7 +751,7 @@ export class ApprovalsComponent implements OnInit {
   }
 
   emptyState(): { title: string; text: string; action: string } {
-    if (this.searchText || this.categoryFilter() !== 'ALL') {
+    if (this.searchText() || this.categoryFilter() !== 'ALL') {
       return { title: 'Không có đơn phù hợp', text: 'Không có đơn nào khớp với từ khóa hoặc loại đơn đang chọn.', action: 'Xóa bộ lọc' };
     }
     switch (this.activeTab()) {
@@ -717,6 +761,8 @@ export class ApprovalsComponent implements OnInit {
         return { title: 'Không còn yêu cầu hủy', text: 'Đơn đã duyệt mà người gửi xin hủy sẽ nằm ở đây.', action: '' };
       case 'advance':
         return { title: 'Không còn khoản tạm ứng nào', text: 'Tạm ứng đã chi mà chưa hoàn ứng xong sẽ nằm ở đây.', action: '' };
+      case 'cc':
+        return { title: 'Chưa có bản sao nào', text: 'Đơn mà bạn được gửi bản sao để theo dõi sẽ nằm ở đây.', action: '' };
       case 'my':
         return { title: 'Bạn chưa gửi đơn nào', text: 'Tạo đơn nghỉ phép, làm thêm giờ, thanh toán và theo dõi tiến trình duyệt tại đây.', action: 'Tạo đơn mới' };
       default:
@@ -725,8 +771,8 @@ export class ApprovalsComponent implements OnInit {
   }
 
   onEmptyAction(): void {
-    if (this.searchText || this.categoryFilter() !== 'ALL') {
-      this.searchText = '';
+    if (this.searchText() || this.categoryFilter() !== 'ALL') {
+      this.searchText.set('');
       this.categoryFilter.set('ALL');
     } else {
       this.openTemplateGallery();
@@ -744,44 +790,10 @@ export class ApprovalsComponent implements OnInit {
     }
   }
 
-  typeLabel(type: string): string {
-    switch (type) {
-      case 'Leave': case 'LEAVE': return 'Xin nghỉ phép';
-      case 'OT': case 'OVERTIME': return 'Đăng ký tăng ca';
-      case 'LateEarly': return 'Đi muộn / Về sớm';
-      case 'AttendanceFix': case 'ATTENDANCE_EXPLANATION': return 'Giải trình chấm công';
-      case 'WFH': return 'Làm việc từ xa';
-      case 'BusinessTrip': case 'BUSINESS_TRIP': return 'Đăng ký công tác';
-      case 'Payment': return 'Đề nghị thanh toán';
-      case 'Reimbursement': return 'Đề nghị hoàn ứng';
-      case 'CashAdvance': return 'Đề nghị tạm ứng';
-      case 'Recruitment': return 'Đề xuất tuyển dụng';
-      case 'Resignation': return 'Đơn xin nghỉ việc';
-      case 'ProfileUpdate': case 'EMPLOYEE_PROFILE_UPDATE': return 'Cập nhật hồ sơ cá nhân';
-      case 'Purchase': return 'Đề xuất mua sắm';
-      case 'General': return 'Phê duyệt chung';
-      default: return type;
-    }
-  }
+  readonly typeLabel = requestTypeLabel;
 
-  statusLabel(status: string): string {
-    switch (status) {
-      case 'Pending': return 'Chờ duyệt';
-      case 'Approved': return 'Đã duyệt';
-      case 'Rejected': return 'Từ chối';
-      case 'Withdrawn': return 'Đã thu hồi';
-      case 'Cancelled':
-      case 'Revoked': return 'Đã hủy';
-      default: return status;
-    }
-  }
+  readonly statusLabel = requestStatusLabel;
 
-  statusVariant(status: string): 'success' | 'warning' | 'danger' | 'neutral' {
-    switch (status) {
-      case 'Approved': return 'success';
-      case 'Pending': return 'warning';
-      case 'Rejected': return 'danger';
-      default: return 'neutral';
-    }
-  }
+
+  readonly statusVariant = requestStatusVariant;
 }

@@ -35,7 +35,7 @@ export class AttendanceLeaveService {
     longitude?: number;
     notes?: string;
     photoBase64?: string;
-    faceDescriptor?: number[];
+    faceBox?: number[];
     wifiBssid?: string;
   }): Observable<ApiResponse<AttendanceLogItem>> {
     return this.http.post<ApiResponse<AttendanceLogItem>>(`${this.baseUrl}/attendance/check-in`, payload);
@@ -46,7 +46,7 @@ export class AttendanceLeaveService {
     longitude?: number;
     notes?: string;
     photoBase64?: string;
-    faceDescriptor?: number[];
+    faceBox?: number[];
     wifiBssid?: string;
   }): Observable<ApiResponse<AttendanceLogItem>> {
     return this.http.post<ApiResponse<AttendanceLogItem>>(`${this.baseUrl}/attendance/check-out`, payload);

@@ -129,7 +129,22 @@ public class EmployeesController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _employeeService.RegisterFaceAsync(id, request, cancellationToken);
-        return Ok(ApiResponse<Employee360Dto>.Ok(updated, "Đăng ký khuôn mặt chấm công thành công."));
+        return Ok(ApiResponse<Employee360Dto>.Ok(updated, updated.HasPendingFace
+            ? "Đã gửi ảnh khuôn mặt. Ảnh dùng được sau khi Nhân sự duyệt."
+            : "Đăng ký khuôn mặt chấm công thành công."));
+    }
+
+    [HttpGet("face-reviews")]
+    [RequirePermission(Permissions.EmployeesManage)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<FaceReviewItemDto>>>> GetFaceReviews(CancellationToken cancellationToken)
+        => Ok(ApiResponse<IReadOnlyList<FaceReviewItemDto>>.Ok(await _employeeService.GetFaceReviewsAsync(cancellationToken)));
+
+    [HttpPost("{id:int}/face-review")]
+    [RequirePermission(Permissions.EmployeesManage)]
+    public async Task<ActionResult<ApiResponse<object>>> ReviewFace(int id, [FromBody] ReviewFaceRequest request, CancellationToken cancellationToken)
+    {
+        await _employeeService.ReviewFaceAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<object>.Ok(new { }, request.Approve ? "Đã duyệt ảnh khuôn mặt." : "Đã từ chối ảnh khuôn mặt."));
     }
 
     /// <summary>Nhân viên tự đổi ảnh của mình; Nhân sự đổi được cho người khác (kiểm tra trong dịch vụ).</summary>

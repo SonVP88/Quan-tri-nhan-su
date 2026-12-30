@@ -126,7 +126,7 @@ public class AttendancePeriodService : IAttendancePeriodService
             BEGIN
                 IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_ApprovalRequests_Status' AND parent_object_id = OBJECT_ID('dbo.ApprovalRequests'))
                     ALTER TABLE dbo.ApprovalRequests DROP CONSTRAINT CK_ApprovalRequests_Status;
-                ALTER TABLE dbo.ApprovalRequests WITH CHECK ADD CONSTRAINT CK_ApprovalRequests_Status CHECK (Status IN (N'Pending', N'Approved', N'Rejected', N'Withdrawn', N'Cancelled', N'Revoked'));
+                ALTER TABLE dbo.ApprovalRequests WITH CHECK ADD CONSTRAINT CK_ApprovalRequests_Status CHECK (Status IN (N'Pending', N'Returned', N'Approved', N'Rejected', N'Withdrawn', N'Cancelled', N'Revoked', N'Replaced'));
             END
             IF COL_LENGTH('dbo.Users', 'PreferredLanguage') IS NULL
                 ALTER TABLE dbo.Users ADD PreferredLanguage NVARCHAR(10) NOT NULL CONSTRAINT DF_Users_PreferredLanguage DEFAULT (N'vi');

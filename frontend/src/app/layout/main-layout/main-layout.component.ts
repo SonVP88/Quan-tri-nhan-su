@@ -26,6 +26,7 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
+  ClipboardList,
   Clock,
   FileText,
   Globe,
@@ -76,6 +77,8 @@ interface NavItem {
   icon: LucideIconData;
   roles?: string[];
   permissions?: string[];
+  /** Ẩn với người có một trong các quyền này vì họ đã có mục quản lý tương ứng */
+  hideFor?: string[];
   badgeType?: 'approval' | 'contract' | 'messages' | 'tasks' | 'probation';
 }
 
@@ -231,14 +234,14 @@ interface NotificationView {
       <!-- Main Workspace -->
       <div class="flex-1 flex flex-col min-w-0">
         <!-- Real-time Toast Container -->
-        <div class="fixed bottom-3 inset-x-3 sm:bottom-5 sm:left-auto sm:right-5 z-[70] space-y-2.5 sm:max-w-sm sm:w-full pointer-events-none">
+        <div class="fixed top-[64px] inset-x-3 sm:left-auto sm:right-5 z-[70] space-y-2.5 sm:max-w-sm sm:w-full pointer-events-none">
           @for (t of toastService.toasts(); track t.id) {
             <div class="pointer-events-auto bg-lark-surface border border-lark-border rounded-[8px] shadow-sm p-3.5 flex items-start justify-between gap-3">
               <div class="min-w-0">
                 <div class="text-[13px] font-semibold text-lark-text">{{ t.title }}</div>
                 <div class="text-[13px] text-lark-subtext mt-0.5">{{ t.message }}</div>
               </div>
-              <button type="button" (click)="toastService.dismiss(t.id)" class="text-lark-muted hover:text-lark-text shrink-0">
+              <button type="button" (click)="toastService.dismiss(t.id)" aria-label="Đóng thông báo" class="text-lark-muted hover:text-lark-text shrink-0">
                 <lucide-icon [img]="XIcon" class="w-3.5 h-3.5"></lucide-icon>
               </button>
             </div>
@@ -293,6 +296,8 @@ interface NotificationView {
           <div class="flex items-center gap-1.5 sm:gap-2.5 ml-auto">
             <a
               routerLink="/approvals"
+              [queryParams]="{ create: 'menu' }"
+              [attr.aria-label]="'NAV.QUICK_CREATE_REQUEST' | translate"
               class="inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[6px] bg-lark-light hover:bg-lark-primary text-lark-primary hover:text-white text-[13px] font-medium transition-colors"
             >
               <lucide-icon [img]="PlusIcon" class="w-4 h-4"></lucide-icon>
@@ -356,6 +361,7 @@ interface NotificationView {
             <button
               type="button"
               (click)="toggleAiDrawer()"
+              [attr.aria-label]="'AI_AGENT.TITLE' | translate"
               class="w-9 h-9 rounded-[6px] flex items-center justify-center bg-[#EBF2FF] text-lark-primary hover:bg-lark-primary hover:text-white transition-colors"
               [title]="'AI_AGENT.TITLE' | translate"
             >
@@ -365,7 +371,8 @@ interface NotificationView {
             <!-- Internal Messages Button -->
             <a
               routerLink="/messages"
-              class="relative w-9 h-9 rounded-[6px] flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
+              [attr.aria-label]="'MESSAGES.TITLE' | translate"
+              class="relative w-9 h-9 rounded-[6px] hidden md:flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
               [title]="'MESSAGES.TITLE' | translate"
             >
               <lucide-icon [img]="MessageSquareIcon" class="w-[18px] h-[18px]"></lucide-icon>
@@ -383,6 +390,7 @@ interface NotificationView {
                 (click)="toggleNotifications()"
                 class="relative w-9 h-9 rounded-[6px] flex items-center justify-center text-lark-subtext hover:bg-lark-rowHover hover:text-lark-text transition-colors"
                 title="Thông báo"
+                aria-label="Thông báo"
               >
                 <lucide-icon [img]="BellIcon" class="w-[18px] h-[18px]"></lucide-icon>
                 @if (unreadCount() > 0) {
@@ -450,6 +458,7 @@ interface NotificationView {
               <button
                 type="button"
                 (click)="toggleProfileMenu()"
+                aria-label="Tài khoản của tôi"
                 class="flex items-center gap-2 py-1 px-2 rounded-[6px] hover:bg-lark-rowHover transition-colors"
               >
                 <lark-avatar [name]="currentUser()?.fullName" [url]="currentUser()?.avatarUrl"></lark-avatar>
@@ -519,9 +528,30 @@ interface NotificationView {
         </header>
 
         <!-- Page Content -->
-        <main class="flex-1 min-w-0 p-3 sm:p-6 overflow-y-auto">
+        <main class="flex-1 min-w-0 p-3 sm:p-6 pb-[calc(12px+var(--bottom-nav))] sm:pb-[calc(24px+var(--bottom-nav))] overflow-y-auto">
           <router-outlet></router-outlet>
         </main>
+
+        <!-- Điện thoại: các mục dùng hằng ngày nằm ngay dưới ngón tay -->
+        <nav class="app-bottom-nav md:hidden fixed inset-x-0 bottom-0 z-30 bg-lark-surface border-t border-lark-border" aria-label="Menu nhanh" data-testid="bottom-nav">
+          <div class="h-[56px] grid grid-cols-5">
+            @for (item of bottomNav; track item.route) {
+              <a [routerLink]="item.route" routerLinkActive="!text-lark-primary" ariaCurrentWhenActive="page" class="flex flex-col items-center justify-center gap-0.5 text-[12px] text-lark-subtext">
+                <span class="relative">
+                  <lucide-icon [img]="item.icon" class="w-5 h-5 block"></lucide-icon>
+                  @if (bottomBadge(item.route); as n) {
+                    <span class="absolute -top-1.5 left-3 min-w-[16px] h-4 px-1 rounded-full bg-lark-danger text-white text-[11px] font-semibold flex items-center justify-center">{{ n > 99 ? '99+' : n }}</span>
+                  }
+                </span>
+                {{ item.label }}
+              </a>
+            }
+            <button type="button" (click)="mobileNavOpen.set(true)" class="flex flex-col items-center justify-center gap-0.5 text-[12px] text-lark-subtext">
+              <lucide-icon [img]="MenuIcon" class="w-5 h-5 block"></lucide-icon>
+              Thêm
+            </button>
+          </div>
+        </nav>
       </div>
 
       <!-- Change Password Modal -->
@@ -662,7 +692,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   readonly showProfileMenu = signal(false);
   readonly showLangMenu = signal(false);
   readonly notifFilter = signal<'all' | 'unread'>('all');
-  readonly pendingApprovalCount = signal(0);
+  readonly pendingApprovalCount = inject(ApprovalService).pendingCount;
   readonly currentBreadcrumb = signal('NAV.DASHBOARD');
 
   readonly showPasswordModal = signal(false);
@@ -706,23 +736,31 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   );
 
 
+  readonly bottomNav = [
+    { label: 'Trang chủ', route: '/dashboard', icon: Home },
+    { label: 'Chấm công', route: '/attendance/my-timesheet', icon: Clock },
+    { label: 'Phê duyệt', route: '/approvals', icon: ClipboardList },
+    { label: 'Tin nhắn', route: '/messages', icon: MessageSquare }
+  ];
+
+  bottomBadge(route: string): number {
+    return route === '/approvals' ? this.pendingApprovalCount() : route === '/messages' ? this.chatUnreadCount() : 0;
+  }
+
   private readonly navGroups: NavGroup[] = [
-    {
-      groupTitle: 'NAV.GROUP_INTERNAL_COMM',
-      items: [
-        { label: 'NAV.MESSAGES', route: '/messages', icon: MessageSquare, badgeType: 'messages' }
-      ]
-    },
     {
       groupTitle: 'NAV.GROUP_ESS',
       items: [
         { label: 'NAV.DASHBOARD', route: '/dashboard', icon: Home },
+        { label: 'NAV.MESSAGES', route: '/messages', icon: MessageSquare, badgeType: 'messages' },
+        { label: 'NAV.APPROVALS', route: '/approvals', icon: ClipboardList, badgeType: 'approval' },
         { label: 'NAV.TASKS', route: '/tasks', icon: CheckSquare, badgeType: 'tasks', alsoActiveOn: '/work-hub' },
-        { label: 'NAV.AI_ASSISTANT', route: '/ai-assistant', icon: Sparkles },
         { label: 'NAV.MY_TIMESHEET', route: '/attendance/my-timesheet', icon: Clock },
         { label: 'NAV.LEAVES', route: '/leaves', icon: CalendarDays },
-        { label: 'NAV.APPROVALS', route: '/approvals', icon: CheckSquare, badgeType: 'approval' },
-        { label: 'NAV.MY_PAYSLIPS', route: '/payroll/my-payslips', icon: Wallet }
+        { label: 'NAV.MY_PAYSLIPS', route: '/payroll/my-payslips', icon: Wallet },
+        { label: 'NAV.SHIFTS_HOLIDAYS', route: '/attendance/settings', icon: CalendarClock, hideFor: ['attendance.manage', 'employees.manage'] },
+        { label: 'NAV.ORG_CHART', route: '/hr/org-chart', icon: Building2 },
+        { label: 'NAV.AI_ASSISTANT', route: '/ai-assistant', icon: Sparkles }
       ]
     },
     {
@@ -731,7 +769,6 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
         { label: 'NAV.EMPLOYEES', route: '/hr/employees', icon: Users, permissions: ['employees.view'] },
         { label: 'NAV.DOCUMENT_REVIEW', route: '/hr/documents', icon: FileText, permissions: ['employees.manage'] },
         { label: 'NAV.PROBATION', route: '/hr/probation', icon: ClipboardCheck, roles: ['Manager'], permissions: ['employees.manage'], badgeType: 'probation' },
-        { label: 'NAV.ORG_CHART', route: '/hr/org-chart', icon: Building2 },
         { label: 'NAV.CONTRACTS', route: '/hr/contracts', icon: FileText, permissions: ['contracts.view'] }
       ]
     },
@@ -739,7 +776,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       groupTitle: 'NAV.GROUP_OPS',
       items: [
         { label: 'NAV.ATTENDANCE_SUMMARY', route: '/attendance/summary', icon: Clock, permissions: ['employees.view'] },
-        { label: 'NAV.ATTENDANCE_SETTINGS', route: '/attendance/settings', icon: CalendarClock },
+        { label: 'NAV.ATTENDANCE_SETTINGS', route: '/attendance/settings', icon: CalendarClock, permissions: ['attendance.manage', 'employees.manage'] },
         { label: 'NAV.PAYROLL_PERIODS', route: '/payroll/periods', icon: Wallet, permissions: ['payroll.manage', 'payroll.approve', 'payroll.pay'] }
       ]
     },
@@ -759,6 +796,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
       .map((group) => ({
         ...group,
         items: group.items.filter((item) => {
+          if (item.hideFor?.some((p) => this.authService.hasPermission(p))) return false;
           if (!item.roles?.length && !item.permissions?.length) return true;
           if (item.roles?.length && this.authService.hasRole(item.roles)) return true;
           return !!item.permissions?.some((p) => this.authService.hasPermission(p));
@@ -898,11 +936,7 @@ export class MainLayoutComponent implements OnInit, OnDestroy {
   }
 
   private loadPendingApprovalsCount(): void {
-    this.approvalService.getCenter().subscribe({
-      next: (res) => {
-        if (res.success) this.pendingApprovalCount.set(res.data.pendingApprovalCount);
-      }
-    });
+    this.approvalService.getCenter().subscribe();
   }
 
   toggleAiDrawer(): void {

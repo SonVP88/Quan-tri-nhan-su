@@ -14,6 +14,9 @@ export interface FlowStep {
   status?: string;
   comment?: string;
   actionAt?: string;
+  mode?: string;
+  isAdded?: boolean;
+  signatureUrl?: string | null;
 }
 
 export interface FlowStage {
@@ -24,7 +27,7 @@ export interface FlowStage {
   startedAt?: string;
 }
 
-/** Gom người duyệt cùng số bước thành một chặng: họ duyệt song song và tất cả phải đồng ý. */
+/** Gom người duyệt cùng số bước thành một chặng: cần tất cả hoặc chỉ một người đồng ý tùy cấu hình. */
 export function toStages(steps: readonly FlowStep[], submittedAt?: string): FlowStage[] {
   const stages: FlowStage[] = [];
   let startedAt = submittedAt;
@@ -91,7 +94,7 @@ export function durationText(from?: string, to?: string): string {
                 @if (stage.steps.length > 1) {
                   <span class="inline-flex items-center gap-1 font-medium text-lark-subtext">
                     <lucide-icon [img]="UsersIcon" class="w-3.5 h-3.5"></lucide-icon>
-                    Duyệt song song, cần cả {{ stage.steps.length }} người đồng ý
+                    {{ stage.steps[0].mode === 'Any' ? 'Một trong ' + stage.steps.length + ' người duyệt là đủ' : 'Cần cả ' + stage.steps.length + ' người đồng ý' }}
                   </span>
                 }
                 @if (stage.state === 'active') {
@@ -110,6 +113,7 @@ export function durationText(from?: string, to?: string): string {
                     <div class="font-semibold text-lark-text truncate">{{ step.approverName }}</div>
                     <div class="text-[12px] text-lark-muted">
                       {{ step.stepRole | statusTranslate: 'ROLE' }}
+                      @if (step.isAdded) { <span> · thêm khi duyệt</span> }
                       @if (step.actionAt) {
                         <span> · {{ step.actionAt | date: 'dd/MM/yyyy HH:mm' }} · xử lý sau {{ duration(stage.startedAt, step.actionAt) }}</span>
                       }
@@ -121,6 +125,9 @@ export function durationText(from?: string, to?: string): string {
                 </div>
                 @if (step.comment) {
                   <div class="mt-2 ml-[38px] px-3 py-2 rounded-[6px] bg-lark-canvas text-lark-text whitespace-pre-line break-words">{{ step.comment }}</div>
+                }
+                @if (step.signatureUrl) {
+                  <img [src]="step.signatureUrl" [alt]="'Chữ ký của ' + step.approverName" class="mt-2 ml-[38px] h-14 max-w-[180px] object-contain rounded-[6px] border border-lark-border bg-white" />
                 }
               </div>
             }
@@ -180,6 +187,8 @@ export class ApprovalFlowComponent {
     switch (this.status) {
       case 'Approved': return { label: 'Đơn đã được duyệt xong', dot: 'bg-lark-success text-white', text: 'text-lark-success', icon: Check };
       case 'Rejected': return { label: 'Đơn bị từ chối', dot: 'bg-lark-danger text-white', text: 'text-lark-danger', icon: X };
+      case 'Returned': return { label: 'Đang chờ người gửi sửa và gửi lại', dot: 'bg-lark-warning text-white', text: 'text-lark-warning', icon: Flag };
+      case 'Replaced': return { label: 'Đơn đã được thay bằng đơn mới', dot: 'bg-lark-muted text-white', text: 'text-lark-subtext', icon: Check };
       case 'Withdrawn': return { label: 'Người gửi đã thu hồi đơn', dot: 'bg-lark-muted text-white', text: 'text-lark-subtext', icon: X };
       case 'Cancelled': return { label: 'Đơn đã bị hủy', dot: 'bg-lark-muted text-white', text: 'text-lark-subtext', icon: X };
       default: return { label: 'Hoàn tất khi mọi bước đồng ý', dot: 'bg-lark-canvas text-lark-muted', text: 'text-lark-subtext', icon: Flag };
@@ -207,8 +216,8 @@ export class ApprovalFlowComponent {
   standalone: true,
   host: { class: 'block' },
   template: `
-    <div class="flex items-center gap-2.5">
-      <div class="flex gap-1" [class]="wide ? 'flex-1' : 'w-16 shrink-0'" aria-hidden="true">
+    <div class="flex gap-2.5" [class]="wide ? 'flex-col sm:flex-row sm:items-center gap-y-1.5' : 'items-center'">
+      <div class="flex gap-1" [class]="wide ? 'w-full sm:w-40 shrink-0' : 'w-16 shrink-0'" aria-hidden="true">
         @for (stage of stages; track stage.order) {
           <span class="flex-1 h-1.5 rounded-full" [class]="color(stage.state)"></span>
         }
@@ -232,11 +241,14 @@ export class ApprovalProgressComponent {
     const activeIndex = this.stages.findIndex((s) => s.state === 'active');
     if (this.status === 'Pending' && activeIndex >= 0) {
       const stage = this.stages[activeIndex];
-      const names = stage.steps.filter((s) => s.status === 'Pending').map((s) => s.approverName).join(', ');
+      const pending = stage.steps.filter((s) => s.status === 'Pending').map((s) => s.approverName);
+      const names = pending.join(stage.steps[0].mode === 'Any' ? ' hoặc ' : ', ');
       this.text = `Bước ${activeIndex + 1}/${total} · chờ ${names}` + (this.wide ? ` · đã chờ ${durationText(stage.startedAt)}` : '');
     } else if (this.status === 'Rejected') {
       const by = this.steps.find((s) => s.status === 'Rejected')?.approverName;
       this.text = by ? `${by} từ chối` : 'Bị từ chối';
+    } else if (this.status === 'Returned') {
+      this.text = 'Chờ người gửi sửa lại';
     } else {
       this.text = `Đã duyệt ${done}/${total} bước`;
     }

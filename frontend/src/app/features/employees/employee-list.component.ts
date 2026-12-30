@@ -62,13 +62,13 @@ import { ViewState } from '../../shared/utils/view-state';
           <button
             type="button"
             (click)="downloadTemplate()"
-            class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5"
+            class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text hidden sm:inline-flex items-center gap-1.5"
             title="Tải tệp Excel mẫu"
           >
             <lucide-icon [img]="DownloadIcon" class="w-3.5 h-3.5"></lucide-icon>
             Mẫu Excel
           </button>
-          <label class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text inline-flex items-center gap-1.5 cursor-pointer">
+          <label class="h-[36px] px-3 rounded-[6px] bg-white border border-lark-border hover:bg-lark-rowHover text-[13px] font-medium text-lark-text hidden sm:inline-flex items-center gap-1.5 cursor-pointer">
             <lucide-icon [img]="UploadIcon" class="w-3.5 h-3.5"></lucide-icon>
             Nhập từ Excel
             <input type="file" accept=".xlsx" class="hidden" (change)="onImportExcel($event)" />
@@ -292,10 +292,12 @@ import { ViewState } from '../../shared/utils/view-state';
             <div>
               <label class="block font-medium mb-1">Mã nhân viên *</label>
               <input formControlName="employeeCode" placeholder="NV011" class="w-full px-3 border border-lark-border" />
+              <app-field-error [control]="createForm.controls.employeeCode" />
             </div>
             <div>
               <label class="block font-medium mb-1">Họ và tên *</label>
               <input formControlName="fullName" placeholder="Nguyễn Văn A" class="w-full px-3 border border-lark-border" />
+              <app-field-error [control]="createForm.controls.fullName" />
             </div>
             <div class="sm:col-span-2">
               <label class="block font-medium mb-1">Email *</label>
@@ -317,18 +319,22 @@ import { ViewState } from '../../shared/utils/view-state';
             <div>
               <label class="block font-medium mb-1">Phòng ban *</label>
               <select formControlName="departmentId" class="w-full px-3 border border-lark-border">
+                <option [ngValue]="null" disabled>Chọn phòng ban</option>
                 @for (d of departments(); track d.id) {
                   <option [ngValue]="d.id">{{ d.departmentName }}</option>
                 }
               </select>
+              <app-field-error [control]="createForm.controls.departmentId" />
             </div>
             <div>
               <label class="block font-medium mb-1">Chức danh *</label>
               <select formControlName="positionId" class="w-full px-3 border border-lark-border">
+                <option [ngValue]="null" disabled>Chọn chức danh</option>
                 @for (p of positions(); track p.id) {
                   <option [ngValue]="p.id">{{ p.positionName }}</option>
                 }
               </select>
+              <app-field-error [control]="createForm.controls.positionId" />
             </div>
             <div>
               <label class="block font-medium mb-1">Ca làm việc</label>
@@ -345,6 +351,7 @@ import { ViewState } from '../../shared/utils/view-state';
             <div class="sm:col-span-2">
               <label class="block font-medium mb-1">Lương cơ bản (VNĐ) *</label>
               <input formControlName="baseSalary" type="number" class="w-full px-3 border border-lark-border" />
+              @if (createForm.controls.baseSalary.value) { <p class="mt-1 text-[12px] text-lark-muted">{{ createForm.controls.baseSalary.value | number:'1.0-0' }} đồng</p> }
               <app-field-error [control]="createForm.controls.baseSalary" />
             </div>
             <div>
@@ -399,7 +406,7 @@ import { ViewState } from '../../shared/utils/view-state';
 
         <div drawer-footer class="px-6 py-4 border-t border-lark-border bg-lark-canvas/50 flex justify-end gap-2">
           <lark-button variant="secondary" (click)="showCreateDrawer.set(false)">Hủy</lark-button>
-          <lark-button variant="primary" [loading]="saving()" [disabled]="createForm.invalid" (click)="submitCreate()">Lưu nhân viên</lark-button>
+          <lark-button variant="primary" [loading]="saving()" (click)="submitCreate()">Lưu nhân viên</lark-button>
         </div>
       </lark-drawer>
 
@@ -509,8 +516,8 @@ export class EmployeeListComponent implements OnInit, OnDestroy {
     fullName: ['', Validators.required],
     email: ['', [Validators.required, Validators.email]],
     phoneNumber: ['', [vnPhoneValidator()]],
-    departmentId: [1, Validators.required],
-    positionId: [1, Validators.required],
+    departmentId: [null as unknown as number, Validators.required],
+    positionId: [null as unknown as number, Validators.required],
     defaultShiftId: [1],
     status: ['Probation', Validators.required],
     hireDate: [new Date().toISOString().slice(0, 10), Validators.required],
@@ -687,7 +694,11 @@ export class EmployeeListComponent implements OnInit, OnDestroy {
   }
 
   submitCreate(): void {
-    if (this.createForm.invalid) return;
+    if (this.createForm.invalid) {
+      this.createForm.markAllAsTouched();
+      this.drawerError.set('Còn ô chưa điền đúng. Hãy xem các dòng chữ đỏ bên dưới.');
+      return;
+    }
     this.saving.set(true);
     this.drawerError.set(null);
 

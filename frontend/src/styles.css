@@ -49,6 +49,14 @@ html.dark {
   select {
     @apply h-[36px] rounded-[6px] border-lark-border text-[14px];
   }
+
+  /* Ô nhập đang gõ: viền xanh, thay viền đen mặc định của trình duyệt. */
+  input:not([type="checkbox"]):not([type="radio"]):focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 1px solid theme('colors.lark.primary');
+    outline-offset: 0;
+  }
 }
 
 /* =========================================================
@@ -429,4 +437,13 @@ lucide-icon.absolute>svg {
 /* Hàng nút cuối hộp thoại luôn cách phần nhập liệu phía trên. */
 [modal-footer] {
   margin-top: 20px;
+}
+
+/* Thanh menu dưới trên điện thoại. Đang gõ chữ thì ẩn để nhường chỗ cho bàn phím. */
+:root { --bottom-nav: 0px; }
+@media (max-width: 767px) {
+  :root { --bottom-nav: calc(56px + env(safe-area-inset-bottom)); }
+  .app-bottom-nav { padding-bottom: env(safe-area-inset-bottom); }
+  :root:has(main :is(textarea, input:not([type='checkbox'], [type='radio'], [type='file'])):focus) { --bottom-nav: 0px; }
+  :root:has(main :is(textarea, input:not([type='checkbox'], [type='radio'], [type='file'])):focus) .app-bottom-nav { display: none; }
 }

@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using QTNSHRM.Common;
+
 namespace QTNSHRM.Models;
 
 public record EmployeeListDto(
@@ -68,14 +71,32 @@ public record ProvisionedAccountDto(
 );
 
 public record RegisterFaceRequest(
-    string PhotoBase64,
     /// <summary>Nhìn thẳng, quay trái, quay phải.</summary>
-    double[][] FaceDescriptors
+    FaceShot[] Shots
 );
+
+/// <summary>Ảnh chụp và khung khuôn mặt trong ảnh: x, y, rộng, cao.</summary>
+public record FaceShot(string PhotoBase64, double[] Box);
+
+public record FaceReviewItemDto(
+    int EmployeeId,
+    string EmployeeCode,
+    string FullName,
+    string? DepartmentName,
+    string? AvatarUrl,
+    [property: JsonConverter(typeof(SignedPhotoUrlConverter))] string PhotoUrl,
+    /// <summary>Ảnh gốc đang dùng, để đối chiếu khi nhân viên chụp lại.</summary>
+    [property: JsonConverter(typeof(SignedPhotoUrlConverter))] string? CurrentPhotoUrl
+);
+
+/// <summary>PhotoUrl là ảnh người duyệt đang xem, để không duyệt nhầm khi nhân viên vừa gửi ảnh khác.</summary>
+public record ReviewFaceRequest(bool Approve, string PhotoUrl, string? Note = null);
 
 public record FaceRegistrationStatusDto(
     bool HasRegisteredFace,
-    string? FacePhotoUrl
+    [property: JsonConverter(typeof(SignedPhotoUrlConverter))] string? FacePhotoUrl,
+    [property: JsonConverter(typeof(SignedPhotoUrlConverter))] string? PendingPhotoUrl = null,
+    string? ReviewNote = null
 );
 
 public record UpdateChecklistRequest(
@@ -121,8 +142,9 @@ public record Employee360Dto(
     string? EmergencyContactJson,
     string? DependentsJson,
     string? OnboardingChecklistJson,
-    string? FacePhotoUrl,
+    [property: JsonConverter(typeof(SignedPhotoUrlConverter))] string? FacePhotoUrl,
     bool HasRegisteredFace,
+    bool HasPendingFace,
     string? TaxCode,
     string? SocialInsuranceNo,
     int DependentCount,

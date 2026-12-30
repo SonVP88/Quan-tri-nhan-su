@@ -752,12 +752,12 @@ export class PayrollDetailComponent implements OnInit {
   }
 
   readonly workflowSteps = [
-    { key: 'Draft', label: '1. Tạo kỳ lương' },
-    { key: 'Calculated', label: '2. Tính lương' },
-    { key: 'PendingApproval', label: '3. Giám đốc phê duyệt' },
-    { key: 'Approved', label: '4. Đã duyệt' },
-    { key: 'Paid', label: '5. Kế toán xác nhận chi trả' },
-    { key: 'TaxFiled', label: '6. Đã chốt thuế 🔒' }
+    { key: 'Draft', label: 'Tạo kỳ lương' },
+    { key: 'Calculated', label: 'Tính lương' },
+    { key: 'PendingApproval', label: 'Giám đốc phê duyệt' },
+    { key: 'Approved', label: 'Đã duyệt' },
+    { key: 'Paid', label: 'Kế toán xác nhận chi trả' },
+    { key: 'TaxFiled', label: 'Đã chốt thuế' }
   ];
 
   private periodId = 0;

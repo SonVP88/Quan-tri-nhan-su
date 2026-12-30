@@ -134,6 +134,7 @@ export interface Employee360 {
   onboardingChecklistJson?: string;
   facePhotoUrl?: string;
   hasRegisteredFace?: boolean;
+  hasPendingFace?: boolean;
   taxCode?: string;
   socialInsuranceNo?: string;
   dependentCount: number;
@@ -227,4 +228,18 @@ export interface RoleLookup {
 export interface FaceRegistrationStatus {
   hasRegisteredFace: boolean;
   facePhotoUrl?: string | null;
+  /** Ảnh mới gửi, đang chờ Nhân sự duyệt. */
+  pendingPhotoUrl?: string | null;
+  /** Lý do Nhân sự từ chối ảnh gần nhất. */
+  reviewNote?: string | null;
+}
+
+export interface FaceReviewItem {
+  employeeId: number;
+  employeeCode: string;
+  fullName: string;
+  departmentName?: string | null;
+  avatarUrl?: string | null;
+  photoUrl: string;
+  currentPhotoUrl?: string | null;
 }

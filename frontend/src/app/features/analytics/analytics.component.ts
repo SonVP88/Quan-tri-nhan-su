@@ -34,7 +34,7 @@ Chart.register(...registerables);
   imports: [LarkStatComponent, VnDatePipe, CommonModule, FormsModule, RouterLink, LarkEmptyStateComponent, LarkFiltersComponent, LarkPageHeaderComponent, LarkSkeletonComponent],
   template: `
     <div class="space-y-5">
-      <lark-page-header heading="Báo cáo và phân tích nhân sự" description="Biến động nhân sự, chuyên cần và quỹ lương trong kỳ">
+      <lark-page-header heading="Báo cáo nhân sự" description="Biến động nhân sự, chuyên cần và quỹ lương trong kỳ">
         <button type="button" (click)="exportReport('excel')" [disabled]="!data()" class="h-[36px] px-3 border border-lark-border bg-lark-surface hover:bg-lark-rowHover rounded-[6px] text-[13px] font-medium text-lark-text disabled:opacity-50">Xuất Excel</button>
         <button type="button" (click)="exportReport('pdf')" [disabled]="!data()" class="h-[36px] px-3 border border-lark-border bg-lark-surface hover:bg-lark-rowHover rounded-[6px] text-[13px] font-medium text-lark-text disabled:opacity-50">Xuất PDF</button>
       </lark-page-header>

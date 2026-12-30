@@ -6,6 +6,7 @@ import { ActivatedRoute } from '@angular/router';
 import { AlertTriangle, Camera, FileText, KeyRound, LucideAngularModule, Mail, ShieldCheck, Upload, User } from 'lucide-angular';
 import { AuthService } from '../../core/services/auth.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
+import { FaceRegistrationStatus } from '../../core/models/core-hr.model';
 import { FaceCapture, FaceCaptureComponent } from '../../shared/components/face-capture/face-capture.component';
 import { SelfServiceService } from '../../core/services/self-service.service';
 import { EmployeeDocumentItem, ProfileChangePayload, SelfProfileItem } from '../../core/models/self-service.model';
@@ -96,7 +97,9 @@ import { ConfirmService } from '../../core/services/confirm.service';
               <lucide-icon [img]="CameraIcon" class="w-4 h-4 text-lark-primary"></lucide-icon>
               <h3 class="text-[14px] font-semibold text-lark-text">Đăng ký khuôn mặt chấm công</h3>
             </div>
-            @if (faceRegistered()) {
+            @if (facePendingUrl()) {
+              <lark-badge variant="warning">Chờ Nhân sự duyệt</lark-badge>
+            } @else if (faceRegistered()) {
               <lark-badge variant="success">Đã đăng ký khuôn mặt</lark-badge>
             } @else {
               <lark-badge variant="warning">Chưa đăng ký</lark-badge>
@@ -109,11 +112,18 @@ import { ConfirmService } from '../../core/services/confirm.service';
                 Ảnh được chụp trực tiếp qua máy ảnh và dùng để đối chiếu khi bạn chấm công.
                 Hãy bỏ khẩu trang, kính râm và làm theo hướng dẫn; hệ thống sẽ tự chụp.
               </p>
+              @if (facePendingUrl()) {
+                <p class="p-2.5 rounded-[6px] bg-lark-warningBg text-lark-warning">
+                  Ảnh mới đang chờ Nhân sự duyệt. {{ faceRegistered() ? 'Trong lúc chờ, bạn vẫn chấm công bằng ảnh cũ.' : 'Trong lúc chờ, bạn chấm công bằng cách gửi quản lý xác minh.' }}
+                </p>
+              } @else if (faceReviewNote()) {
+                <p class="p-2.5 rounded-[6px] bg-lark-dangerBg text-lark-danger">Ảnh bị từ chối: {{ faceReviewNote() }}. Vui lòng chụp lại.</p>
+              }
               <div class="flex flex-wrap items-center gap-2">
                 @if (!cameraActive()) {
                   <lark-button variant="primary" (click)="startCamera()">
                     <lucide-icon [img]="CameraIcon" class="w-4 h-4"></lucide-icon>
-                    {{ faceRegistered() ? 'Chụp lại khuôn mặt' : 'Mở máy ảnh' }}
+                    {{ faceRegistered() || facePendingUrl() ? 'Chụp lại khuôn mặt' : 'Mở máy ảnh' }}
                   </lark-button>
                 } @else {
                   <lark-button variant="secondary" (click)="stopCamera()">Tắt máy ảnh</lark-button>
@@ -124,8 +134,8 @@ import { ConfirmService } from '../../core/services/confirm.service';
             <div class="flex justify-center">
               @if (cameraActive()) {
                 <app-face-capture mode="register" class="w-full max-w-[380px]" [error]="faceError()" (retry)="faceError.set(null)" (captured)="saveFace($event)"></app-face-capture>
-              } @else if (facePhotoUrl()) {
-                <img [src]="facePhotoUrl()!" alt="Face" class="w-36 h-36 rounded-[8px] object-cover border border-lark-border" />
+              } @else if (facePendingUrl() || facePhotoUrl()) {
+                <img [src]="facePendingUrl() || facePhotoUrl()" alt="Ảnh khuôn mặt chấm công" class="w-36 h-36 rounded-[8px] object-cover border border-lark-border" />
               } @else {
                 <div class="w-[280px] h-[160px] rounded-[8px] border border-dashed border-lark-border bg-lark-canvas flex items-center justify-center text-[12px] text-lark-muted">
                   Chưa có ảnh khuôn mặt mẫu
@@ -366,6 +376,8 @@ export class ProfileComponent implements OnInit {
   readonly cameraActive = signal(false);
   readonly faceRegistered = signal(false);
   readonly facePhotoUrl = signal<string | null>(null);
+  readonly facePendingUrl = signal<string | null>(null);
+  readonly faceReviewNote = signal<string | null>(null);
   readonly pwdError = signal<string | null>(null);
   readonly faceError = signal<string | null>(null);
   readonly selfProfile = signal<SelfProfileItem | null>(null);
@@ -428,8 +440,7 @@ export class ProfileComponent implements OnInit {
       this.coreHrService.getMyFaceStatus().subscribe({
         next: (faceRes) => {
           if (faceRes.success && faceRes.data) {
-            this.faceRegistered.set(!!faceRes.data.hasRegisteredFace);
-            this.facePhotoUrl.set(faceRes.data.facePhotoUrl ?? null);
+            this.setFaceStatus(faceRes.data);
           }
         }
       });
@@ -707,14 +718,21 @@ export class ProfileComponent implements OnInit {
     this.cameraActive.set(false);
   }
 
+  private setFaceStatus(status: FaceRegistrationStatus): void {
+    this.faceRegistered.set(status.hasRegisteredFace);
+    this.facePhotoUrl.set(status.facePhotoUrl ?? null);
+    this.facePendingUrl.set(status.pendingPhotoUrl ?? null);
+    this.faceReviewNote.set(status.reviewNote ?? null);
+  }
+
   saveFace(face: FaceCapture): void {
     const empId = this.user()?.employeeId;
     if (!empId) return;
-    this.coreHrService.registerFace(empId, face.photoBase64, face.descriptors).subscribe({
+    this.coreHrService.registerFace(empId, [face, ...face.turned].map(({ photoBase64, box }) => ({ photoBase64, box }))).subscribe({
       next: (res) => {
         if (res.success) {
-          this.faceRegistered.set(true);
-          this.facePhotoUrl.set(res.data.facePhotoUrl ?? face.photoBase64);
+          this.facePendingUrl.set(face.photoBase64);
+          this.faceReviewNote.set(null);
           this.stopCamera();
           this.toastService.show('Thành công', res.message, 'success');
         }

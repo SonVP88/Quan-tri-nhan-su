@@ -54,7 +54,7 @@ import {
               </div>
 
               <div class="overflow-x-auto border border-lark-border rounded-[8px]">
-                <table class="w-full text-left border-collapse">
+                <table class="card-table w-full text-left border-collapse">
                   <thead class="bg-lark-canvas/60 text-lark-subtext text-[12px]">
                     <tr>
                       <th class="py-2.5 px-3 border-b border-lark-border">Phiên bản</th>
@@ -68,17 +68,17 @@ import {
                   <tbody>
                     @for (p of host.taxPolicies(); track p.id) {
                       <tr class="border-b border-lark-border last:border-b-0 hover:bg-lark-rowHover/50">
-                        <td class="py-2.5 px-3 font-medium text-lark-text">{{ p.versionName }}</td>
-                        <td class="py-2.5 px-3">{{ p.effectiveFrom | vnDate }}</td>
-                        <td class="py-2.5 px-3 text-right">{{ p.personalDeduction | number:'1.0-0' }} / {{ p.dependentDeduction | number:'1.0-0' }}</td>
-                        <td class="py-2.5 px-3 text-right">{{ p.socialInsuranceCap | number:'1.0-0' }} / {{ p.unemploymentInsuranceCap | number:'1.0-0' }}</td>
-                        <td class="py-2.5 px-3">
+                        <td class="card-title py-2.5 px-3 font-medium text-lark-text">{{ p.versionName }}</td>
+                        <td data-label="Hiệu lực từ" class="py-2.5 px-3">{{ p.effectiveFrom | vnDate }}</td>
+                        <td data-label="Giảm trừ bản thân / người phụ thuộc" class="py-2.5 px-3 text-right">{{ p.personalDeduction | number:'1.0-0' }} / {{ p.dependentDeduction | number:'1.0-0' }}</td>
+                        <td data-label="Trần BHXH / BHTN" class="py-2.5 px-3 text-right">{{ p.socialInsuranceCap | number:'1.0-0' }} / {{ p.unemploymentInsuranceCap | number:'1.0-0' }}</td>
+                        <td data-label="Trạng thái" class="py-2.5 px-3">
                           <lark-badge [variant]="p.id === currentTaxPolicyId() ? 'success' : 'neutral'">
                             {{ p.id === currentTaxPolicyId() ? 'Đang áp dụng' : p.effectiveFrom > today ? 'Chưa hiệu lực' : 'Đã qua' }}
                           </lark-badge>
                         </td>
                         <td class="py-2.5 px-3 text-right">
-                          <button type="button" (click)="selectedTaxPolicy.set(p)" class="text-lark-primary hover:underline font-medium">Xem chi tiết</button>
+                          <button type="button" (click)="selectedTaxPolicy.set(p)" class="text-lark-primary hover:underline font-medium whitespace-nowrap">Xem chi tiết</button>
                         </td>
                       </tr>
                     }

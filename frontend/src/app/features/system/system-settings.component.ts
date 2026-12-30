@@ -140,6 +140,13 @@ import { AdminTab, AuditLogItem } from './system-settings.shared';
         </div>
       </div>
 
+      <!-- Trang cài đặt dài: có thay đổi là nút lưu luôn trong tầm tay -->
+      @if (hasUnsavedChanges()) {
+        <div data-testid="save-bar" class="fixed z-30 bottom-[calc(var(--bottom-nav)+12px)] inset-x-3 sm:inset-x-auto sm:right-6 flex items-center justify-between gap-4 pl-4 pr-2 py-2 rounded-[8px] bg-lark-surface border border-lark-border shadow-lg">
+          <span class="text-[13px] font-medium text-lark-warning">Có thay đổi chưa lưu</span>
+          <lark-button variant="primary" [loading]="saving()" (click)="saveCurrentTab()">Lưu thay đổi</lark-button>
+        </div>
+      }
     </div>
   `
 })
@@ -410,43 +417,12 @@ export class SystemSettingsComponent implements OnInit {
     });
   }
 
-  // Approval Step-Chain Designer & Finance Tiers
   readonly selectedTemplateType = signal<string>('Leave');
 
-  readonly defaultTemplateSteps: Record<string, { steps: string[]; autoCcRoles: string[] }> = {
-    Leave: { steps: ['DirectManager', 'HR'], autoCcRoles: ['HR'] },
-    OT: { steps: ['DirectManager', 'HR'], autoCcRoles: [] },
-    LateEarly: { steps: ['DirectManager', 'HR'], autoCcRoles: [] },
-    AttendanceFix: { steps: ['DirectManager', 'HR'], autoCcRoles: [] },
-    WFH: { steps: ['DirectManager'], autoCcRoles: ['HR'] },
-    BusinessTrip: { steps: ['DirectManager', 'HR', 'SuperAdmin'], autoCcRoles: ['CB'] },
-    Payment: { steps: ['DirectManager', 'CB'], autoCcRoles: [] },
-    Reimbursement: { steps: ['DirectManager', 'CB'], autoCcRoles: [] },
-    CashAdvance: { steps: ['DirectManager', 'CB'], autoCcRoles: [] },
-    Recruitment: { steps: ['DirectManager', 'HR', 'SuperAdmin'], autoCcRoles: [] },
-    Resignation: { steps: ['DirectManager', 'HR', 'SuperAdmin'], autoCcRoles: [] },
-    ProfileUpdate: { steps: ['HR'], autoCcRoles: [] },
-    Purchase: { steps: ['DirectManager', 'CB'], autoCcRoles: [] },
-    General: { steps: ['DirectManager'], autoCcRoles: [] }
-  };
-
   private hydrateApprovalTemplates(): void {
-    this.approval.templates = (this.approval.templates || []).map((tpl) => {
-      const def = this.defaultTemplateSteps[tpl.requestType] ?? { steps: ['DirectManager'], autoCcRoles: [] };
-      return {
-        ...tpl,
-        steps: tpl.steps && tpl.steps.length > 0 ? [...tpl.steps] : [...def.steps],
-        autoCcRoles: tpl.autoCcRoles ? [...tpl.autoCcRoles] : [...def.autoCcRoles]
-      };
-    });
-    if (!this.approval.templates.some((tpl) => tpl.requestType === 'ProfileUpdate')) {
-      this.approval.templates.push({
-        requestType: 'ProfileUpdate', isEnabled: true,
-        steps: ['HR'], autoCcRoles: [], formFields: []
-      } as typeof this.approval.templates[number]);
-    }
-    if (this.approval.templates.length > 0 && !this.approval.templates.some((t) => t.requestType === this.selectedTemplateType())) {
-      this.selectedTemplateType.set(this.approval.templates[0].requestType);
+    const templates = this.approval.templates;
+    if (templates.length > 0 && !templates.some((t) => t.requestType === this.selectedTemplateType())) {
+      this.selectedTemplateType.set(templates[0].requestType);
     }
   }
 

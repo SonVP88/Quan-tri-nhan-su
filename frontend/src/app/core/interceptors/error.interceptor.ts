@@ -12,6 +12,11 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
         return throwError(() => error);
       }
 
+      // Lỗi theo từng ô nhập: hiện lý do cụ thể thay cho câu chung "dữ liệu không hợp lệ"
+      if (error?.error?.code === 'VALIDATION_ERROR' && error.error.errors) {
+        const reasons = Object.values(error.error.errors as Record<string, string[]>).flat().filter(Boolean);
+        if (reasons.length > 0) error.error.message = reasons.join(' ');
+      }
       const apiMsg = error?.error?.message;
       let title = 'Lỗi hệ thống';
       let message = apiMsg || 'Đã xảy ra lỗi khi kết nối máy chủ.';

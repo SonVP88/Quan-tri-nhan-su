@@ -46,6 +46,12 @@ public class ApprovalsController : ControllerBase
         return Ok(ApiResponse<PreviewApprovalFlowResponse>.Ok(data));
     }
 
+    /// <summary>Luồng duyệt gốc của mọi mẫu đơn, dùng cho nút về mặc định ở màn cài đặt.</summary>
+    [HttpGet("default-flow")]
+    [RequirePermission(Permissions.SystemRolesManage)]
+    public ActionResult<ApiResponse<ApprovalWorkflowRulesSettings>> DefaultFlow() =>
+        Ok(ApiResponse<ApprovalWorkflowRulesSettings>.Ok(ApprovalFlow.Expand(new ApprovalWorkflowRulesSettings())));
+
     [HttpPost("simulate-flow")]
     [RequirePermission(Permissions.SystemRolesManage)]
     public async Task<ActionResult<ApiResponse<PreviewApprovalFlowResponse>>> SimulateFlow(
@@ -121,7 +127,9 @@ public class ApprovalsController : ControllerBase
         [FromServices] IExcelPdfService excelPdfService,
         CancellationToken cancellationToken)
     {
-        var bytes = await excelPdfService.ExportApprovalPdfAsync(id, cancellationToken);
+        // Kiểm tra quyền xem đơn và bỏ các ô người này không được xem
+        var view = await _approvalService.GetByIdAsync(id, cancellationToken);
+        var bytes = await excelPdfService.ExportApprovalPdfAsync(id, view.HiddenFields, cancellationToken);
         return File(bytes, "application/pdf", $"PhieuPheDuyet_{id}.pdf");
     }
 
@@ -169,7 +177,8 @@ public class ApprovalsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _approvalService.ApproveAsync(id, request?.Comment, cancellationToken,
-            new ApprovedAttendanceTimes(request?.ApprovedCheckIn, request?.ApprovedCheckOut, request?.ApprovedMinutes));
+            new ApprovedAttendanceTimes(request?.ApprovedCheckIn, request?.ApprovedCheckOut, request?.ApprovedMinutes),
+            new ApprovalDecisionInput(request?.ExtraFields, request?.SignatureBase64));
         return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Phê duyệt đơn thành công."));
     }
 
@@ -234,7 +243,7 @@ public class ApprovalsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _approvalService.ReturnStepAsync(id, request, cancellationToken);
-        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã trả đơn về bước duyệt trước."));
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, updated.Status == "Returned" ? "Đã trả đơn cho người gửi sửa lại." : "Đã trả đơn về bước duyệt đã chọn."));
     }
 
     [HttpPost("{id:int}/add-approver")]
@@ -259,6 +268,25 @@ public class ApprovalsController : ControllerBase
         return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, "Đã bỏ người duyệt khỏi quy trình."));
     }
 
+    [HttpGet("templates")]
+    [RequirePermission(Permissions.ApprovalsSubmit)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<ApprovalTemplateDto>>>> GetTemplates(CancellationToken cancellationToken) =>
+        Ok(ApiResponse<IReadOnlyList<ApprovalTemplateDto>>.Ok(await _approvalService.GetTemplatesAsync(cancellationToken)));
+
+    [HttpGet("{id:int}/events")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<ApprovalEventDto>>>> GetEvents(int id, CancellationToken cancellationToken) =>
+        Ok(ApiResponse<IReadOnlyList<ApprovalEventDto>>.Ok(await _approvalService.GetEventsAsync(id, cancellationToken)));
+
+    [HttpPost("{id:int}/comments")]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<ApprovalEventDto>>>> AddComment(
+        int id, [FromBody] ApprovalCommentRequest request, CancellationToken cancellationToken) =>
+        Ok(ApiResponse<IReadOnlyList<ApprovalEventDto>>.Ok(await _approvalService.AddCommentAsync(id, request, cancellationToken), "Đã gửi bình luận."));
+
+    [HttpPost("{id:int}/cc")]
+    public async Task<ActionResult<ApiResponse<ApprovalRequestDto>>> AddCc(
+        int id, [FromBody] AddApprovalCcRequest request, CancellationToken cancellationToken) =>
+        Ok(ApiResponse<ApprovalRequestDto>.Ok(await _approvalService.AddCcAsync(id, request, cancellationToken), "Đã gửi thêm bản sao."));
+
     [HttpPost("handover")]
     [RequireAnyPermission(Permissions.EmployeesManage, Permissions.SystemRolesManage)]
     public async Task<ActionResult<ApiResponse<HandoverApprovalResponse>>> Handover(
@@ -270,7 +298,7 @@ public class ApprovalsController : ControllerBase
     }
 
     [HttpGet("approver-candidates")]
-    [RequireAnyPermission(Permissions.ApprovalsApprove, Permissions.EmployeesManage, Permissions.SystemRolesManage)]
+    [RequireAnyPermission(Permissions.ApprovalsSubmit, Permissions.ApprovalsApprove, Permissions.EmployeesManage, Permissions.SystemRolesManage)]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<ApproverCandidateDto>>>> GetApproverCandidates(CancellationToken cancellationToken)
     {
         var candidates = await _approvalService.GetApproverCandidatesAsync(cancellationToken);
@@ -306,6 +334,6 @@ public class ApprovalsController : ControllerBase
         CancellationToken cancellationToken)
     {
         var updated = await _approvalService.ProcessRevokeAsync(id, request.Approved, request.Note, cancellationToken);
-        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, request.Approved ? "Đã duyệt hủy đơn." : "Đã từ chối yêu cầu hủy đơn."));
+        return Ok(ApiResponse<ApprovalRequestDto>.Ok(updated, request.Approved ? (updated.Status == "Revoked" ? "Đã duyệt hủy đơn." : "Đã ghi nhận bạn đồng ý hủy. Đơn được hủy khi mọi người đã duyệt cùng đồng ý.") : "Đã từ chối yêu cầu hủy đơn."));
     }
 }

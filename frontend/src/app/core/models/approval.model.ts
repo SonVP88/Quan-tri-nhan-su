@@ -1,3 +1,5 @@
+import { ApprovalFormFieldRule } from '../services/admin-settings.service';
+
 export interface ApprovalStepItem {
   id: number;
   stepOrder: number;
@@ -9,12 +11,48 @@ export interface ApprovalStepItem {
   status: 'Waiting' | 'Pending' | 'Approved' | 'Rejected' | 'Skipped' | string;
   comment?: string;
   actionAt?: string;
+  /** All: tất cả cùng bước đồng ý; Any: một người bất kỳ; Sequential: lần lượt. */
+  mode?: string;
+  options?: ApprovalStepOptions | null;
+  /** Người duyệt được thêm trong lúc duyệt nên bỏ được. */
+  isAdded?: boolean;
+  signatureUrl?: string | null;
+  revokeAgreedAt?: string | null;
+}
+
+/** Quyền của người duyệt ở một bước, theo cấu hình lúc gửi đơn. */
+export interface ApprovalStepOptions {
+  allowTransfer: boolean;
+  allowAddApprover: boolean;
+  allowReturn: boolean;
+  requireComment: boolean;
+  requireSignature: boolean;
+  hiddenFields?: string[] | null;
+  editableFields?: string[] | null;
+}
+
+export interface ApprovalEventItem {
+  id: number;
+  kind: string;
+  employeeId?: number | null;
+  actorName: string;
+  actorAvatarUrl?: string | null;
+  content?: string | null;
+  createdAt: string;
+}
+
+/** Mẫu đơn kèm việc người đang đăng nhập có được gửi hay không. */
+export interface ApprovalTemplateInfo {
+  requestType: string;
+  canSubmit: boolean;
+  formFields: ApprovalFormFieldRule[];
 }
 
 export interface CcUserItem {
   userId: number;
   fullName: string;
   roleCode: string;
+  employeeId?: number | null;
 }
 
 export interface AttachmentItem {
@@ -37,6 +75,7 @@ export interface PreviewApprovalStep {
   approverName: string;
   avatarUrl?: string;
   stepRole: string;
+  mode?: string;
 }
 
 export interface PreviewApprovalFlowResponse {
@@ -44,6 +83,8 @@ export interface PreviewApprovalFlowResponse {
   steps: PreviewApprovalStep[];
   ccUsers: CcUserItem[];
   notes?: string[] | null;
+  /** Các bước người gửi phải tự chọn người duyệt. */
+  choices?: { nodeId: string; stepNumber: number }[] | null;
 }
 
 /** Tình trạng quyết toán của khoản tạm ứng đã chi. */
@@ -76,7 +117,7 @@ export interface ApprovalRequestItem {
   ccUserIdsJson?: string;
   ccUsers?: CcUserItem[];
   currentStep: number;
-  status: 'Pending' | 'Approved' | 'Rejected' | 'Withdrawn' | 'Cancelled' | string;
+  status: 'Pending' | 'Returned' | 'Approved' | 'Rejected' | 'Withdrawn' | 'Cancelled' | 'Replaced' | string;
   paymentStatus: 'None' | 'Unpaid' | 'Paid' | string;
   paidBy?: number;
   paidAt?: string;
@@ -90,6 +131,12 @@ export interface ApprovalRequestItem {
   revokeRequestedAt?: string | null;
   revokeProcessorNote?: string | null;
   advance?: AdvanceSettlement | null;
+  /** Đơn đã duyệt mà đơn này sẽ thay thế. */
+  modifyOfRequestId?: number | null;
+  /** Người gửi còn làm được gì với đơn. */
+  actions?: { canWithdraw: boolean; canRevoke: boolean; canModify: boolean; canResubmit: boolean } | null;
+  /** Các ô đã ẩn với người đang xem. */
+  hiddenFields?: string[] | null;
 }
 
 export interface ApprovalCenterResponse {
@@ -101,6 +148,7 @@ export interface ApprovalCenterResponse {
   pendingRevokes: ApprovalRequestItem[];
   /** Tạm ứng đã chi mà chưa tất toán. */
   openAdvances: ApprovalRequestItem[];
+  ccToMe: ApprovalRequestItem[];
 }
 
 export interface ApproverCandidateItem {

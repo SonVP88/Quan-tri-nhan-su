@@ -68,6 +68,18 @@ public class ApprovalTemplateRuleItem
     public List<string>? Steps { get; set; }
     public List<string>? AutoCcRoles { get; set; }
     public List<ApprovalFormFieldRule>? FormFields { get; set; }
+    /// <summary>Các bước duyệt. Khi có thì thay cho Steps, ngưỡng ngày và mốc tiền kiểu cũ.</summary>
+    public List<ApprovalNodeRule>? Nodes { get; set; }
+    public ApprovalSubmitScope? SubmitScope { get; set; }
+    /// <summary>Các ô người nhận bản sao không nhìn thấy.</summary>
+    public List<string>? CcHiddenFields { get; set; }
+    public bool AllowWithdraw { get; set; } = true;
+    public bool AllowRevoke { get; set; } = true;
+    /// <summary>Số ngày sau khi duyệt còn được xin hủy. 0 là không giới hạn.</summary>
+    public int RevokeWithinDays { get; set; }
+    public bool AllowModify { get; set; } = true;
+    /// <summary>Số ngày sau khi duyệt còn được sửa đơn. 0 là không giới hạn.</summary>
+    public int ModifyWithinDays { get; set; }
 }
 
 public class ApprovalFormFieldRule
@@ -93,6 +105,7 @@ public class ApprovalWorkflowRulesSettings
         new() { RequestType = "OT", IsEnabled = true, Steps = new() { "DirectManager", "HR" }, AutoCcRoles = new() },
         new() { RequestType = "LateEarly", IsEnabled = true, Steps = new() { "DirectManager", "HR" }, AutoCcRoles = new() },
         new() { RequestType = "AttendanceFix", IsEnabled = true, Steps = new() { "DirectManager", "HR" }, AutoCcRoles = new() },
+        new() { RequestType = "FaceCheck", IsEnabled = true, Steps = new() { "DirectManager" }, AutoCcRoles = new() },
         new() { RequestType = "WFH", IsEnabled = true, Steps = new() { "DirectManager" }, AutoCcRoles = new() { "HR" } },
         new() { RequestType = "BusinessTrip", IsEnabled = true, Steps = new() { "DirectManager", "HR", "SuperAdmin" }, AutoCcRoles = new() { "CB" } },
         new() { RequestType = "Payment", IsEnabled = true, Steps = new() { "DirectManager", "CB" }, AutoCcRoles = new() },
@@ -117,7 +130,9 @@ public class ApprovalWorkflowRulesSettings
     /// <summary>Số ngày làm việc chờ duyệt trước khi chuyển lên cấp trên. 0 là tắt.</summary>
     public int EscalateAfterDays { get; set; } = 3;
     public bool AllowDelegation { get; set; } = true;
+    /// <summary>Cấu hình kiểu cũ, chỉ dùng khi chưa có DedupMode.</summary>
     public bool AutoMergeDuplicateApprover { get; set; } = true;
+    public string? DedupMode { get; set; }
 
     /// <summary>
     /// Auto-trigger sau khi đơn đi đến trạng thái cuối.

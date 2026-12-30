@@ -15,8 +15,11 @@ export class StatusTranslatePipe implements PipeTransform {
       // Bước duyệt có thể gồm nhiều vai trò hoặc ghi chú, ví dụ "DirectManager|HR", "HR (Handover)"
       if (value.includes('|')) return value.split('|').map((v) => this.transform(v.trim(), group)).join(' / ');
       if (/^Chuy.n ti.p b.i/.test(value)) return this.transform('Forwarded', group);
-      const noted = /^(\w+) \((.+)\)$/.exec(value);
+      const noted = /^([^()]+) \((.+)\)$/.exec(value);
       if (noted) return `${this.transform(noted[1], group)} (${this.transform(noted[2], group)})`;
+      const [kind, level] = value.split(':');
+      if (kind === 'Role' && level) return level;
+      if (level) return this.translate.instant(`ROLE.${kind}Level`, { level });
     }
     if (group === 'SOURCE' && value.includes(':')) {
       const [source, ...detail] = value.split(':');

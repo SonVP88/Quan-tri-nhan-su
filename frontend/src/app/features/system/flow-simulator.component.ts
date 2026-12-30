@@ -6,6 +6,7 @@ import { PreviewApprovalFlowResponse } from '../../core/models/approval.model';
 import { ApprovalWorkflowRulesSettings } from '../../core/services/admin-settings.service';
 import { ApprovalService } from '../../core/services/approval.service';
 import { CoreHrService } from '../../core/services/core-hr.service';
+import { Choice, conditionFields, conditionValues } from './flow-config';
 import { ApprovalFlowComponent } from '../../shared/components/approval-flow/approval-flow.component';
 
 /** Chạy thử cấu hình đang sửa (chưa cần lưu) để biết đơn của một người cụ thể sẽ tới tay ai. */
@@ -22,22 +23,43 @@ import { ApprovalFlowComponent } from '../../shared/components/approval-flow/app
           @for (e of employees(); track e.id) { <option [ngValue]="e.id">{{ e.fullName }} · {{ e.departmentName }}</option> }
         </select>
       </label>
-      @if (kind === 'days' || kind === 'trip') {
+      @if (has('days')) {
         <label class="block">
-          <span class="block text-[12px] text-lark-subtext mb-1">{{ kind === 'trip' ? 'Số ngày công tác' : 'Số ngày nghỉ' }}</span>
+          <span class="block text-[12px] text-lark-subtext mb-1">Số ngày</span>
           <input type="number" min="0.5" step="0.5" [(ngModel)]="days" (ngModelChange)="run()" data-testid="sim-days" class="w-full px-3 border border-lark-border" />
         </label>
       }
-      @if (kind === 'hours') {
+      @if (has('hours')) {
         <label class="block">
           <span class="block text-[12px] text-lark-subtext mb-1">Số giờ làm thêm</span>
           <input type="number" min="0.5" step="0.5" [(ngModel)]="hours" (ngModelChange)="run()" data-testid="sim-hours" class="w-full px-3 border border-lark-border" />
         </label>
       }
-      @if (kind === 'money' || kind === 'trip') {
+      @if (has('amount')) {
         <label class="block">
           <span class="block text-[12px] text-lark-subtext mb-1">Số tiền (₫)</span>
           <input type="text" inputmode="numeric" [value]="amount.toLocaleString('vi-VN')" (change)="setAmount($event)" data-testid="sim-amount" class="w-full px-3 border border-lark-border" />
+        </label>
+      }
+      @if (has('leaveType')) {
+        <label class="block">
+          <span class="block text-[12px] text-lark-subtext mb-1">Loại nghỉ</span>
+          <select [(ngModel)]="leaveType" (ngModelChange)="run()" class="w-full px-3 border border-lark-border">
+            @for (t of leaveTypes; track t.value) { <option [value]="t.value">{{ t.label }}</option> }
+          </select>
+        </label>
+      }
+      @for (f of extraFields(); track f.key) {
+        <label class="block">
+          <span class="block text-[12px] text-lark-subtext mb-1">{{ f.label }}</span>
+          @if (f.choices.length) {
+            <select [(ngModel)]="extra[f.key]" (ngModelChange)="run()" class="w-full px-3 border border-lark-border">
+              <option [ngValue]="undefined">Chưa chọn</option>
+              @for (o of f.choices; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
+            </select>
+          } @else {
+            <input [type]="f.type" [(ngModel)]="extra[f.key]" (ngModelChange)="run()" class="w-full px-3 border border-lark-border" />
+          }
         </label>
       }
     </div>
@@ -59,9 +81,14 @@ export class FlowSimulatorComponent implements OnInit {
   private _type = '';
   @Input({ required: true }) set requestType(value: string) {
     this._type = value;
+    this.extra = {};
     this.result.set(null);
     this.run();
   }
+
+  @Input() leaveTypes: Choice[] = [];
+  leaveType = 'Annual';
+  extra: Record<string, string | number | undefined> = {};
 
   readonly employees = signal<EmployeeListItem[]>([]);
   readonly result = signal<PreviewApprovalFlowResponse | null>(null);
@@ -71,11 +98,19 @@ export class FlowSimulatorComponent implements OnInit {
   hours = 5;
   amount = 10_000_000;
 
-  get kind(): 'days' | 'trip' | 'hours' | 'money' | '' {
-    if (this._type === 'Leave') return 'days';
-    if (this._type === 'OT') return 'hours';
-    if (this._type === 'BusinessTrip') return 'trip';
-    return ['Payment', 'Reimbursement', 'CashAdvance', 'Purchase'].includes(this._type) ? 'money' : '';
+  private get template() { return this.rules.templates.find((t) => t.requestType === this._type); }
+
+  /** Mẫu đơn có ô này, để chỉ hỏi những gì ảnh hưởng tới luồng. */
+  has(field: string): boolean { return conditionFields(this._type, []).some((f) => f.value === field); }
+
+  /** Trường bổ sung đang được dùng làm điều kiện. */
+  extraFields(): { key: string; label: string; type: string; choices: Choice[] }[] {
+    const used = new Set((this.template?.nodes ?? []).flatMap((n) => n.conditions.flat()).map((c) => c.field));
+    const lookups = { people: [], departments: [], leaveTypes: [], roles: [] };
+    return (this.template?.formFields ?? []).filter((f) => used.has(`extra:${f.key}`)).map((f) => ({
+      key: f.key, label: f.label, type: f.fieldType === 'number' ? 'number' : f.fieldType === 'date' ? 'date' : 'text',
+      choices: conditionValues(`extra:${f.key}`, this.template?.formFields ?? [], lookups)
+    }));
   }
 
   get senderName(): string {
@@ -89,9 +124,11 @@ export class FlowSimulatorComponent implements OnInit {
         ? this.approvals.simulateFlow({
             employeeId: this.employeeId,
             requestType: this._type,
-            totalAmount: this.kind === 'money' || this.kind === 'trip' ? this.amount || 0 : null,
-            days: this.kind === 'days' || this.kind === 'trip' ? this.days || 0 : null,
-            otHours: this.kind === 'hours' ? this.hours || 0 : null,
+            totalAmount: this.has('amount') ? this.amount || 0 : null,
+            days: this.has('days') ? this.days || 0 : null,
+            otHours: this.has('hours') ? this.hours || 0 : null,
+            leaveTypeCode: this._type === 'Leave' ? this.leaveType : null,
+            extraFields: Object.fromEntries(Object.entries(this.extra).map(([k, v]) => [k, v == null ? '' : String(v)])),
             rules: this.rules
           }).pipe(catchError((err) => of({ data: null, message: err?.error?.message || 'Chưa chạy thử được, hãy kiểm tra lại cấu hình.' })))
         : of(null))

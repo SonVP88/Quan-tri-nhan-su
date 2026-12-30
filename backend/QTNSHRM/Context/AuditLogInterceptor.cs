@@ -38,6 +38,7 @@ public class AuditLogInterceptor : SaveChangesInterceptor
         "RefreshToken",
         "PasswordResetToken",
         "FaceDescriptorJson",
+        "FacePendingDescriptorJson",
         "Content",
         "AttachmentsJson",
         "MentionedUserIdsJson",

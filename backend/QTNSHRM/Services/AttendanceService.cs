@@ -38,17 +38,20 @@ public partial class AttendanceService : IAttendanceService
     private readonly ICurrentUserProvider _currentUser;
     private readonly IWebHostEnvironment? _env;
     private readonly ISystemSettingService? _settingService;
+    private readonly IFaceRecognizer? _faces;
 
     public AttendanceService(
         QTNSHRMDbContext dbContext,
         ICurrentUserProvider currentUser,
         IWebHostEnvironment? env = null,
-        ISystemSettingService? settingService = null)
+        ISystemSettingService? settingService = null,
+        IFaceRecognizer? faces = null)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
         _env = env;
         _settingService = settingService;
+        _faces = faces;
     }
 
     public async Task<AttendanceLogDto> CheckInAsync(CheckInRequest request, CancellationToken cancellationToken = default)
@@ -91,7 +94,7 @@ public partial class AttendanceService : IAttendanceService
 
         var (clientIp, matchedOffice, hasRemoteApproval) = await ValidateOfficeWifiAndGetMatchAsync(
             empId, today, request.IsWfh, cancellationToken, null, request.WifiBssid, request.Latitude, request.Longitude);
-        var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(employee, request.FaceDescriptor, request.PhotoBase64, "in", cancellationToken);
+        var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(employee, request.FaceBox, request.PhotoBase64, "in", cancellationToken);
 
         var shiftStartDt = today.ToDateTime(shift.StartTime);
         var approvedMorningLeave = await GetApprovedLeaveForDateAsync(empId, today, cancellationToken);
@@ -191,7 +194,7 @@ public partial class AttendanceService : IAttendanceService
 
         await ValidateOfficeWifiAndGetMatchAsync(
             empId, today, log.Status == "WFH", cancellationToken, null, request.WifiBssid, request.Latitude, request.Longitude);
-        var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(log.Employee, request.FaceDescriptor, request.PhotoBase64, "out", cancellationToken);
+        var (faceScore, photoUrl) = await VerifyFaceAndSavePhotoAsync(log.Employee, request.FaceBox, request.PhotoBase64, "out", cancellationToken);
 
         var shift = log.WorkShift;
         var shiftEndDt = today.ToDateTime(shift.EndTime);
@@ -734,7 +737,9 @@ public partial class AttendanceService : IAttendanceService
     {
         var empId = _currentUser.EmployeeId
             ?? throw new ForbiddenException("Tài khoản chưa liên kết với hồ sơ nhân viên.");
-        var employee = await _dbContext.Employees.AsNoTracking().FirstAsync(e => e.Id == empId, cancellationToken);
+        var employee = await _dbContext.Employees.AsNoTracking().Include(e => e.DefaultShift).FirstAsync(e => e.Id == empId, cancellationToken);
+        // Cùng cách chọn ca với lúc chấm công vào
+        var shift = employee.DefaultShift ?? await _dbContext.WorkShifts.AsNoTracking().FirstOrDefaultAsync(w => w.IsActive, cancellationToken);
         var today = DateOnly.FromDateTime(VietnamTimeHelper.Now());
         var clientIp = _currentUser.IpAddress ?? "127.0.0.1";
         var offices = await _dbContext.OfficeLocations.AsNoTracking().Where(o => o.IsActive).ToListAsync(cancellationToken);
@@ -754,7 +759,11 @@ public partial class AttendanceService : IAttendanceService
             WifiLabel: matched?.WifiLabel ?? fallback?.WifiLabel,
             RequireFaceMatch: attRules.RequireFaceMatch,
             FaceMatchThreshold: attRules.FaceMatchThreshold,
-            HasRegisteredFace: FaceTemplates.IsRegistered(employee.FaceDescriptorJson)
+            HasRegisteredFace: FaceTemplates.IsRegistered(employee.FaceDescriptorJson),
+            FacePendingReview: employee.FacePendingDescriptorJson is not null,
+            ShiftName: shift?.ShiftName,
+            ShiftStart: shift?.StartTime,
+            ShiftEnd: shift?.EndTime
         );
     }
 
@@ -870,7 +879,7 @@ public partial class AttendanceService : IAttendanceService
 
     private async Task<(decimal? Score, string? PhotoUrl)> VerifyFaceAndSavePhotoAsync(
         Employee employee,
-        double[]? liveDescriptor,
+        double[]? faceBox,
         string? photoBase64,
         string tag,
         CancellationToken cancellationToken,
@@ -889,15 +898,17 @@ public partial class AttendanceService : IAttendanceService
         {
             if (templates.Length < FaceTemplates.RequiredAngles)
             {
+                if (employee.FacePendingDescriptorJson is not null)
+                    throw new AppException("Ảnh khuôn mặt của bạn đang chờ Nhân sự duyệt. Trong lúc chờ, hãy gửi quản lý xác minh lần chấm công này.", 400);
                 throw new AppException(
                     "Bạn chưa đăng ký khuôn mặt chấm công đủ các góc. Vui lòng vào Hồ sơ cá nhân > Đăng ký khuôn mặt để cấu hình trước khi chấm công.",
                     400);
             }
 
-            if (!FaceTemplates.IsValid(liveDescriptor) || string.IsNullOrWhiteSpace(photoBase64))
+            if (string.IsNullOrWhiteSpace(photoBase64))
                 throw new AppException("Vui lòng bật máy ảnh và chụp khuôn mặt để xác thực chấm công.", 400);
 
-            score = FaceTemplates.Score(liveDescriptor!, templates);
+            score = FaceTemplates.Score(DescribeFace(photoBase64, faceBox), templates);
             if (score < threshold)
             {
                 throw new AppException(
@@ -905,14 +916,20 @@ public partial class AttendanceService : IAttendanceService
                     400);
             }
         }
-        else if (templates.Length > 0 && FaceTemplates.IsValid(liveDescriptor))
+        else if (templates.Length > 0 && faceBox is not null && !string.IsNullOrWhiteSpace(photoBase64))
         {
-            score = FaceTemplates.Score(liveDescriptor!, templates);
+            score = FaceTemplates.Score(DescribeFace(photoBase64, faceBox), templates);
         }
 
-        var photoUrl = await SaveBase64PhotoAsync(photoBase64, employee.Id, tag, cancellationToken);
+        if (string.IsNullOrWhiteSpace(photoBase64) || _env is null) return (score, null);
+        var photoUrl = await FacePhotos.SaveAsync(FacePhotos.Decode(photoBase64), _env,
+            $"attendance/{VietnamTimeHelper.Now():yyyyMM}", $"att_{tag}_{employee.Id}", cancellationToken);
         return (score, photoUrl);
     }
+
+    private double[] DescribeFace(string photoBase64, double[]? box) =>
+        (_faces ?? throw new InvalidOperationException("Chưa cấu hình bộ nhận diện khuôn mặt."))
+            .Describe(FacePhotos.Decode(photoBase64), box);
 
     private async Task<bool> HasApprovedWfhOrTripTodayAsync(int empId, DateOnly today, CancellationToken cancellationToken)
     {
@@ -940,27 +957,6 @@ public partial class AttendanceService : IAttendanceService
             catch { /* ignore malformed payload */ }
         }
         return false;
-    }
-
-    private async Task<string?> SaveBase64PhotoAsync(string? photoBase64, int empId, string tag, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(photoBase64) || _env is null) return null;
-        try
-        {
-            var raw = photoBase64.Contains(',') ? photoBase64.Split(',')[1] : photoBase64;
-            var bytes = Convert.FromBase64String(raw);
-            var monthFolder = VietnamTimeHelper.Now().ToString("yyyyMM");
-            var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
-            var dir = Path.Combine(webRoot, "uploads", "attendance", monthFolder);
-            Directory.CreateDirectory(dir);
-            var fileName = $"att_{tag}_{empId}_{DateTime.UtcNow:yyyyMMddHHmmss}_{Guid.NewGuid():N}.jpg";
-            await File.WriteAllBytesAsync(Path.Combine(dir, fileName), bytes, cancellationToken);
-            return $"/uploads/attendance/{monthFolder}/{fileName}";
-        }
-        catch
-        {
-            return null;
-        }
     }
 
     private static List<string> ParseIps(string? json)

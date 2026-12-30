@@ -452,11 +452,11 @@ const ALL_SKILLS: AiSkillDef[] = [
               </select>
             </div>
 
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1.5 min-w-0 ml-auto">
               <button
                 type="button"
                 (click)="toggleModelPopover()"
-                class="inline-flex items-center gap-1 px-2.5 h-[28px] rounded-[6px] bg-lark-canvas hover:bg-lark-rowHover border border-lark-border/80 hover:border-lark-primary/50 text-[12px] font-medium text-lark-subtext hover:text-lark-text transition-colors max-w-[230px]"
+                class="hidden sm:inline-flex items-center gap-1 px-2.5 h-[28px] rounded-[6px] bg-lark-canvas hover:bg-lark-rowHover border border-lark-border/80 hover:border-lark-primary/50 text-[12px] font-medium text-lark-subtext hover:text-lark-text transition-colors min-w-0 max-w-[230px]"
                 title="Bấm để chuyển mô hình AI"
               >
                 <span class="truncate">{{ activeModelBadge() }}</span>
@@ -591,7 +591,7 @@ export class AiChatWorkspaceComponent implements OnInit, OnChanges {
     const info = this.activeModelInfo();
     const isAgent = !!this.imagePreview() || this.executionMode === 'Agent' || this.selectedSkillCode === 'soat-luong' || this.selectedSkillCode === 'hoan-ung';
     if (!info) return isAgent ? 'Chế độ tác vụ' : 'Chế độ hỏi đáp';
-    if (!info.configured) return 'Chưa cấu hình khóa API';
+    if (!info.configured) return this.authService.hasPermission('system.roles_manage') ? 'Chưa cấu hình khóa API' : 'Trợ lý chưa được bật';
     const model = (isAgent ? info.agentModel : info.chatModel) || info.chatModel || info.agentModel;
     return `${info.providerName} · ${model}`;
   }

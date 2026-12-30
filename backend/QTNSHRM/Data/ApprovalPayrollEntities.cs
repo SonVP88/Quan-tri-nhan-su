@@ -37,7 +37,11 @@ public class ApprovalRequest
     public DateTime? UpdatedAt { get; set; }
 
     public Employee Requester { get; set; } = null!;
+    /// <summary>Đơn này sửa lại một đơn đã duyệt; duyệt xong thì thay cho đơn đó.</summary>
+    public int? ModifyOfRequestId { get; set; }
+
     public User? PaidByUser { get; set; }
+    public ICollection<ApprovalEvent> Events { get; set; } = new List<ApprovalEvent>();
     public ICollection<ApprovalStep> Steps { get; set; } = new List<ApprovalStep>();
 }
 
@@ -51,10 +55,33 @@ public class ApprovalStep
     public string Status { get; set; } = "Pending";
     public string? Comment { get; set; }
     public DateTime? ActionAt { get; set; }
+    /// <summary>All: cả nhóm cùng bước phải đồng ý; Any: một người là đủ.</summary>
+    public string Mode { get; set; } = "All";
+    public string? OptionsJson { get; set; }
+    /// <summary>Người đã thêm người duyệt này khi đơn đang chạy; trống là người duyệt theo cấu hình.</summary>
+    public int? AddedByEmployeeId { get; set; }
+    public string? SignatureUrl { get; set; }
+    /// <summary>Lúc người duyệt này đồng ý hủy đơn đã duyệt.</summary>
+    public DateTime? RevokeAgreedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public ApprovalRequest ApprovalRequest { get; set; } = null!;
     public Employee Approver { get; set; } = null!;
+}
+
+/// <summary>Bình luận và mọi thao tác trên đơn, để không mất lịch sử khi đơn bị trả lại hay đổi người duyệt.</summary>
+public class ApprovalEvent
+{
+    public int Id { get; set; }
+    public int ApprovalRequestId { get; set; }
+    /// <summary>Trống là hệ thống tự làm.</summary>
+    public int? EmployeeId { get; set; }
+    public string Kind { get; set; } = "Comment";
+    public string? Content { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public ApprovalRequest ApprovalRequest { get; set; } = null!;
+    public Employee? Employee { get; set; }
 }
 
 public class ApprovalDelegation

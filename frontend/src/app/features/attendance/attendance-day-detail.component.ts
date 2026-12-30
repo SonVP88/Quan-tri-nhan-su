@@ -200,6 +200,7 @@ export class AttendanceDayDetailComponent {
       case 'MobileGPS': return 'Điện thoại, có định vị';
       case 'OfficeIP': return 'Mạng văn phòng';
       case 'HRManual': return 'Nhân sự nhập tay';
+      case 'FaceCheck': return 'Quản lý xác minh khuôn mặt';
       case 'ManualExplanation': return 'Theo đơn giải trình được duyệt';
       default: return source;
     }

@@ -196,6 +196,41 @@ namespace QTNSHRM.Migrations
                     b.ToTable("ApprovalDelegations", (string)null);
                 });
 
+            modelBuilder.Entity("QTNSHRM.Data.ApprovalEvent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ApprovalRequestId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Content")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovalRequestId");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.ToTable("ApprovalEvents", (string)null);
+                });
+
             modelBuilder.Entity("QTNSHRM.Data.ApprovalRequest", b =>
                 {
                     b.Property<int>("Id")
@@ -243,6 +278,9 @@ namespace QTNSHRM.Migrations
 
                     b.Property<string>("LeaveTypeCode")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("ModifyOfRequestId")
+                        .HasColumnType("int");
 
                     b.Property<DateTime?>("PaidAt")
                         .HasColumnType("datetime2");
@@ -346,6 +384,9 @@ namespace QTNSHRM.Migrations
                     b.Property<DateTime?>("ActionAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("AddedByEmployeeId")
+                        .HasColumnType("int");
+
                     b.Property<int>("ApprovalRequestId")
                         .HasColumnType("int");
 
@@ -358,6 +399,23 @@ namespace QTNSHRM.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("All");
+
+                    b.Property<string>("OptionsJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("RevokeAgreedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("SignatureUrl")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -375,8 +433,7 @@ namespace QTNSHRM.Migrations
 
                     b.HasIndex("ApproverId");
 
-                    b.HasIndex("ApprovalRequestId", "StepOrder")
-                        .IsUnique();
+                    b.HasIndex("ApprovalRequestId", "StepOrder");
 
                     b.ToTable("ApprovalSteps", (string)null);
                 });
@@ -1204,7 +1261,18 @@ namespace QTNSHRM.Migrations
                     b.Property<string>("FaceDescriptorJson")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("FacePendingDescriptorJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("FacePendingPhotoUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("FacePhotoUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("FaceReviewNote")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
@@ -3545,6 +3613,24 @@ namespace QTNSHRM.Migrations
                     b.Navigation("ToUser");
                 });
 
+            modelBuilder.Entity("QTNSHRM.Data.ApprovalEvent", b =>
+                {
+                    b.HasOne("QTNSHRM.Data.ApprovalRequest", "ApprovalRequest")
+                        .WithMany("Events")
+                        .HasForeignKey("ApprovalRequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("QTNSHRM.Data.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("ApprovalRequest");
+
+                    b.Navigation("Employee");
+                });
+
             modelBuilder.Entity("QTNSHRM.Data.ApprovalRequest", b =>
                 {
                     b.HasOne("QTNSHRM.Data.User", "PaidByUser")
@@ -4353,6 +4439,8 @@ namespace QTNSHRM.Migrations
 
             modelBuilder.Entity("QTNSHRM.Data.ApprovalRequest", b =>
                 {
+                    b.Navigation("Events");
+
                     b.Navigation("Steps");
                 });
 
